@@ -134,12 +134,14 @@ async function standIn(queue: (base: string) => Queued[], hang: string[] = []) {
 			out.end(JSON.stringify({ abstract: SEMANTIC_ABSTRACT }));
 			return;
 		}
-		const paperPage = url.pathname.match(/^\/page\/(paper|other|quoted)$/);
+		const paperPage = url.pathname.match(
+			/^\/page\/(paper|other|quoted|published)$/,
+		);
 		if (paperPage !== null && paperPage[1] !== undefined) {
 			out.setHeader("content-type", "text/html");
 			out.end(
 				fixture(
-					`paper-${paperPage[1] === "paper" ? "page" : paperPage[1]}.html`,
+					`paper-${["paper", "published"].includes(paperPage[1]) ? "page" : paperPage[1]}.html`,
 				),
 			);
 			return;
@@ -898,6 +900,74 @@ describe("papers added by DOI", () => {
 	});
 });
 
-test.todo(
-	"a published version given by hand fills the stored paper it belongs to",
-);
+describe("a published version given by hand", () => {
+	const TITLE = "Measuring Privacy Harms in Everyday Software";
+	const QUOTED_PUBLISHED_TITLE = 'Say "hi" to $(touch pwned) and `id`';
+
+	// One request with two papers by their metadata, each with a published version: one whose page holds the title and
+	// the first author, and one whose page holds neither.
+	test("a published version given by hand fills the stored paper it belongs to", async () => {
+		const stand = await standIn((base) => [
+			{
+				id: "r20",
+				kind: "papers",
+				payload: {
+					papers: [],
+					metadata: [
+						{
+							title: TITLE,
+							authors: ["Yann LeCun", "Geoffrey Hinton"],
+							venue: "SSRN preprint",
+							url: `${base}/page/paper`,
+							published: {
+								url: `${base}/page/published`,
+								pdf: "https://example.org/published.pdf",
+								venue: "FAccT 2021",
+							},
+						},
+						{
+							title: QUOTED_PUBLISHED_TITLE,
+							authors: ["Yann LeCun"],
+							venue: "SSRN preprint",
+							url: `${base}/page/quoted`,
+							published: {
+								url: `${base}/page/other`,
+								venue: "FAccT 2021",
+							},
+						},
+					],
+				},
+			},
+		]);
+		const files = setup(OLD_LINE);
+		const result = await addRequests(
+			files.dir,
+			["run", files.digests, files.results],
+			stand.base,
+		);
+		expect(result.code, result.stderr).toBe(0);
+		const [request] = results(files.results);
+		const items = request?.result?.items ?? [];
+		const entries = appendedEntries(files.digests);
+
+		const filled = entries.find((one) => one.title === TITLE);
+		expect(filled?.camera_ready).toEqual({
+			url: `${stand.base}/page/published`,
+			venue: "FAccT 2021",
+			from: `${stand.base}/page/published`,
+		});
+		expect(filled?.camera_ready_pdf).toBe("https://example.org/published.pdf");
+		expect(items.find((one) => one.id === `${stand.base}/page/paper`)).toEqual({
+			id: `${stand.base}/page/paper`,
+			outcome: "added",
+		});
+
+		// A published version whose page lacks the paper refuses the paper, which is reported with the check that failed.
+		const refused = items.find((one) => one.id === `${stand.base}/page/quoted`);
+		expect(refused?.outcome).toBe("failed");
+		expect(refused?.reason).toContain("published version title check");
+		expect(entries.some((one) => one.title === QUOTED_PUBLISHED_TITLE)).toBe(
+			false,
+		);
+	}, 120_000);
+});

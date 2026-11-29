@@ -7,7 +7,8 @@
 // The file holds one PaperClaim as JSON. A claim with a DOI is checked against Crossref's record for the DOI (the same
 // title and first author's surname), and its page is not opened; a claim without one is checked against its page,
 // which must load and hold the title and the first author's surname. The address must be https and public either way,
-// and the run prints which evidence it used.
+// and the run prints which evidence it used. A claim's published version (url, venue, and the PDF's address) is checked
+// against its own page the same way, and fills the entry's camera_ready and camera_ready_pdf; the PDF is not opened.
 // Environment: CROSSREF_API (stand-in for Crossref, tests only); LIMINAL_TODAY (YYYY-MM-DD) is taken as today in Asia/Jakarta,
 // tests only.
 import { readFileSync } from "node:fs";
@@ -17,6 +18,7 @@ import { errorCode } from "../../../shared/narrow.ts";
 import {
 	arxivPaperOf,
 	type PaperClaim,
+	type PublishedClaim,
 	paperClaimOf,
 } from "../../../shared/paper-claim.ts";
 import {
@@ -143,14 +145,53 @@ async function crossrefProblems(
 
 // The evidence claimProblems checks a claim against: Crossref's record for its DOI, else its page.
 export function evidenceOf(claim: PaperClaim): string {
+	let evidence = `the page ${claim.url}`;
 	if (claim.doi !== undefined) {
-		return `Crossref's record for doi:${claim.doi} (the page was not opened)`;
+		evidence = `Crossref's record for doi:${claim.doi} (the page was not opened)`;
 	}
-	return `the page ${claim.url}`;
+	if (claim.published !== undefined) {
+		evidence += `, and the published version's page ${claim.published.url}`;
+	}
+	return evidence;
 }
 
-// Each check the claim failed, as a phrase; [] when Crossref's record (with a DOI) or its page (without) agrees with it.
-export async function claimProblems(claim: PaperClaim): Promise<string[]> {
+// Why an address can't be fetched: it isn't https, or it names this machine or a private network; null when it can.
+async function addressProblem(url: string): Promise<string | null> {
+	const page = URL.parse(url);
+	if (page === null || !/^https?:$/.test(page.protocol)) {
+		return `address check: ${url} is not an https address`;
+	}
+	let standIn: boolean;
+	try {
+		standIn = (await publicAddress(url)) === null;
+	} catch (error) {
+		if (error instanceof FetchRefused) {
+			return `address check: ${url} ${error.message}`;
+		}
+		throw error;
+	}
+	// A plain http address is allowed only for a stand-in LIMINAL_ALLOW_LOCAL names.
+	if (page.protocol !== "https:" && !standIn) {
+		return `address check: ${url} is not an https address`;
+	}
+	return null;
+}
+
+// What is wrong with the published version: its address, or its page lacking the paper's title or first author.
+async function publishedProblems(
+	claim: PaperClaim,
+	published: PublishedClaim,
+): Promise<string[]> {
+	const address = await addressProblem(published.url);
+	const problems =
+		address === null
+			? await pageProblems({ ...claim, url: published.url })
+			: [address];
+	return problems.map((problem) => `published version ${problem}`);
+}
+
+// What is wrong with the claim itself: Crossref's record (with a DOI) or its page (without) disagrees with it.
+async function paperProblems(claim: PaperClaim): Promise<string[]> {
 	const arxiv = arxivPaperOf(claim);
 	if (arxiv !== null) {
 		return [`the claim holds ${arxiv}: add the paper with arxiv.ts`];
@@ -158,27 +199,26 @@ export async function claimProblems(claim: PaperClaim): Promise<string[]> {
 	if (claim.doi !== undefined && !/^10\.\S+\/\S+$/.test(claim.doi)) {
 		return [`DOI check: "${claim.doi}" is not a DOI`];
 	}
-	const page = URL.parse(claim.url);
-	if (page === null || !/^https?:$/.test(page.protocol)) {
-		return [`address check: ${claim.url} is not an https address`];
-	}
-	let standIn: boolean;
-	try {
-		standIn = (await publicAddress(claim.url)) === null;
-	} catch (error) {
-		if (error instanceof FetchRefused) {
-			return [`address check: ${claim.url} ${error.message}`];
-		}
-		throw error;
-	}
-	// A plain http address is allowed only for a stand-in LIMINAL_ALLOW_LOCAL names.
-	if (page.protocol !== "https:" && !standIn) {
-		return [`address check: ${claim.url} is not an https address`];
+	const address = await addressProblem(claim.url);
+	if (address !== null) {
+		return [address];
 	}
 	if (claim.doi !== undefined) {
 		return crossrefProblems(claim, claim.doi);
 	}
 	return pageProblems(claim);
+}
+
+// Each check the claim failed, as a phrase; [] when Crossref's record (with a DOI) or its page (without) agrees with it,
+// and the published version's page, when the claim has one, holds the title and the first author's surname.
+export async function claimProblems(claim: PaperClaim): Promise<string[]> {
+	const [own, published] = await Promise.all([
+		paperProblems(claim),
+		claim.published === undefined
+			? []
+			: publishedProblems(claim, claim.published),
+	]);
+	return own.concat(published);
 }
 
 // The paper file as a claim, or why it isn't one.
@@ -295,6 +335,16 @@ async function main(args: string[]): Promise<void> {
 		note: claim.venue,
 		venueSource: claim.url,
 	});
+	if (claim.published !== undefined) {
+		entry.camera_ready = {
+			url: claim.published.url,
+			venue: claim.published.venue,
+			from: claim.published.url,
+		};
+		if (claim.published.pdf !== undefined) {
+			entry.camera_ready_pdf = claim.published.pdf;
+		}
+	}
 	if (pick !== undefined) {
 		entry.pick = pick;
 	}
