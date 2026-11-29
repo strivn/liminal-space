@@ -36,9 +36,11 @@ The daily run, in the order `scout.yml` runs it:
 6. `abstracts.ts` adds Semantic Scholar's abstract to the day's DOI papers that came without one, and `camera-ready.ts`
    links each of today's papers, venue or not, to its published version in the proceedings files of `interests.md`
    (a match needs the normalised title and the first author's surname; on Mondays every paper with a venue and none
-   yet is checked too). `topics.ts` adds OpenAlex's topics and keywords to the papers of the last 30 days (every
+   yet is checked too). `versions.ts` adds the published PDF and the preprint of today's papers (every paper that lacks
+   them on Mondays), newest first, and stops starting papers after 30 minutes. `topics.ts` adds OpenAlex's topics and keywords to the papers of the last 30 days (every
    paper on Mondays). Then `sync.ts push` sends the new lines to D1, `.cache/` is saved without `feedback.json`, and
-   `sync.ts log` sends the scout's log.
+   `sync.ts log` sends the scout's log. `add.yml` runs `versions.ts` and `topics.ts` on the papers a connector
+   request added, before its push.
 7. A last job calls `deploy.yml`, which applies the D1 migrations (before the pull, so a table a migration adds can be
    read at once), runs `sync.ts pull` and `build-site.ts`, and deploys the page. The pull also writes the marked papers
    (`digests.standouts.json`, beside `digests.js`), which the build publishes with their notes as `data/selected.json`;
