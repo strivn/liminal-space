@@ -83,6 +83,20 @@ jobs:
         env:
           SEMANTIC_SCHOLAR_API_KEY: ${{ secrets.SEMANTIC_SCHOLAR_API_KEY }}
 
+      # OpenAlex's topics for the papers just added, as scout.yml adds them for the scout's; one that fails is a
+      # warning, and the push still runs.
+      - name: Add OpenAlex topics to the added papers
+        if: always() && steps.pull.outcome == 'success' && steps.handle.outputs.handled != '0'
+        continue-on-error: true
+        run: node scripts/scout/openalex/topics.ts site/digests.js
+
+      # The published PDF and the preprint of the papers just added, as scout.yml finds them for the scout's; one that
+      # fails is a warning, and the push still runs.
+      - name: Find the added papers' published and preprint versions
+        if: always() && steps.pull.outcome == 'success' && steps.handle.outputs.handled != '0'
+        continue-on-error: true
+        run: node scripts/scout/web/versions.ts site/digests.js
+
       # Also after a handle step that failed halfway: every line it appended loads (the scripts write by rename or a
       # whole line), and the site only adds and fills. Nothing to push when no request was queued. What push prints
       # also goes to a file the report reads; bash with pipefail keeps push's exit code.
