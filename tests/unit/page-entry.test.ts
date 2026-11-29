@@ -962,10 +962,13 @@ const PUBLISHED = {
 const titleHref = (article: Element) =>
 	article.querySelector(".entry__title > a")?.getAttribute("href");
 
-test("A paper's title opens its published version when it has one, and its arXiv page otherwise", () => {
+test("A paper's title opens its published page when no PDF is known, and its arXiv PDF otherwise", () => {
+	expect(
+		titleHref(drawn(paper({ url: ARXIV_PAPER.url, camera_ready: PUBLISHED }))),
+	).toBe(PUBLISHED.url);
 	expect(
 		titleHref(drawn(paper({ ...ARXIV_PAPER, camera_ready: PUBLISHED }))),
-	).toBe(PUBLISHED.url);
+	).toBe("https://arxiv.org/pdf/1706.03762");
 	expect(titleHref(drawn(paper(ARXIV_PAPER)))).toBe(
 		"https://arxiv.org/pdf/1706.03762",
 	);
@@ -1135,13 +1138,107 @@ describe("a paper's published version", () => {
 });
 
 describe("a paper's versions", () => {
-	test.todo(
-		"a paper's title opens its published PDF, the conference mark its published page, and the preprint's logo its preprint page",
-	);
-	test.todo(
-		"a paper with no published version opens its preprint's PDF and shows no conference mark",
-	);
-	test.todo("a paper with neither PDF opens its published page from its title");
-	test.todo("an SSRN preprint shows SSRN's icon, which opens its SSRN page");
-	test.todo("a preprint is never labelled Published version");
+	const PUBLISHED_PDF =
+		"https://proceedings.neurips.cc/paper_files/paper/2017/file/3f5ee243547dee91fbd053c1c4a845aa-Paper.pdf";
+	const SSRN_ID = "doi:10.2139/ssrn.4685553";
+	const SSRN_PAGE =
+		"https://papers.ssrn.com/sol3/papers.cfm?abstract_id=4685553";
+	const SSRN_PDF =
+		"https://papers.ssrn.com/sol3/Delivery.cfm?abstractid=4685553&mirid=1&type=2";
+	const BU_PAGE = "https://scholarship.law.bu.edu/faculty_scholarship/3820";
+	const ssrnPaper = (extra: Record<string, unknown> = {}) =>
+		paper({
+			id: SSRN_ID,
+			source: "papers.ssrn.com",
+			venue: "SSRN preprint",
+			url: `https://doi.org/${SSRN_ID.slice("doi:".length)}`,
+			preprint: { server: "SSRN", url: SSRN_PAGE, pdf: SSRN_PDF },
+			...extra,
+		});
+	const linkOf = (article: Element, selector: string) =>
+		article.querySelector(selector)?.getAttribute("href");
+
+	test("a paper's title opens its published PDF, the conference mark its published page, and the preprint's logo its preprint page", () => {
+		const article = drawn(
+			paper({
+				...ARXIV_PAPER,
+				camera_ready: PUBLISHED,
+				camera_ready_pdf: PUBLISHED_PDF,
+			}),
+		);
+		expect(titleHref(article)).toBe(PUBLISHED_PDF);
+		expect(linkOf(article, ".entry__conference")).toBe(PUBLISHED.url);
+		expect(linkOf(article, ".entry__arxiv")).toBe(ARXIV_PAPER.url);
+		// The arXiv PDF the title gave up stays reachable in the links row.
+		expect(hrefs(article)).toContain("https://arxiv.org/pdf/1706.03762");
+	});
+
+	test("a paper with no published version opens its preprint's PDF and shows no conference mark", () => {
+		const article = drawn(paper(ARXIV_PAPER));
+		expect(titleHref(article)).toBe("https://arxiv.org/pdf/1706.03762");
+		expect(article.querySelector(".entry__conference")).toBeNull();
+		expect(linkOf(article, ".entry__arxiv")).toBe(ARXIV_PAPER.url);
+
+		const ssrn = drawn(ssrnPaper());
+		expect(titleHref(ssrn)).toBe(SSRN_PDF);
+		expect(ssrn.querySelector(".entry__conference")).toBeNull();
+	});
+
+	test("a paper with neither PDF opens its published page from its title", () => {
+		const article = drawn(
+			paper({ url: ARXIV_PAPER.url, camera_ready: PUBLISHED }),
+		);
+		expect(titleHref(article)).toBe(PUBLISHED.url);
+		expect(linkOf(article, ".entry__conference")).toBe(PUBLISHED.url);
+	});
+
+	test("an SSRN preprint shows SSRN's icon, which opens its SSRN page", () => {
+		const article = drawn(ssrnPaper());
+		expect(linkOf(article, ".entry__preprint")).toBe(SSRN_PAGE);
+		expect(
+			article
+				.querySelector(".entry__preprint .entry__preprint-icon")
+				?.getAttribute("src"),
+		).toContain("papers.ssrn.com");
+		expect(article.querySelector(".entry__arxiv")).toBeNull();
+		expect(article.querySelector(".entry__title")?.textContent).toBe("A paper");
+	});
+
+	test("a preprint is never labelled Published version", () => {
+		const labelled = (article: Element) =>
+			article.querySelectorAll(
+				'[aria-label*="Published version"], [title*="Published version"]',
+			).length;
+		expect(labelled(drawn(ssrnPaper()))).toBe(0);
+		expect(labelled(drawn(paper(ARXIV_PAPER)))).toBe(0);
+		expect(
+			labelled(
+				drawn(
+					paper({
+						id: "url:https://papers.ssrn.com/sol3/papers.cfm?abstract_id=1",
+						url: "https://papers.ssrn.com/sol3/papers.cfm?abstract_id=1",
+					}),
+				),
+			),
+		).toBe(0);
+
+		// An SSRN preprint whose published version was found: the mark opens that page, and the venue line names it, not
+		// the preprint's DOI.
+		const found = drawn(
+			ssrnPaper({
+				camera_ready: {
+					url: BU_PAGE,
+					venue: "Boston University Law Review",
+					from: "https://api.openalex.org/works",
+				},
+			}),
+		);
+		expect(linkOf(found, ".entry__conference")).toBe(BU_PAGE);
+		expect(text(found, ".entry__meta")).toBe(
+			"paper · Boston University Law Review · scholarship.law.bu.edu",
+		);
+		expect(
+			found.querySelector(".entry__preprint")?.getAttribute("aria-label"),
+		).toBe("SSRN preprint page");
+	});
 });

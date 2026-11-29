@@ -367,23 +367,51 @@ export function talkLink(entry: Entry): string {
 	return `https://chatgpt.com/?q=${encodeURIComponent(discussText(entry))}`;
 }
 
-// A paper's line above its title once it has a published version: "paper · <venue> · <DOI or site> · arXiv <id>";
-// null without one.
-export function publishedLine(entry: Entry): string | null {
+// The address when it is an https URL, else null.
+export function httpsUrl(value: unknown): string | null {
+	if (typeof value !== "string" || !URL.canParse(value)) return null;
+	return value.startsWith("https://") ? value : null;
+}
+
+// A paper on one of these servers is a preprint, however it was added.
+const PREPRINT_HOSTS = /(^|\.)(arxiv\.org|ssrn\.com)$/;
+
+// True for a paper that is itself a preprint: its page is on a preprint server, or it names its preprint and has no
+// published PDF, which a published paper with a preprint elsewhere would have.
+function isPreprint(entry: Entry): boolean {
+	const host = URL.parse(String(entry.url))?.hostname ?? "";
+	if (PREPRINT_HOSTS.test(host)) return true;
+	return entry.preprint !== undefined && entry.camera_ready_pdf === undefined;
+}
+
+// The page of a paper's published version, https only: its camera_ready, else its own page when the paper is a
+// conference or journal paper added by DOI or address. Null for a preprint with no published version.
+export function publishedPageOf(entry: Entry): string | null {
 	if (entry.type !== "paper") return null;
 	const cameraReady = isJsonObject(entry.camera_ready)
 		? entry.camera_ready
 		: null;
-	const ownPage = entry.id.startsWith("doi:") || entry.id.startsWith("url:");
-	const address = [cameraReady?.url, ownPage ? entry.url : null].find(
-		(url) => typeof url === "string" && url.startsWith("https://"),
-	);
-	if (typeof address !== "string" || !URL.canParse(address)) return null;
+	const ownPage =
+		(entry.id.startsWith("doi:") || entry.id.startsWith("url:")) &&
+		!isPreprint(entry);
+	return httpsUrl(cameraReady?.url) ?? (ownPage ? httpsUrl(entry.url) : null);
+}
+
+// A paper's line above its title once it has a published version: "paper · <venue> · <DOI or site> · arXiv <id>";
+// null without one, so a preprint is never called published.
+export function publishedLine(entry: Entry): string | null {
+	const address = publishedPageOf(entry);
+	if (address === null) return null;
+	const cameraReady = isJsonObject(entry.camera_ready)
+		? entry.camera_ready
+		: null;
 	const venue = [cameraReady?.venue, entry.venue, entry.source].find(
 		(name) => typeof name === "string" && name !== "",
 	);
 	let doi: unknown = cameraReady?.doi;
-	if (typeof doi !== "string" && entry.id.startsWith("doi:"))
+	// The entry's own DOI names the published version only when the entry is that version.
+	const isOwnPage = httpsUrl(cameraReady?.url) === null;
+	if (typeof doi !== "string" && entry.id.startsWith("doi:") && isOwnPage)
 		doi = entry.id.slice("doi:".length);
 	const where =
 		typeof doi === "string"

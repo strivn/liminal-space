@@ -222,7 +222,8 @@ details.day:nth-last-child(1 of details.day:not([hidden])) {
 /* In the dark theme an icon sits on a light tile: some are black marks on a transparent background (LessWrong's star,
    OpenAI's knot) and would vanish on the dark page. */
 @media (prefers-color-scheme: dark) {
-	.entry__icon {
+	.entry__icon,
+	.entry__preprint-icon {
 		background: #faf7f5;
 		border-radius: 2px;
 		padding: 1px;
@@ -233,7 +234,8 @@ details.day:nth-last-child(1 of details.day:not([hidden])) {
 /* The arXiv mark is about 12 by 16px; its padding makes the link a 24px target (WCAG 2.5.8). The left padding is the
    6px after the title's last letter, and the other sides' negative margins take their padding back, so the mark sits
    where it did. */
-.entry__arxiv {
+.entry__arxiv,
+.entry__preprint {
 	display: inline-block;
 	padding: 4px 7px 4px 6px;
 	margin: -4px -7px -4px 0;
@@ -244,11 +246,19 @@ details.day:nth-last-child(1 of details.day:not([hidden])) {
 	height: 0.9em;
 	width: auto;
 }
-/* The conference mark between the title and the arXiv logo: the logomark's height, in the secondary text colour so it
-   follows the theme. */
+/* Another preprint server's stored icon in place of arXiv's logomark: as tall as a capital letter. */
+.entry__preprint-icon {
+	height: 0.9em;
+	width: 0.9em;
+	object-fit: contain;
+}
+/* The conference mark between the title and the preprint's logo: the logomark's height, in the secondary text colour
+   so it follows the theme. It is a link, so its padding makes it a 24px target (WCAG 2.5.8) and the negative margins
+   take the padding back: the mark sits 6px after the title's last letter. */
 .entry__conference {
 	display: inline-block;
-	margin-left: 6px;
+	padding: 5px;
+	margin: -5px -5px -5px 1px;
 	line-height: 0;
 	vertical-align: -0.1em;
 	color: var(--text-secondary);
