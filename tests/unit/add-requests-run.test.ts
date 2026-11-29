@@ -113,6 +113,22 @@ async function standIn(queue: (base: string) => Queued[], hang: string[] = []) {
 				return;
 			}
 		}
+		if (url.pathname === "/openalex/works") {
+			const asked = (url.searchParams.get("filter") ?? "")
+				.replace(/^doi:/, "")
+				.split("|")
+				.map((doi) => doi.toLowerCase());
+			const works = JSON.parse(fixture("openalex/works.json"));
+			out.end(
+				JSON.stringify({
+					...works,
+					results: works.results.filter((work: { doi: string }) =>
+						asked.includes(work.doi.replace("https://doi.org/", "")),
+					),
+				}),
+			);
+			return;
+		}
 		const semantic = url.pathname.match(/^\/s2\/paper\/DOI:(.+)$/);
 		if (semantic !== null) {
 			out.end(JSON.stringify({ abstract: SEMANTIC_ABSTRACT }));
@@ -844,9 +860,44 @@ describe("papers added by DOI", () => {
 		const entry = appended().find((one) => one.id === `doi:${PARROTS_DOI}`);
 		expect(entry?.abstract).toBe(SEMANTIC_ABSTRACT);
 	});
+
+	test("the papers an add run adds get their OpenAlex topics", async () => {
+		const workflow = readFileSync(
+			new URL("../../.github/workflows/add.yml", import.meta.url),
+			"utf8",
+		);
+		const handle = workflow.indexOf("- name: Handle the queued requests");
+		const topics = workflow.indexOf(
+			"- name: Add OpenAlex topics to the added papers",
+		);
+		const push = workflow.indexOf("- name: Push the added entries");
+		expect(handle).toBeGreaterThan(-1);
+		expect(topics).toBeGreaterThan(handle);
+		expect(push).toBeGreaterThan(topics);
+		// The step's command, run on the file the handle step wrote.
+		const command = workflow
+			.slice(topics, push)
+			.match(/run: (node \S+ site\/digests\.js)\n/)?.[1];
+		expect(command).toBeDefined();
+		const [, script] = (command ?? "").split(" ");
+		await run(
+			process.execPath,
+			[new URL(`../../${script}`, import.meta.url).pathname, ran.digests],
+			{
+				env: {
+					...process.env,
+					OPENALEX_API: `${ran.base}/openalex`,
+					OPENALEX_PAUSE_MS: "0",
+					LIMINAL_TODAY: TODAY,
+					LIMINAL_ALLOW_LOCAL: new URL(ran.base).host,
+				},
+			},
+		);
+		const entry = appended().find((one) => one.id === "arxiv:1706.03762");
+		expect(entry?.openalex?.topics?.length).toBeGreaterThan(0);
+	});
 });
 
-test.todo("the papers an add run adds get their OpenAlex topics");
 test.todo(
 	"a published version given by hand fills the stored paper it belongs to",
 );

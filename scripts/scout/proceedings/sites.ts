@@ -13,7 +13,7 @@ const ACL_ANTHOLOGY_BASE =
 const AAAI_OJS_BASE = process.env.AAAI_OJS_BASE || "https://ojs.aaai.org";
 // Crossref's works API, which holds the record each publisher registered for a DOI; read when it is asked so a test
 // can point it at a stand-in.
-function crossrefApi(): string {
+export function crossrefApi(): string {
 	return process.env.CROSSREF_API || "https://api.crossref.org";
 }
 
@@ -195,7 +195,7 @@ export function ojsIssues(
 
 // Every <meta> tag of a page as [name, content], in page order, its attributes quoted or not and in any order.
 // Read with html.ts's one-pass reader, so a page of tags that never close costs time in proportion to its size.
-function metaTags(html: string) {
+export function metaTags(html: string) {
 	const tags: [string, string][] = [];
 	for (const tag of tagsNamed(html, ["meta"])) {
 		const name = attribute(tag.text, "name");
@@ -208,14 +208,14 @@ function metaTags(html: string) {
 }
 
 // The contents of the meta tags named `name`, in page order.
-function metaValues(tags: [string, string][], name: string) {
+export function metaValues(tags: [string, string][], name: string) {
 	return tags
 		.filter((tag) => tag[0] === name && tag[1] !== "")
 		.map((tag) => tag[1]);
 }
 
 // The first content among the meta tags of these names, in the order the names are given; null for none.
-function firstMeta(tags: [string, string][], names: string[]) {
+export function firstMeta(tags: [string, string][], names: string[]) {
 	for (const name of names) {
 		const value = metaValues(tags, name)[0];
 		if (value !== undefined) {

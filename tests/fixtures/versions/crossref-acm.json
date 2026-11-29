@@ -1,0 +1,42 @@
+{
+	"status": "ok",
+	"message-type": "work",
+	"message": {
+		"DOI": "10.1145/3442188.3445922",
+		"type": "proceedings-article",
+		"title": ["On the Dangers of Stochastic Parrots"],
+		"container-title": [
+			"Proceedings of the 2021 ACM Conference on Fairness, Accountability, and Transparency"
+		],
+		"URL": "https://doi.org/10.1145/3442188.3445922",
+		"link": [
+			{
+				"URL": "https://dl.acm.org/doi/10.1145/3442188.3445922",
+				"content-type": "unspecified",
+				"content-version": "vor",
+				"intended-application": "text-mining"
+			},
+			{
+				"URL": "https://dl.acm.org/doi/pdf/10.1145/3442188.3445922",
+				"content-type": "unspecified",
+				"content-version": "vor",
+				"intended-application": "similarity-checking"
+			}
+		],
+		"publisher": "ACM",
+		"author": [
+			{ "given": "Emily M.", "family": "Bender", "sequence": "first" },
+			{ "given": "Timnit", "family": "Gebru", "sequence": "additional" },
+			{
+				"given": "Angelina",
+				"family": "McMillan-Major",
+				"sequence": "additional"
+			},
+			{
+				"given": "Shmargaret",
+				"family": "Shmitchell",
+				"sequence": "additional"
+			}
+		]
+	}
+}
