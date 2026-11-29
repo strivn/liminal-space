@@ -85,3 +85,7 @@ test("privacy: A script is run without the sync token or Cloudflare's token in i
 	vi.unstubAllEnvs();
 	expect(JSON.parse(ran.stdout)).toEqual([[null, null, null], "kept"]);
 });
+
+test.todo(
+	"a links request naming the same URL twice marks the first added and the second already there",
+);

@@ -1494,3 +1494,7 @@ test("the session's first message holds no disliked paper", async () => {
 	assert.ok(!prompt.includes(disliked.title), prompt);
 	assert.ok(!prompt.includes(disliked.abstract), prompt);
 });
+
+test.todo(
+	"scout.yml runs post-scout enrichment and push only after Pull the database succeeds",
+);

@@ -974,3 +974,7 @@ describe("a published version given by hand", () => {
 		);
 	}, 120_000);
 });
+
+test.todo(
+	"add.yml skips enrichment, push and study when handle finishes with zero added items",
+);

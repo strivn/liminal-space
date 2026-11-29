@@ -850,3 +850,7 @@ test("an entry whose venue is longer than the page reads stays in the search fil
 		[[SCIENTIST_AI.id, null]],
 	);
 });
+
+test.todo(
+	"a BuildFailure thrown while writing the build keeps its own message",
+);

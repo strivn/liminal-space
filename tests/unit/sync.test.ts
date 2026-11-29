@@ -327,3 +327,7 @@ test("privacy: pull never writes an unmarked paper's note for the build", () => 
 	assert.ok(!written.includes("Note on paper 2"));
 	assert.ok(!written.includes(String(paper(2).title)));
 });
+
+test.todo(
+	"a 401, 403 or 413 answer from the site fails at once without retrying",
+);
