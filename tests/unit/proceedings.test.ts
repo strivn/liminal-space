@@ -370,6 +370,18 @@ test("A Crossref record becomes a paper entry with its DOI page, journal and day
 	});
 });
 
+test("A Crossref abstract's escaped line breaks become spaces, not text", async () => {
+	const { crossrefEntry }: typeof Proceedings = await import(SCRIPT.href);
+	const entry = crossrefEntry(
+		Object.assign({}, RECORD, {
+			abstract:
+				"<jats:p>Kafka saw it.&lt;br&gt;&lt;br&gt;In this Essay, we argue. &lt;BR /&gt;Done.</jats:p>",
+		}),
+		"10.1038/s41586-026-01234-5",
+	);
+	assert.equal(entry?.abstract, "Kafka saw it. In this Essay, we argue. Done.");
+});
+
 test("A Crossref author named only as a group keeps that name, and a record without an abstract gives none", async () => {
 	const { crossrefEntry }: typeof Proceedings = await import(SCRIPT.href);
 	const entry = crossrefEntry(
