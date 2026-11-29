@@ -371,3 +371,11 @@ test("A paper marked again shows the note it kept", async () => {
 	await settle();
 	expect(selectedView().querySelector("textarea")?.value).toBe("Kept");
 });
+
+test.todo(
+	"Selected and Logs hide the Feed search bar alongside the heatmap and phone bar",
+);
+
+test.todo(
+	"an unsaved Selected note stays in its box when the page refreshes its state on tab return",
+);

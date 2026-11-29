@@ -658,3 +658,7 @@ test("a comment or highlight made while Search shows commented or highlighted ke
 	pick("read", "highlighted");
 	expect(shownTitles()).toEqual(["P1", "P2"]);
 });
+
+test.todo(
+	"pressing Left or Right arrow in a Search radio group moves the choice without jumping the Feed",
+);

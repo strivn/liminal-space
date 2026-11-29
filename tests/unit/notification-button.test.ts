@@ -258,3 +258,7 @@ describe("the badge", () => {
 		expect(device.subscribe).toHaveBeenCalledTimes(1);
 	});
 });
+
+test.todo(
+	"when the site fails to save a push subscription, the browser unsubscribes so Turn on notifications stays shown",
+);

@@ -44,3 +44,7 @@ test("the takeaway button opens a panel titled Takeaways, and its close button c
 	expect(dialog.open).toBe(false);
 	expect(body?.children.length).toBe(0);
 });
+
+test.todo(
+	"dragging the takeaway sheet down by its handle on a phone closes it",
+);

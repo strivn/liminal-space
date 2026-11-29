@@ -488,3 +488,7 @@ describe("the gestures switch on and off with the phone layout", () => {
 		expect(ringed()).toEqual([]);
 	});
 });
+
+test.todo(
+	"a status notice sits above a phone's pinned action row in the stylesheet",
+);

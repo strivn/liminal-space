@@ -384,3 +384,7 @@ test("privacy: a visitor sees no takeaway and no Takeaway button", async () => {
 	expect(texts("body").join(" ")).not.toContain("Monitorability is fragile");
 	expect(site.requested.filter((path) => path.startsWith("api/"))).toEqual([]);
 });
+
+test.todo(
+	"the takeaway editor draws typed text in the page text color rather than transparent",
+);
