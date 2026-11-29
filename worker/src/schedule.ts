@@ -8,6 +8,8 @@ import type { Env } from "./env.ts";
 const REF = "main";
 // The REST API version the request is written for (https://docs.github.com/en/rest/about-the-rest-api/api-versions).
 const API_VERSION = "2022-11-28";
+// How long a workflow dispatch waits for GitHub to answer.
+export const DISPATCH_TIMEOUT_MS = 10_000;
 
 // The one log line a cron run writes, with console.log as JSON: the cron, GitHub's status (0 when GitHub couldn't be
 // reached), and why the dispatch failed. Never the token.

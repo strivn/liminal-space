@@ -742,3 +742,11 @@ test("limit: sending to 4 subscriptions stays under 20 ms of CPU and 50 subreque
 	}
 	assert.ok(median < 20, `${median} ms of CPU for 4 pushes`);
 });
+
+test.todo(
+	"a run that finds zero subscribed devices releases the day's claim so a device added later still gets the notification",
+);
+
+test.todo(
+	"a run where every push delivery fails with a server error releases the day's claim for the next retry",
+);

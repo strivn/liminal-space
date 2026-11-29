@@ -187,3 +187,7 @@ test("a report with a missing id, an unknown status or a malformed result is ref
 	assert.equal(row?.status, "queued");
 	assert.equal(row?.result, null);
 });
+
+test.todo(
+	"the queued-requests and request-update routes answer with Cache-Control: no-store",
+);
