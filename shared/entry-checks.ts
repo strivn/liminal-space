@@ -545,10 +545,13 @@ function preprintProblems(value: unknown) {
 	if (value.pdf !== undefined && !isHttpsUrl(value.pdf)) {
 		problems.push("preprint.pdf must be https");
 	}
+	if (value.doi !== undefined && !isDoi(value.doi)) {
+		problems.push("preprint.doi must be a DOI, 10.<registrant>/<suffix>");
+	}
 	if (isOver(value.server, FIELD_CAPS.source)) {
 		problems.push(`preprint.server is over ${FIELD_CAPS.source} characters`);
 	}
-	for (const field of ["url", "pdf"]) {
+	for (const field of ["url", "pdf", "doi"]) {
 		if (isOver(value[field], FIELD_CAPS.url)) {
 			problems.push(`preprint.${field} is over ${FIELD_CAPS.url} characters`);
 		}

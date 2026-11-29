@@ -1837,6 +1837,39 @@ test("A paper's preprint holds a server and an https url, and may hold an https 
 	}
 });
 
+test("A paper's preprint may hold its DOI, and refuses a value that is not one", async () => {
+	const { entryProblems }: typeof EntryChecks = await import(CHECKS.href);
+	const preprint = {
+		server: "SSRN",
+		url: "https://papers.ssrn.com/sol3/papers.cfm?abstract_id=4685553",
+		doi: "10.2139/ssrn.4685553",
+	};
+	assert.deepEqual(entryProblems(paper(1, { preprint }), "check"), []);
+	for (const doi of [
+		"https://doi.org/10.2139/ssrn.4685553",
+		"10.2139",
+		"10.2139/ssrn 4685553",
+		"10.2139/ssrn.\u0000",
+		42,
+	]) {
+		assertHasReason(
+			entryProblems(paper(1, { preprint: { ...preprint, doi: doi } }), "check"),
+			"preprint.doi must be a DOI",
+			JSON.stringify(doi),
+		);
+	}
+	assertHasReason(
+		entryProblems(
+			paper(1, {
+				preprint: { ...preprint, doi: `10.2139/${"a".repeat(3000)}` },
+			}),
+			"check",
+		),
+		"preprint.doi is over",
+		"over the cap",
+	);
+});
+
 test("A paper's openalex holds its topics with field and score, and its keywords, within their caps", async () => {
 	const { entryProblems }: typeof EntryChecks = await import(CHECKS.href);
 	const topic = {
