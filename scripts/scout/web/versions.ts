@@ -53,6 +53,7 @@ export type Preprint = {
 	server: string;
 	url: string;
 	pdf?: string;
+	doi?: string;
 };
 
 // What was found for one paper; each field only when found.
@@ -233,15 +234,23 @@ function arxivPreprint(id: string): Preprint {
 	};
 }
 
-// The preprint a Crossref posted-content record is.
+// A preprint with its DOI, when it has one.
+function withDoi(preprint: Preprint, doi: string | undefined): Preprint {
+	if (doi === undefined || !DOI_SHAPE.test(doi)) {
+		return preprint;
+	}
+	return { ...preprint, doi: doi };
+}
+
+// The preprint a Crossref posted-content record is, carrying the paper's own DOI.
 function recordPreprint(doi: string, record: JsonObject): Preprint | null {
 	const ssrn = doi.match(SSRN_DOI)?.[1];
 	if (ssrn !== undefined) {
-		return ssrnPreprint(ssrn);
+		return withDoi(ssrnPreprint(ssrn), doi);
 	}
 	const arxiv = doi.match(ARXIV_DOI)?.[1];
 	if (arxiv !== undefined) {
-		return arxivPreprint(arxiv);
+		return withDoi(arxivPreprint(arxiv), doi);
 	}
 	const institution = Array.isArray(record.institution)
 		? record.institution.find(isJsonObject)?.name
@@ -251,7 +260,7 @@ function recordPreprint(doi: string, record: JsonObject): Preprint | null {
 	if (typeof server !== "string" || !storable(url)) {
 		return null;
 	}
-	return { server: server.slice(0, FIELD_CAPS.source), url: url };
+	return withDoi({ server: server.slice(0, FIELD_CAPS.source), url: url }, doi);
 }
 
 // A location's addresses.
@@ -261,20 +270,37 @@ function addressesOf(location: JsonObject) {
 		.map((value) => value.replace(DOI_ADDRESS, "https://doi.org/"));
 }
 
-// The arXiv or SSRN copy among a work's locations, arXiv first.
-function locationsPreprint(locations: JsonObject[]): Preprint | null {
-	const addresses = locations.flatMap(addressesOf);
-	for (const address of addresses) {
-		const id =
-			address.match(ARXIV_ADDRESS)?.[1] ?? address.match(ARXIV_DOI)?.[1];
-		if (id !== undefined) {
-			return arxivPreprint(id);
+// A location's own DOI.
+function locationDoi(location: JsonObject) {
+	const doi = String(location.doi).replace(DOI_ADDRESS, "");
+	return DOI_SHAPE.test(doi) ? doi : undefined;
+}
+
+// The first id a location's addresses name under a pattern.
+function idAt(location: JsonObject, patterns: RegExp[]) {
+	for (const address of addressesOf(location)) {
+		for (const pattern of patterns) {
+			const id = address.match(pattern)?.[1];
+			if (id !== undefined) {
+				return id;
+			}
 		}
 	}
-	for (const address of addresses) {
-		const id = address.match(SSRN_ADDRESS)?.[1] ?? address.match(SSRN_DOI)?.[1];
+	return undefined;
+}
+
+// The arXiv or SSRN copy among a work's locations, arXiv first, with the DOI its location lists.
+function locationsPreprint(locations: JsonObject[]): Preprint | null {
+	for (const location of locations) {
+		const id = idAt(location, [ARXIV_ADDRESS, ARXIV_DOI]);
 		if (id !== undefined) {
-			return ssrnPreprint(id);
+			return withDoi(arxivPreprint(id), locationDoi(location));
+		}
+	}
+	for (const location of locations) {
+		const id = idAt(location, [SSRN_ADDRESS, SSRN_DOI]);
+		if (id !== undefined) {
+			return withDoi(ssrnPreprint(id), locationDoi(location));
 		}
 	}
 	return null;

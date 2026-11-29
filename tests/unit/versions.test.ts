@@ -29,6 +29,7 @@ const SSRN_PREPRINT = {
 	server: "SSRN",
 	url: "https://papers.ssrn.com/sol3/papers.cfm?abstract_id=4685553",
 	pdf: "https://papers.ssrn.com/sol3/Delivery.cfm?abstractid=4685553&mirid=1&type=2",
+	doi: "10.2139/ssrn.4685553",
 };
 
 afterEach(async () => {
@@ -235,6 +236,7 @@ describe("the published version", () => {
 		expect(found.preprint).toEqual({
 			server: "bioRxiv",
 			url: "https://doi.org/10.1101/2026.01.01.123456",
+			doi: "10.1101/2026.01.01.123456",
 		});
 		expect(found.camera_ready_pdf).toBeUndefined();
 	});
@@ -281,6 +283,7 @@ describe("the preprint", () => {
 					location(
 						"https://papers.ssrn.com/sol3/papers.cfm?abstract_id=3753145",
 						"repository",
+						{ doi: "https://doi.org/10.2139/ssrn.3753145" },
 					),
 				],
 				PARROTS,
@@ -290,7 +293,14 @@ describe("the preprint", () => {
 			server: "SSRN",
 			url: "https://papers.ssrn.com/sol3/papers.cfm?abstract_id=3753145",
 			pdf: "https://papers.ssrn.com/sol3/Delivery.cfm?abstractid=3753145&mirid=1&type=2",
+			doi: "10.2139/ssrn.3753145",
 		});
+	});
+
+	test("a posted-content record's preprint carries the paper's own DOI", async () => {
+		await standIn(KAFKA_ROUTES);
+		const found = await findVersions(KAFKA_PAPER);
+		expect(found.preprint?.doi).toBe("10.2139/ssrn.4685553");
 	});
 });
 
