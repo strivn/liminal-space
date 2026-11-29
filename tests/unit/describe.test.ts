@@ -739,3 +739,7 @@ test("security: readPageBody returns null once more than 2 MB arrive without a C
 		await served.close();
 	}
 });
+
+test.todo(
+	"a Chinese description of eight or more segmented words is usable without spaces",
+);

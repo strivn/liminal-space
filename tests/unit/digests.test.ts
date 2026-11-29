@@ -1954,3 +1954,7 @@ test("An openalex field on news, an article or a report is refused", async () =>
 		}
 	}
 });
+
+test.todo(
+	"a Chinese description of eight or more segmented words is usable without spaces",
+);

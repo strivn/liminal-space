@@ -683,3 +683,7 @@ test("security: a meaning from the model longer than 80 characters, or holding a
 	assert.equal(report.refused.length, 4);
 	assert.deepEqual(report.studied, [entry(4, "").id]);
 });
+
+test.todo(
+	"a sentence ending with a closing quote inside Chinese quotation marks stays one piece",
+);

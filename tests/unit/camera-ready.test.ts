@@ -717,3 +717,7 @@ describe("every new paper, venue or not", () => {
 		]);
 	});
 });
+
+test.todo(
+	"a non-JSON Crossref body or malformed listing link is skipped without losing matches from other proceedings files",
+);

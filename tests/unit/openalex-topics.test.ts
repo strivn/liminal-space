@@ -425,3 +425,7 @@ test("A request asks OpenAlex for 50 results a page, so none is dropped", async 
 		ran.entries[0]?.filter((entry) => entry.openalex !== undefined),
 	).toHaveLength(50);
 });
+
+test.todo(
+	"when a later OpenAlex batch fails, topics from earlier batches are still written to digests.js",
+);

@@ -475,3 +475,7 @@ describe("checks", () => {
 		expect(JSON.parse(String(row?.json))).toEqual({ ...stored, ...versions });
 	});
 });
+
+test.todo(
+	"a DOI paper whose Crossref record already gave a published PDF does not fetch camera_ready.url to replace it",
+);
