@@ -437,9 +437,11 @@ test("a published version whose page holds the title and first author's surname 
 		LIMINAL_TODAY: TODAY,
 	});
 	assert.equal(ran.code, 0, ran.stderr);
-	assert.match(
+	assert.ok(
+		ran.stdout.includes(
+			`and the published version's page ${PUBLISHER}/published`,
+		),
 		ran.stdout,
-		new RegExp(`and the published version's page ${PUBLISHER}/published`),
 	);
 	const [entry] = entriesOfLine(
 		readFileSync(file, "utf8").split("\n")[0] ?? "",
