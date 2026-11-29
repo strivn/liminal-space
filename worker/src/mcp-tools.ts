@@ -181,7 +181,8 @@ function idProblem(id: string): string | null {
 }
 
 // Why a paper's metadata is refused: its shape (shared/paper-claim.ts), an address that isn't https or names this
-// machine or a private network (add.yml's paper.ts fetches the page), or an arXiv paper, which goes in by its id.
+// machine or a private network (add.yml's paper.ts fetches the page, and the published version's page), or an arXiv
+// paper, which goes in by its id.
 function metadataProblems(claim: PaperClaim): string[] {
 	const problems: string[] = [];
 	const arxiv = arxivPaperOf(claim);
@@ -195,6 +196,14 @@ function metadataProblems(claim: PaperClaim): string[] {
 		problems.push(
 			`the url's address ${page.hostname} is local, not on the public internet`,
 		);
+	}
+	for (const field of ["url", "pdf"] as const) {
+		const address = URL.parse(claim.published?.[field] ?? "");
+		if (address !== null && isLocalHost(address.hostname)) {
+			problems.push(
+				`the published ${field}'s address ${address.hostname} is local, not on the public internet`,
+			);
+		}
 	}
 	return problems;
 }
@@ -285,7 +294,10 @@ const addPapersTool: Tool = {
 		"copy the title, authors and venue from the page itself, never from memory, with the page's https address as " +
 		"url and its DOI when the page shows one. A paper's metadata is added only when it checks out: with a DOI, " +
 		"Crossref's record for the DOI must have the title and the first author's surname; without one, its page " +
-		"must. At most 10 papers a call in all. For ids the add run " +
+		"must. When the paper also has a published version (a conference or journal page), give it as published: " +
+		"the publisher's page url, the venue and the PDF's address when the page shows one, copied from that page " +
+		"itself. The add run opens that page and adds the version only when it holds the title and the first " +
+		"author's surname. At most 10 papers a call in all. For ids the add run " +
 		"copies title, authors and abstract from arXiv or Crossref itself. The tool queues the request; the papers " +
 		"are on the page a few minutes later.",
 	inputSchema: {
@@ -326,6 +338,28 @@ const addPapersTool: Tool = {
 								"the DOI, 10.1145/3442188.3445922, when the page shows one",
 						},
 						abstract: { type: "string", description: "as the page gives it" },
+						published: {
+							type: "object",
+							description:
+								"the paper's published version, copied from the publisher's page",
+							properties: {
+								url: {
+									type: "string",
+									description: "the publisher's page, an https address",
+								},
+								pdf: {
+									type: "string",
+									description:
+										"the PDF's https address, when the page shows one",
+								},
+								venue: {
+									type: "string",
+									description: 'where it appeared, such as "FAccT 2021"',
+								},
+							},
+							required: ["url", "venue"],
+							additionalProperties: false,
+						},
 					},
 					required: ["title", "authors", "venue", "url"],
 					additionalProperties: false,

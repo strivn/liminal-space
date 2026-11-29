@@ -17,6 +17,12 @@ export function allowLocal(port: number): void {
 	process.env.LIMINAL_ALLOW_LOCAL = [...allowed].join(",");
 }
 
+// Allow one more host and port, as "publisher.example.org:443", for an address a test reads through a stand-in.
+export function allowHost(hostAndPort: string): void {
+	allowed.add(hostAndPort);
+	process.env.LIMINAL_ALLOW_LOCAL = [...allowed].join(",");
+}
+
 // Listens on a free port.
 async function listen(handler: Handler): Promise<string> {
 	const server = http.createServer(handler);

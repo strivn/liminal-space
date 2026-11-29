@@ -210,6 +210,19 @@ jobs:
             node scripts/scout/proceedings/camera-ready.ts site/digests.js
           fi
 
+      # Published PDFs and preprints, after the published versions they may be read from; every paper on Mondays.
+      - name: Find papers' published and preprint versions
+        if: always() && steps.status.outputs.skip == 'false'
+        continue-on-error: true
+        # versions.ts starts no paper after 30 minutes and finishes the one it is on.
+        timeout-minutes: 40
+        run: |
+          if [ "$(TZ=Asia/Jakarta date +%u)" = 1 ]; then
+            node scripts/scout/web/versions.ts site/digests.js --all
+          else
+            node scripts/scout/web/versions.ts site/digests.js
+          fi
+
       # OpenAlex topics; every paper on Mondays.
       - name: Add OpenAlex topics to papers
         if: always() && steps.status.outputs.skip == 'false'

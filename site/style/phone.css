@@ -152,6 +152,8 @@
 	   is next to it. The arXiv mark's covers the title's last letters; a square's reaches 8px above and below, inside
 	   the 56px bar, and stops halfway into the 4px gap beside it. */
 	.entry__arxiv,
+	.entry__preprint,
+	.entry__conference,
 	.comment-action,
 	.comment-panel__close,
 	.phone-bar__strip .heatmap__day,
@@ -160,6 +162,8 @@
 		position: relative;
 	}
 	.entry__arxiv::after,
+	.entry__preprint::after,
+	.entry__conference::after,
 	.comment-action::after,
 	.comment-panel__close::after,
 	.phone-bar__strip .heatmap__day::after,
@@ -168,8 +172,12 @@
 		content: "";
 		position: absolute;
 	}
-	.entry__arxiv::after {
+	.entry__arxiv::after,
+	.entry__preprint::after {
 		inset: -14px -16px;
+	}
+	.entry__conference::after {
+		inset: -10px;
 	}
 	.comment-action::after {
 		inset: -11px 0;

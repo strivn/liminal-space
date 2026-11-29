@@ -28,6 +28,8 @@ export type Entry = {
 	comment?: unknown;
 	figure?: unknown;
 	camera_ready?: unknown;
+	camera_ready_pdf?: unknown;
+	preprint?: unknown;
 	ad_hoc?: unknown;
 	openalex?: unknown;
 };

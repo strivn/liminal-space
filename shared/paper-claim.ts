@@ -4,9 +4,17 @@ import { normalizeId } from "./arxiv-id.ts";
 import {
 	FIELD_CAPS,
 	hasControlCharacter,
+	isHttpsUrl,
 	MAX_AUTHORS,
 } from "./entry-checks.ts";
 import { isJsonObject } from "./narrow.ts";
+
+// A paper's published version, copied from the publisher's page.
+export type PublishedClaim = {
+	url: string;
+	pdf?: string;
+	venue: string;
+};
 
 // What the scout or the connector gives for one paper.
 export type PaperClaim = {
@@ -16,6 +24,7 @@ export type PaperClaim = {
 	url: string;
 	doi?: string;
 	abstract?: string;
+	published?: PublishedClaim;
 };
 
 // The longest DOI a claim may hold; the longest registered ones are about 150 characters.
@@ -63,8 +72,41 @@ function textProblem(name: string, value: unknown, cap: number) {
 	return null;
 }
 
+// An https address within the url cap.
+function httpsProblem(name: string, value: unknown) {
+	if (!isHttpsUrl(value)) {
+		return `${name} must be an https address`;
+	}
+	if (value.length > FIELD_CAPS.url) {
+		return `${name} is over ${FIELD_CAPS.url} characters`;
+	}
+	return null;
+}
+
+// Why a value isn't a published version: its shape and size, as reason phrases.
+function publishedProblems(value: unknown): string[] {
+	if (!isJsonObject(value)) {
+		return ["published must hold a url and a venue"];
+	}
+	const checks = [
+		httpsProblem("published.url", value.url),
+		textProblem("published.venue", value.venue, FIELD_CAPS.source),
+	];
+	if (value.pdf !== undefined) {
+		checks.push(httpsProblem("published.pdf", value.pdf));
+	}
+	const problems = checks.filter((problem) => problem !== null);
+	const extra = Object.keys(value).filter(
+		(key) => !["url", "pdf", "venue"].includes(key),
+	);
+	if (extra.length > 0) {
+		problems.push(`published doesn't take: ${extra.join(", ")}`);
+	}
+	return problems;
+}
+
 // Why a value isn't a paper's metadata, as reason phrases; [] when it is one. Only its shape and size: the page the
-// url names, and the DOI, are checked by scripts/scout/web/paper.ts.
+// url names, the published version's page and the DOI are checked by scripts/scout/web/paper.ts.
 export function paperClaimProblems(value: unknown): string[] {
 	if (!isJsonObject(value)) {
 		return ["a paper must be an object"];
@@ -91,6 +133,9 @@ export function paperClaimProblems(value: unknown): string[] {
 			checks.push(`abstract is over ${FIELD_CAPS.abstract} characters`);
 		}
 	}
+	if (value.published !== undefined) {
+		checks.push(...publishedProblems(value.published));
+	}
 	if (
 		!Array.isArray(value.authors) ||
 		value.authors.length === 0 ||
@@ -107,7 +152,15 @@ export function paperClaimProblems(value: unknown): string[] {
 			problems.push(problem);
 		}
 	}
-	const allowed = ["title", "authors", "venue", "url", "doi", "abstract"];
+	const allowed = [
+		"title",
+		"authors",
+		"venue",
+		"url",
+		"doi",
+		"abstract",
+		"published",
+	];
 	const extra = Object.keys(value).filter((key) => !allowed.includes(key));
 	if (extra.length > 0) {
 		problems.push(`a paper doesn't take: ${extra.join(", ")}`);
@@ -121,7 +174,7 @@ export function paperClaimOf(value: unknown): PaperClaim | string[] {
 	if (problems.length > 0 || !isJsonObject(value)) {
 		return problems;
 	}
-	const { title, venue, url, authors, doi, abstract } = value;
+	const { title, venue, url, authors, doi, abstract, published } = value;
 	if (
 		typeof title !== "string" ||
 		typeof venue !== "string" ||
@@ -141,6 +194,16 @@ export function paperClaimOf(value: unknown): PaperClaim | string[] {
 	}
 	if (typeof abstract === "string") {
 		claim.abstract = abstract;
+	}
+	if (
+		isJsonObject(published) &&
+		typeof published.url === "string" &&
+		typeof published.venue === "string"
+	) {
+		claim.published = { url: published.url, venue: published.venue };
+		if (typeof published.pdf === "string") {
+			claim.published.pdf = published.pdf;
+		}
 	}
 	return claim;
 }
