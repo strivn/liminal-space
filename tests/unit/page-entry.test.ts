@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 // One entry drawn by renderEntry (site/page/entry.ts): the public page's text, and the owner's icon rail.
+import { existsSync, readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { createCommentBoard } from "../../site/page/comment-board.ts";
 import { startStatusRegion } from "../../site/page/dom.ts";
@@ -1273,4 +1274,41 @@ describe("a paper's versions", () => {
 			);
 		}
 	});
+
+	test("the arXiv logomark is drawn for arxiv.org and its subdomains, never for another host that ends in it", () => {
+		const preprintAt = (url: string) =>
+			drawn(
+				paper({
+					id: "doi:10.1145/3442188.3445922",
+					url: "https://doi.org/10.1145/3442188.3445922",
+					preprint: { server: "Example", url: url, pdf: `${url}.pdf` },
+				}),
+			);
+		expect(
+			linkOf(preprintAt("https://arxiv.org/abs/2101.00001"), ".entry__arxiv"),
+		).toBe("https://arxiv.org/abs/2101.00001");
+		expect(
+			linkOf(
+				preprintAt("https://export.arxiv.org/abs/2101.00001"),
+				".entry__arxiv",
+			),
+		).toBe("https://export.arxiv.org/abs/2101.00001");
+		expect(
+			preprintAt("https://notarxiv.org/abs/2101.00001").querySelector(
+				".entry__arxiv",
+			),
+		).toBeNull();
+	});
+});
+
+test("every icon the two icon indexes name is stored in site/icons", () => {
+	const folder = new URL("../../site/icons/", import.meta.url);
+	for (const index of ["index.json", "preprint-servers.json"]) {
+		const files: Record<string, string> = JSON.parse(
+			readFileSync(new URL(index, folder), "utf8"),
+		);
+		for (const [host, file] of Object.entries(files)) {
+			expect(existsSync(new URL(file, folder)), `${index}: ${host}`).toBe(true);
+		}
+	}
 });

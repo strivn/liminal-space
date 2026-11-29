@@ -413,9 +413,11 @@ export function renderEntry(
 		title.append(conferenceMark(publishedPage));
 	// The preprint's logo opens its page, unless the title already does: arXiv's logomark, or the server's stored icon.
 	if (preprint !== null && preprint.page !== titleUrl) {
-		const logo = URL.parse(preprint.page)?.hostname.endsWith("arxiv.org")
-			? arxivLogomark(preprint.page)
-			: preprintIconLink(preprint.server, preprint.page);
+		const host = URL.parse(preprint.page)?.hostname ?? "";
+		const logo =
+			host === "arxiv.org" || host.endsWith(".arxiv.org")
+				? arxivLogomark(preprint.page)
+				: preprintIconLink(preprint.server, preprint.page);
 		if (logo) title.append(logo);
 	}
 	// A news item, report or article from a site whose icon is stored (scripts/scout/newsfeed/icons.ts) shows it before its title.
