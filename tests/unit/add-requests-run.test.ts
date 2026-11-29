@@ -845,3 +845,8 @@ describe("papers added by DOI", () => {
 		expect(entry?.abstract).toBe(SEMANTIC_ABSTRACT);
 	});
 });
+
+test.todo("the papers an add run adds get their OpenAlex topics");
+test.todo(
+	"a published version given by hand fills the stored paper it belongs to",
+);

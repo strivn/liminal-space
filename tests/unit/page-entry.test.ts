@@ -1133,3 +1133,15 @@ describe("a paper's published version", () => {
 		}
 	});
 });
+
+describe("a paper's versions", () => {
+	test.todo(
+		"a paper's title opens its published PDF, the conference mark its published page, and the preprint's logo its preprint page",
+	);
+	test.todo(
+		"a paper with no published version opens its preprint's PDF and shows no conference mark",
+	);
+	test.todo("a paper with neither PDF opens its published page from its title");
+	test.todo("an SSRN preprint shows SSRN's icon, which opens its SSRN page");
+	test.todo("a preprint is never labelled Published version");
+});

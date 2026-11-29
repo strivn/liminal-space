@@ -1271,3 +1271,7 @@ test("add_papers refuses metadata with an arXiv id and asks for the arXiv id alo
 		assert.deepEqual(requestRows(db), []);
 	}
 });
+
+test.todo(
+	"a published version given by hand is checked against its own page before it is added",
+);
