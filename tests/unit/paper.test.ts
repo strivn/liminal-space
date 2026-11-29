@@ -10,6 +10,7 @@ import {
 } from "../../scripts/scout/web/paper.ts";
 import { entryProblems } from "../../shared/entry-checks.ts";
 import {
+	allowHost,
 	closeServers,
 	type Handler,
 	serve,
@@ -91,9 +92,11 @@ async function serveUsual() {
 const savedCrossref = process.env.CROSSREF_API;
 beforeEach(() => {
 	delete process.env.CROSSREF_API;
+	delete process.env.PUBLISHED_BASE;
 });
 afterEach(async () => {
 	await closeServers();
+	delete process.env.PUBLISHED_BASE;
 	if (savedCrossref === undefined) {
 		delete process.env.CROSSREF_API;
 	} else {
@@ -400,13 +403,17 @@ test("the claim's text reaches no shell: a title with quotes and $() is appended
 	assert.equal(existsSync(join(folder, "pwned")), false);
 });
 
-// A claim with a published version on the stand-in's /published page.
+const PUBLISHER = "https://publisher.example.org";
+
+// A claim whose published version is at an https address, read from the stand-in's /published page.
 function claimWithPublished(base: string): PaperClaim {
+	process.env.PUBLISHED_BASE = base;
+	allowHost(new URL(PUBLISHER).host + ":443");
 	return {
 		...claimAt(base, "/paper"),
 		published: {
-			url: `${base}/published`,
-			pdf: `${base}/published.pdf`,
+			url: `${PUBLISHER}/published`,
+			pdf: `${PUBLISHER}/published.pdf`,
 			venue: "FAccT 2021",
 		},
 	};
@@ -432,17 +439,17 @@ test("a published version whose page holds the title and first author's surname 
 	assert.equal(ran.code, 0, ran.stderr);
 	assert.match(
 		ran.stdout,
-		new RegExp(`and the published version's page ${stand.base}/published`),
+		new RegExp(`and the published version's page ${PUBLISHER}/published`),
 	);
 	const [entry] = entriesOfLine(
 		readFileSync(file, "utf8").split("\n")[0] ?? "",
 	);
 	assert.deepEqual(entry?.camera_ready, {
-		url: `${stand.base}/published`,
+		url: `${PUBLISHER}/published`,
 		venue: "FAccT 2021",
-		from: `${stand.base}/published`,
+		from: `${PUBLISHER}/published`,
 	});
-	assert.equal(entry?.camera_ready_pdf, `${stand.base}/published.pdf`);
+	assert.equal(entry?.camera_ready_pdf, `${PUBLISHER}/published.pdf`);
 	assert.deepEqual(entryProblems(entry, "check"), []);
 	assert.equal(
 		stand.hits.some((path) => path === "/published.pdf"),
@@ -455,7 +462,7 @@ test("a published version whose page holds the title and first author's surname 
 		claimFile,
 		JSON.stringify({
 			...claim,
-			published: { url: `${stand.base}/published`, venue: "FAccT 2021" },
+			published: { url: `${PUBLISHER}/published`, venue: "FAccT 2021" },
 		}),
 	);
 	const second = await runScript(PAPER, ["--append", noPdfFile, claimFile], {
@@ -523,7 +530,10 @@ test("a published version on a private or local address is refused before any re
 	const stand = await serveUsual();
 	const claim: PaperClaim = {
 		...claimAt(stand.base, "/paper"),
-		published: { url: `${unlisted}/published`, venue: "FAccT 2021" },
+		published: {
+			url: `${unlisted.replace("http:", "https:")}/published`,
+			venue: "FAccT 2021",
+		},
 	};
 	const problems = await claimProblems(claim);
 	assert.equal(problems.length, 1, problems.join("\n"));

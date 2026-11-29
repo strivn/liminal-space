@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // One entry drawn by renderEntry (site/page/entry.ts): the public page's text, and the owner's icon rail.
 import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { createCommentBoard } from "../../site/page/comment-board.ts";
 import { startStatusRegion } from "../../site/page/dom.ts";
@@ -1302,13 +1303,13 @@ describe("a paper's versions", () => {
 });
 
 test("every icon the two icon indexes name is stored in site/icons", () => {
-	const folder = new URL("../../site/icons/", import.meta.url);
+	const folder = join(import.meta.dirname, "..", "..", "site", "icons");
 	for (const index of ["index.json", "preprint-servers.json"]) {
 		const files: Record<string, string> = JSON.parse(
-			readFileSync(new URL(index, folder), "utf8"),
+			readFileSync(join(folder, index), "utf8"),
 		);
 		for (const [host, file] of Object.entries(files)) {
-			expect(existsSync(new URL(file, folder)), `${index}: ${host}`).toBe(true);
+			expect(existsSync(join(folder, file)), `${index}: ${host}`).toBe(true);
 		}
 	}
 });

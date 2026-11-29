@@ -9,7 +9,8 @@
 // which must load and hold the title and the first author's surname. The address must be https and public either way,
 // and the run prints which evidence it used. A claim's published version (url, venue, and the PDF's address) is checked
 // against its own page the same way, and fills the entry's camera_ready and camera_ready_pdf; the PDF is not opened.
-// Environment: CROSSREF_API (stand-in for Crossref, tests only); LIMINAL_TODAY (YYYY-MM-DD) is taken as today in Asia/Jakarta,
+// Environment: CROSSREF_API (stand-in for Crossref, tests only); PUBLISHED_BASE (where the published version's page is
+// read from, tests only); LIMINAL_TODAY (YYYY-MM-DD) is taken as today in Asia/Jakarta,
 // tests only.
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
@@ -177,6 +178,16 @@ async function addressProblem(url: string): Promise<string | null> {
 	return null;
 }
 
+// The published page's address as read: under PUBLISHED_BASE when a test sets it.
+function readAddress(url: string): string {
+	const base = process.env.PUBLISHED_BASE;
+	if (!base) {
+		return url;
+	}
+	const address = new URL(url);
+	return new URL(address.pathname + address.search, base).href;
+}
+
 // What is wrong with the published version: its address, or its page lacking the paper's title or first author.
 async function publishedProblems(
 	claim: PaperClaim,
@@ -185,7 +196,7 @@ async function publishedProblems(
 	const address = await addressProblem(published.url);
 	const problems =
 		address === null
-			? await pageProblems({ ...claim, url: published.url })
+			? await pageProblems({ ...claim, url: readAddress(published.url) })
 			: [address];
 	return problems.map((problem) => `published version ${problem}`);
 }

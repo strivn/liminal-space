@@ -23,6 +23,8 @@ const SCRIPT = new URL("../../scripts/deploy/add-requests.ts", import.meta.url);
 const run = promisify(execFile);
 const TODAY = "2026-10-20";
 const LIMIT = "5000";
+// The published versions' https address; the run reads their pages from the stand-in (PUBLISHED_BASE).
+const PUBLISHER = "https://publisher.example.org";
 const WORK = mkdtempSync(join(tmpdir(), "liminal-unit-add-run-"));
 
 const fixture = (name: string) =>
@@ -194,6 +196,7 @@ async function addRequests(
 				ARXIV_HTML_BASE: `${base}/html`,
 				ARXIV_HTML_STORE: join(dir, "html-store"),
 				CROSSREF_API: `${base}/crossref`,
+				PUBLISHED_BASE: base,
 				SEMANTIC_SCHOLAR_API: `${base}/s2`,
 				SEMANTIC_SCHOLAR_API_KEY: "test-key",
 				SEMANTIC_SCHOLAR_PAUSE_MS: "0",
@@ -204,7 +207,7 @@ async function addRequests(
 				ADD_SCRIPT_TIMEOUT_MS: limit,
 				LIMINAL_TODAY: TODAY,
 				LIMINAL_CACHE: join(dir, "cache"),
-				LIMINAL_ALLOW_LOCAL: new URL(base).host,
+				LIMINAL_ALLOW_LOCAL: `${new URL(base).host},${new URL(PUBLISHER).host}:443`,
 				TMPDIR: WORK,
 			},
 			timeout: 120_000,
@@ -920,7 +923,7 @@ describe("a published version given by hand", () => {
 							venue: "SSRN preprint",
 							url: `${base}/page/paper`,
 							published: {
-								url: `${base}/page/published`,
+								url: `${PUBLISHER}/page/published`,
 								pdf: "https://example.org/published.pdf",
 								venue: "FAccT 2021",
 							},
@@ -931,7 +934,7 @@ describe("a published version given by hand", () => {
 							venue: "SSRN preprint",
 							url: `${base}/page/quoted`,
 							published: {
-								url: `${base}/page/other`,
+								url: `${PUBLISHER}/page/other`,
 								venue: "FAccT 2021",
 							},
 						},
@@ -952,9 +955,9 @@ describe("a published version given by hand", () => {
 
 		const filled = entries.find((one) => one.title === TITLE);
 		expect(filled?.camera_ready).toEqual({
-			url: `${stand.base}/page/published`,
+			url: `${PUBLISHER}/page/published`,
 			venue: "FAccT 2021",
-			from: `${stand.base}/page/published`,
+			from: `${PUBLISHER}/page/published`,
 		});
 		expect(filled?.camera_ready_pdf).toBe("https://example.org/published.pdf");
 		expect(items.find((one) => one.id === `${stand.base}/page/paper`)).toEqual({
