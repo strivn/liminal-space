@@ -1272,6 +1272,82 @@ test("add_papers refuses metadata with an arXiv id and asks for the arXiv id alo
 	}
 });
 
-test.todo(
-	"a published version given by hand is checked against its own page before it is added",
-);
+test("a published version given by hand is checked against its own page before it is added", async () => {
+	const published: JsonObject = {
+		url: "https://dl.acm.org/doi/10.1145/3442188.3445922",
+		pdf: "https://dl.acm.org/doi/pdf/10.1145/3442188.3445922",
+		venue: "FAccT 2021",
+	};
+	const preprint: JsonObject = {
+		title: PARROTS.title,
+		authors: PARROTS.authors,
+		venue: "SSRN preprint",
+		url: "https://papers.ssrn.com/sol3/papers.cfm?abstract_id=4685553",
+		published: published,
+	};
+	const { db, env } = siteWith();
+	const answer = await callTool("add_papers", { metadata: [preprint] }, env);
+	assert.notEqual(answer.body.result?.isError, true, textOf(answer));
+	assert.deepEqual(JSON.parse(String(requestRows(db)[0]?.payload)), {
+		papers: [],
+		metadata: [preprint],
+	});
+
+	const withoutPdf: JsonObject = { ...preprint, published: { ...published } };
+	delete (withoutPdf.published as JsonObject).pdf;
+	const withoutPdfEnv = siteWith();
+	await callTool("add_papers", { metadata: [withoutPdf] }, withoutPdfEnv.env);
+	assert.deepEqual(
+		JSON.parse(String(requestRows(withoutPdfEnv.db)[0]?.payload)),
+		{ papers: [], metadata: [withoutPdf] },
+	);
+
+	const refused: [string, JsonObject | string][] = [
+		[
+			"published.url must be an https address",
+			{ ...published, url: "http://dl.acm.org/x" },
+		],
+		[
+			"published.url must be an https address",
+			{ ...published, url: "javascript:alert(1)" },
+		],
+		[
+			"published.pdf must be an https address",
+			{ ...published, pdf: "http://dl.acm.org/x.pdf" },
+		],
+		["published.venue must be text", { ...published, venue: "" }],
+		["published must hold a url and a venue", "FAccT 2021"],
+		[
+			"published doesn't take: doi",
+			{ ...published, doi: "10.1145/3442188.3445922" },
+		],
+		[
+			"published.url is over 2048 characters",
+			{ ...published, url: `https://dl.acm.org/${"x".repeat(2100)}` },
+		],
+		[
+			"the published url's address 127.0.0.1 is local",
+			{ ...published, url: "https://127.0.0.1/paper" },
+		],
+		[
+			"the published url's address 169.254.169.254 is local",
+			{ ...published, url: "https://169.254.169.254/latest" },
+		],
+		[
+			"the published pdf's address [::1] is local",
+			{ ...published, pdf: "https://[::1]/paper.pdf" },
+		],
+	];
+	for (const [named, value] of refused) {
+		const refusedEnv = siteWith();
+		const refusal = await callTool(
+			"add_papers",
+			{ metadata: [{ ...preprint, published: value }] },
+			refusedEnv.env,
+		);
+		assert.equal(refusal.body.result?.isError, true, named);
+		assert.ok(textOf(refusal).includes(named), `${named}: ${textOf(refusal)}`);
+		assert.match(textOf(refusal), /Nothing was queued\.$/);
+		assert.deepEqual(requestRows(refusedEnv.db), [], named);
+	}
+});
