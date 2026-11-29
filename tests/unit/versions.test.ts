@@ -410,6 +410,18 @@ describe("checks", () => {
 		expect(asked).toEqual(["/works/10.2139/ssrn.4685553", "/openalex/works"]);
 	});
 
+	test("a DOI holding # or ? is requested with them escaped, so they never end the path", async () => {
+		const { asked } = await standIn({
+			"/works/10.1000/a%23b%3Fc": crossrefAnswer("crossref-acm.json", {
+				link: [],
+			}),
+			"/openalex/works": json({ results: [] }),
+		});
+		await findVersions(paper("doi:10.1000/a#b?c", PARROTS, "Emily M. Bender"));
+		expect(asked).toContain("/works/10.1000/a%23b%3Fc");
+		expect(asked).toContain("/doi/10.1000/a%23b%3Fc");
+	});
+
 	type Result = { id: string; outcome: string; fields?: string[] };
 	type PushModule = {
 		push(

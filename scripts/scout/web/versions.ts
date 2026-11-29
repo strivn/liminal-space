@@ -33,6 +33,8 @@ const PAGE_TIMEOUT_MS = 15_000;
 const PAUSE_MS = Number(
 	process.env.VERSIONS_PAUSE_MS ?? CONSTANTS.burstDelayMs,
 );
+// After this long no new paper is started; scout.yml gives the step more time than this.
+const BUDGET_MS = 30 * 60_000;
 const MAX_ANSWER_BYTES = 5 * 1024 * 1024;
 // Pages tried per paper, so one paper costs a bounded number of requests.
 const MAX_LOCATIONS = 4;
@@ -190,10 +192,14 @@ async function versionPage(entry: JsonObject, url: string) {
 	return page;
 }
 
+// A DOI as a path: each part escaped, so "#" and "?" never end it.
+function doiPath(doi: string) {
+	return doi.split("/").map(encodeURIComponent).join("/");
+}
+
 // Crossref's record for a DOI.
 async function crossrefRecord(doi: string) {
-	const path = doi.split("/").map(encodeURIComponent).join("/");
-	const answer = await fetchJson(`${crossrefApi()}/works/${path}`);
+	const answer = await fetchJson(`${crossrefApi()}/works/${doiPath(doi)}`);
 	if (!isJsonObject(answer) || !isJsonObject(answer.message)) {
 		return null;
 	}
@@ -416,7 +422,7 @@ export async function findVersions(entry: JsonObject): Promise<Versions> {
 		} else if (record !== null && entry.camera_ready_pdf === undefined) {
 			const pdf =
 				crossrefPdf(record) ??
-				(await versionPage(entry, `${doiBase()}/${doi}`))?.pdf;
+				(await versionPage(entry, `${doiBase()}/${doiPath(doi)}`))?.pdf;
 			if (storable(pdf)) {
 				found.camera_ready_pdf = pdf;
 			}
@@ -464,6 +470,12 @@ function wantsVersions(entry: JsonObject) {
 	return entry.id.startsWith("doi:") && entry.preprint === undefined;
 }
 
+// True for a paper with a DOI or an arXiv id, which Crossref or OpenAlex answers for.
+function isLookedUp(entry: JsonObject) {
+	const id = String(entry.id).toLowerCase();
+	return id.startsWith("doi:") || id.startsWith("arxiv:");
+}
+
 async function main(args: string[]) {
 	const [file, flag] = args;
 	if (
@@ -477,7 +489,7 @@ async function main(args: string[]) {
 		fail(`line ${line} of ${file} ${problem}`),
 	);
 	const today = jakartaToday();
-	const targets: { entry: JsonObject; line: number }[] = [];
+	const targets: { entry: JsonObject; line: number; date: string }[] = [];
 	for (const { index, digest } of read.digests) {
 		if (!isJsonObject(digest) || !Array.isArray(digest.entries)) {
 			continue;
@@ -487,17 +499,26 @@ async function main(args: string[]) {
 		}
 		for (const entry of digest.entries) {
 			if (isJsonObject(entry) && wantsVersions(entry)) {
-				targets.push({ entry: entry, line: index });
+				targets.push({ entry: entry, line: index, date: String(digest.date) });
 			}
 		}
 	}
+	// Newest first, so the budget runs out on the oldest.
+	targets.sort((a, b) => b.date.localeCompare(a.date));
+	const budget = Number(process.env.VERSIONS_BUDGET_MS || BUDGET_MS);
+	const started = Date.now();
 	const changed = new Set<number>();
 	let filled = 0;
-	for (const [i, target] of targets.entries()) {
-		if (i > 0) {
+	let checked = 0;
+	for (const target of targets) {
+		if (checked > 0 && isLookedUp(target.entry)) {
 			// biome-ignore lint/performance/noAwaitInLoops: one paper at a time, paced
 			await sleep(PAUSE_MS);
 		}
+		if (Date.now() - started >= budget) {
+			break;
+		}
+		checked += 1;
 		const versions = await findVersions(target.entry);
 		const updated: JsonObject = { ...target.entry };
 		for (const field of FIELDS) {
@@ -530,6 +551,11 @@ async function main(args: string[]) {
 	if (changed.size > 0) {
 		writeChangedLines(file, read, changed, (path, code) =>
 			fail(`${path} not written: ${code ?? "unknown error"}`),
+		);
+	}
+	if (checked < targets.length) {
+		console.log(
+			`versions: stopped after ${Math.round(budget / 1000)} s, ${targets.length - checked} papers wait for the next run`,
 		);
 	}
 	console.log(`versions: ${filled} of ${targets.length} papers`);

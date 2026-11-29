@@ -96,3 +96,28 @@ test("the script adds versions to today's papers, and with --all to every paper 
 		"https://dl.acm.org/doi/pdf/10.1145/3442188.3445922",
 	);
 });
+
+test("the script stops starting papers once its time budget is spent, newest first, and keeps what it found", async () => {
+	const env = await standIn();
+	const file = join(tempFolder("liminal-unit-versions-"), "digests.js");
+	const older = digestText("2026-11-01", [
+		paper("doi:10.1145/3442188.3445922", PARROTS, "Emily M. Bender"),
+	]);
+	const newer = digestText("2026-11-29", [
+		paper("doi:10.2139/ssrn.4685553", KAFKA, "Daniel J. Solove"),
+	]);
+	writeFileSync(file, `${older}\n${newer}\n`);
+	const ran = await runScript(SCRIPT, [file, "--all"], {
+		...env,
+		VERSIONS_PAUSE_MS: "1500",
+		VERSIONS_BUDGET_MS: "1000",
+	});
+	expect(ran.code).toBe(0);
+	expect(ran.stdout).toContain("1 papers wait for the next run");
+	expect(ran.stdout).toContain("versions: 1 of 2 papers");
+	const [first, second] = readFileSync(file, "utf8").trim().split("\n");
+	expect(first).toBe(older);
+	expect(entriesOfLine(second ?? "")[0]?.preprint).toMatchObject({
+		server: "SSRN",
+	});
+});
