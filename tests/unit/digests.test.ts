@@ -1742,6 +1742,101 @@ test("A paper's camera_ready may hold the DOI of its published version, and refu
 	}
 });
 
+test("A paper's camera_ready_pdf is an https address within the url cap", async () => {
+	const { entryProblems, FIELD_CAPS }: typeof EntryChecks = await import(
+		CHECKS.href
+	);
+	assert.deepEqual(
+		entryProblems(
+			paper(1, { camera_ready_pdf: "https://dl.acm.org/doi/pdf/10.1145/1" }),
+			"check",
+		),
+		[],
+	);
+	const refused = [
+		"http://dl.acm.org/doi/pdf/10.1145/1",
+		"javascript:alert(1)",
+		"file:///etc/passwd",
+		42,
+	];
+	for (const value of refused) {
+		assertHasReason(
+			entryProblems(paper(1, { camera_ready_pdf: value }), "check"),
+			"camera_ready_pdf must be https",
+			JSON.stringify(value),
+		);
+	}
+	assertHasReason(
+		entryProblems(
+			paper(1, {
+				camera_ready_pdf: `https://x.org/${"a".repeat(FIELD_CAPS.url)}`,
+			}),
+			"check",
+		),
+		"camera_ready_pdf is over",
+		"over the cap",
+	);
+});
+
+test("A paper's preprint holds a server and an https url, and may hold an https pdf", async () => {
+	const { entryProblems, FIELD_CAPS }: typeof EntryChecks = await import(
+		CHECKS.href
+	);
+	const preprint = {
+		server: "SSRN",
+		url: "https://papers.ssrn.com/sol3/papers.cfm?abstract_id=4685553",
+		pdf: "https://papers.ssrn.com/sol3/Delivery.cfm?abstractid=4685553&mirid=1&type=2",
+	};
+	assert.deepEqual(entryProblems(paper(1, { preprint }), "check"), []);
+	assert.deepEqual(
+		entryProblems(
+			paper(1, { preprint: { server: "arXiv", url: preprint.url } }),
+			"check",
+		),
+		[],
+	);
+	const refused = [
+		{
+			value: { ...preprint, url: "http://papers.ssrn.com/x" },
+			reason: "preprint.url must be https",
+		},
+		{
+			value: { ...preprint, url: "javascript:alert(1)" },
+			reason: "preprint.url must be https",
+		},
+		{
+			value: { ...preprint, pdf: "file:///etc/passwd" },
+			reason: "preprint.pdf must be https",
+		},
+		{
+			value: { ...preprint, server: "" },
+			reason: "preprint.server is missing",
+		},
+		{
+			value: { ...preprint, server: "x".repeat(FIELD_CAPS.source + 1) },
+			reason: "preprint.server is over",
+		},
+		{
+			value: {
+				...preprint,
+				pdf: `https://x.org/${"a".repeat(FIELD_CAPS.url)}`,
+			},
+			reason: "preprint.pdf is over",
+		},
+		{
+			value: "https://papers.ssrn.com/x",
+			reason: "preprint must hold a server and a url",
+		},
+	];
+	for (const each of refused) {
+		assertHasReason(
+			entryProblems(paper(1, { preprint: each.value }), "check"),
+			each.reason,
+			JSON.stringify(each.value).slice(0, 80),
+		);
+	}
+});
+
 test("A paper's openalex holds its topics with field and score, and its keywords, within their caps", async () => {
 	const { entryProblems }: typeof EntryChecks = await import(CHECKS.href);
 	const topic = {
