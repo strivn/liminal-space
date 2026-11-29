@@ -373,15 +373,13 @@ export function httpsUrl(value: unknown): string | null {
 	return value.startsWith("https://") ? value : null;
 }
 
-// A paper on one of these servers is a preprint, however it was added.
-const PREPRINT_HOSTS = /(^|\.)(arxiv\.org|ssrn\.com)$/;
-
-// True for a paper that is itself a preprint: its page is on a preprint server, or it names its preprint and has no
-// published PDF, which a published paper with a preprint elsewhere would have.
+// True for a paper that is itself a preprint: its id is the DOI its preprint holds.
 function isPreprint(entry: Entry): boolean {
-	const host = URL.parse(String(entry.url))?.hostname ?? "";
-	if (PREPRINT_HOSTS.test(host)) return true;
-	return entry.preprint !== undefined && entry.camera_ready_pdf === undefined;
+	const doi = isJsonObject(entry.preprint) ? entry.preprint.doi : undefined;
+	return (
+		typeof doi === "string" &&
+		entry.id.toLowerCase() === `doi:${doi.toLowerCase()}`
+	);
 }
 
 // The page of a paper's published version, https only: its camera_ready, else its own page when the paper is a

@@ -1152,7 +1152,12 @@ describe("a paper's versions", () => {
 			source: "papers.ssrn.com",
 			venue: "SSRN preprint",
 			url: `https://doi.org/${SSRN_ID.slice("doi:".length)}`,
-			preprint: { server: "SSRN", url: SSRN_PAGE, pdf: SSRN_PDF },
+			preprint: {
+				server: "SSRN",
+				url: SSRN_PAGE,
+				pdf: SSRN_PDF,
+				doi: SSRN_ID.slice("doi:".length),
+			},
 			...extra,
 		});
 	const linkOf = (article: Element, selector: string) =>
@@ -1211,14 +1216,10 @@ describe("a paper's versions", () => {
 			).length;
 		expect(labelled(drawn(ssrnPaper()))).toBe(0);
 		expect(labelled(drawn(paper(ARXIV_PAPER)))).toBe(0);
+		// The entry's id is the DOI its preprint holds, in any case.
 		expect(
 			labelled(
-				drawn(
-					paper({
-						id: "url:https://papers.ssrn.com/sol3/papers.cfm?abstract_id=1",
-						url: "https://papers.ssrn.com/sol3/papers.cfm?abstract_id=1",
-					}),
-				),
+				drawn(ssrnPaper({ id: SSRN_ID.toUpperCase().replace("DOI:", "doi:") })),
 			),
 		).toBe(0);
 
@@ -1240,5 +1241,36 @@ describe("a paper's versions", () => {
 		expect(
 			found.querySelector(".entry__preprint")?.getAttribute("aria-label"),
 		).toBe("SSRN preprint page");
+	});
+
+	test("a published DOI paper whose preprint has another DOI or none keeps its conference mark, with or without a published PDF", () => {
+		const ACM_PDF = "https://dl.acm.org/doi/pdf/10.1145/3442188.3445922";
+		const acm = (extra: Record<string, unknown>) =>
+			paper({
+				id: "doi:10.1145/3442188.3445922",
+				source: "dl.acm.org",
+				venue: "FAccT 2021",
+				url: "https://doi.org/10.1145/3442188.3445922",
+				...extra,
+			});
+		const preprints = [
+			{ server: "SSRN", url: SSRN_PAGE, pdf: SSRN_PDF, doi: "10.2139/ssrn.1" },
+			{ server: "SSRN", url: SSRN_PAGE, pdf: SSRN_PDF },
+		];
+		for (const preprint of preprints) {
+			const withPdf = drawn(acm({ preprint, camera_ready_pdf: ACM_PDF }));
+			expect(titleHref(withPdf)).toBe(ACM_PDF);
+			expect(linkOf(withPdf, ".entry__conference")).toBe(
+				"https://doi.org/10.1145/3442188.3445922",
+			);
+			const withoutPdf = drawn(acm({ preprint }));
+			expect(titleHref(withoutPdf)).toBe(SSRN_PDF);
+			expect(linkOf(withoutPdf, ".entry__conference")).toBe(
+				"https://doi.org/10.1145/3442188.3445922",
+			);
+			expect(text(withoutPdf, ".entry__meta")).toBe(
+				"paper · FAccT 2021 · doi:10.1145/3442188.3445922",
+			);
+		}
 	});
 });

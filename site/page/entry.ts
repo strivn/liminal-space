@@ -4,6 +4,9 @@ import { isLabFigure } from "../../shared/lab-figures.ts";
 import { isJsonObject } from "../../shared/narrow.ts";
 import type { Depth } from "../../shared/owner-protocol.ts";
 import SOURCE_ICONS from "../icons/index.json" with { type: "json" };
+import PREPRINT_ICONS from "../icons/preprint-servers.json" with {
+	type: "json",
+};
 import type { CommentBoard, CommentView } from "./comment-board.ts";
 import { siteFile } from "./data.ts";
 import {
@@ -231,7 +234,7 @@ function sourceIconFile(url: string) {
 	} catch {
 		return null;
 	}
-	const icons: Record<string, string> = SOURCE_ICONS;
+	const icons: Record<string, string> = { ...SOURCE_ICONS, ...PREPRINT_ICONS };
 	return icons[host] ?? null;
 }
 
