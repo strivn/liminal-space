@@ -214,12 +214,17 @@ export function titleLinksOf(entry: Entry) {
 	// A paper that is its own published version has the PDF its own links name.
 	const isPublishedItself =
 		publishedPage !== null && !isJsonObject(entry.camera_ready);
+	const ownPdf = pdfLinkOf(entry);
 	const publishedPdf =
-		httpsUrl(entry.camera_ready_pdf) ??
-		(isPublishedItself ? pdfLinkOf(entry) : null);
+		httpsUrl(entry.camera_ready_pdf) ?? (isPublishedItself ? ownPdf : null);
 	return {
 		title:
-			publishedPdf ?? preprint?.pdf ?? publishedPage ?? preprint?.page ?? url,
+			publishedPdf ??
+			preprint?.pdf ??
+			ownPdf ??
+			publishedPage ??
+			preprint?.page ??
+			url,
 		url: url,
 		publishedPage: publishedPage,
 		preprint: preprint,
