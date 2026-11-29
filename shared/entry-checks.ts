@@ -526,7 +526,7 @@ function cameraReadyProblems(value: unknown) {
 	return problems;
 }
 
-function isHttpsUrl(value: unknown): value is string {
+export function isHttpsUrl(value: unknown): value is string {
 	return isHttpUrl(value) && value.startsWith("https:");
 }
 
