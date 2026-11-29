@@ -399,9 +399,7 @@ describe("checks", () => {
 		expect(fromLocations.camera_ready).toBeUndefined();
 		expect(asked).toEqual(["/works/10.2139/ssrn.4685553", "/openalex/works"]);
 	});
-});
 
-describe("the push", () => {
 	type Result = { id: string; outcome: string; fields?: string[] };
 	type PushModule = {
 		push(
