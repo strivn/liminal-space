@@ -10,6 +10,7 @@ import {
 } from "../../scripts/scout/web/paper.ts";
 import { entryProblems } from "../../shared/entry-checks.ts";
 import {
+	allowHost,
 	closeServers,
 	type Handler,
 	serve,
@@ -91,9 +92,11 @@ async function serveUsual() {
 const savedCrossref = process.env.CROSSREF_API;
 beforeEach(() => {
 	delete process.env.CROSSREF_API;
+	delete process.env.PUBLISHED_BASE;
 });
 afterEach(async () => {
 	await closeServers();
+	delete process.env.PUBLISHED_BASE;
 	if (savedCrossref === undefined) {
 		delete process.env.CROSSREF_API;
 	} else {
@@ -398,4 +401,147 @@ test("the claim's text reaches no shell: a title with quotes and $() is appended
 	);
 	assert.equal(entry?.title, title);
 	assert.equal(existsSync(join(folder, "pwned")), false);
+});
+
+const PUBLISHER = "https://publisher.example.org";
+
+// A claim whose published version is at an https address, read from the stand-in's /published page.
+function claimWithPublished(base: string): PaperClaim {
+	process.env.PUBLISHED_BASE = base;
+	allowHost(new URL(PUBLISHER).host + ":443");
+	return {
+		...claimAt(base, "/paper"),
+		published: {
+			url: `${PUBLISHER}/published`,
+			pdf: `${PUBLISHER}/published.pdf`,
+			venue: "FAccT 2021",
+		},
+	};
+}
+
+test("a published version whose page holds the title and first author's surname is appended as camera_ready with its PDF, which is not opened", async () => {
+	const stand = await serveSite({
+		pages: {
+			"/paper": { status: 200, body: fixture("paper-page.html") },
+			"/published": { status: 200, body: fixture("paper-page.html") },
+		},
+	});
+	const claim = claimWithPublished(stand.base);
+	assert.deepEqual(await claimProblems(claim), []);
+
+	const folder = tempFolder("liminal-unit-paper-");
+	const file = join(folder, "digests.js");
+	const claimFile = join(folder, "paper.json");
+	writeFileSync(claimFile, JSON.stringify(claim));
+	const ran = await runScript(PAPER, ["--append", file, claimFile], {
+		LIMINAL_TODAY: TODAY,
+	});
+	assert.equal(ran.code, 0, ran.stderr);
+	assert.ok(
+		ran.stdout.includes(
+			`and the published version's page ${PUBLISHER}/published`,
+		),
+		ran.stdout,
+	);
+	const [entry] = entriesOfLine(
+		readFileSync(file, "utf8").split("\n")[0] ?? "",
+	);
+	assert.deepEqual(entry?.camera_ready, {
+		url: `${PUBLISHER}/published`,
+		venue: "FAccT 2021",
+		from: `${PUBLISHER}/published`,
+	});
+	assert.equal(entry?.camera_ready_pdf, `${PUBLISHER}/published.pdf`);
+	assert.deepEqual(entryProblems(entry, "check"), []);
+	assert.equal(
+		stand.hits.some((path) => path === "/published.pdf"),
+		false,
+	);
+
+	// Without a PDF only camera_ready is stored.
+	const noPdfFile = join(folder, "no-pdf.js");
+	writeFileSync(
+		claimFile,
+		JSON.stringify({
+			...claim,
+			published: { url: `${PUBLISHER}/published`, venue: "FAccT 2021" },
+		}),
+	);
+	const second = await runScript(PAPER, ["--append", noPdfFile, claimFile], {
+		LIMINAL_TODAY: TODAY,
+	});
+	assert.equal(second.code, 0, second.stderr);
+	const [other] = entriesOfLine(
+		readFileSync(noPdfFile, "utf8").split("\n")[0] ?? "",
+	);
+	assert.equal(other?.camera_ready_pdf, undefined);
+	assert.equal(typeof other?.camera_ready, "object");
+});
+
+test("a published version whose page lacks the title or the first author, or answers 403, is refused and nothing is appended", async () => {
+	const pages: [string, { status: number; body: string }, RegExp][] = [
+		[
+			"title",
+			{ status: 200, body: fixture("paper-other.html") },
+			/^published version title check: /,
+		],
+		[
+			"author",
+			{ status: 200, body: fixture("paper-no-author.html") },
+			/^published version author check: .*"lecun"/,
+		],
+		[
+			"status",
+			{ status: 403, body: "Just a moment..." },
+			/^published version page check: .* answered HTTP 403$/,
+		],
+	];
+	for (const [name, published, expected] of pages) {
+		const stand = await serveSite({
+			pages: {
+				"/paper": { status: 200, body: fixture("paper-page.html") },
+				"/published": published,
+			},
+		});
+		const claim = claimWithPublished(stand.base);
+		const problems = await claimProblems(claim);
+		assert.ok(
+			problems.some((problem) => expected.test(problem)),
+			`${name}: ${problems.join("\n")}`,
+		);
+
+		const folder = tempFolder("liminal-unit-paper-");
+		const file = join(folder, "digests.js");
+		const claimFile = join(folder, "paper.json");
+		writeFileSync(claimFile, JSON.stringify(claim));
+		const ran = await runScript(PAPER, ["--append", file, claimFile], {
+			LIMINAL_TODAY: TODAY,
+		});
+		assert.equal(ran.code, 1, name);
+		assert.match(ran.stderr, /refused url:.*published version/, name);
+		assert.equal(existsSync(file), false, name);
+	}
+});
+
+test("a published version on a private or local address is refused before any request to it", async () => {
+	const asked: string[] = [];
+	const unlisted = await serveUnlisted((incoming, response) => {
+		asked.push(incoming.url ?? "");
+		response.end();
+	});
+	const stand = await serveUsual();
+	const claim: PaperClaim = {
+		...claimAt(stand.base, "/paper"),
+		published: {
+			url: `${unlisted.replace("http:", "https:")}/published`,
+			venue: "FAccT 2021",
+		},
+	};
+	const problems = await claimProblems(claim);
+	assert.equal(problems.length, 1, problems.join("\n"));
+	assert.match(
+		problems[0] ?? "",
+		/^published version address check: .*not on the public internet/,
+	);
+	assert.deepEqual(asked, []);
 });

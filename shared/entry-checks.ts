@@ -526,6 +526,39 @@ function cameraReadyProblems(value: unknown) {
 	return problems;
 }
 
+export function isHttpsUrl(value: unknown): value is string {
+	return isHttpUrl(value) && value.startsWith("https:");
+}
+
+// What is wrong with a paper's preprint: the server's name and the https addresses of its page and its PDF.
+function preprintProblems(value: unknown) {
+	if (!isJsonObject(value)) {
+		return ["preprint must hold a server and a url"];
+	}
+	const problems = [];
+	if (!hasText(value.server)) {
+		problems.push("preprint.server is missing");
+	}
+	if (!isHttpsUrl(value.url)) {
+		problems.push("preprint.url must be https");
+	}
+	if (value.pdf !== undefined && !isHttpsUrl(value.pdf)) {
+		problems.push("preprint.pdf must be https");
+	}
+	if (value.doi !== undefined && !isDoi(value.doi)) {
+		problems.push("preprint.doi must be a DOI, 10.<registrant>/<suffix>");
+	}
+	if (isOver(value.server, FIELD_CAPS.source)) {
+		problems.push(`preprint.server is over ${FIELD_CAPS.source} characters`);
+	}
+	for (const field of ["url", "pdf", "doi"]) {
+		if (isOver(value[field], FIELD_CAPS.url)) {
+			problems.push(`preprint.${field} is over ${FIELD_CAPS.url} characters`);
+		}
+	}
+	return problems;
+}
+
 function isDoi(value: unknown) {
 	return (
 		typeof value === "string" && /^10\.[^\s\p{Cc}]+\/[^\s\p{Cc}]+$/u.test(value)
@@ -605,6 +638,19 @@ function pageProblems(entry: JsonObject) {
 	}
 	if (entry.camera_ready !== undefined) {
 		for (const problem of cameraReadyProblems(entry.camera_ready)) {
+			problems.push(problem);
+		}
+	}
+	if (entry.camera_ready_pdf !== undefined) {
+		if (!isHttpsUrl(entry.camera_ready_pdf)) {
+			problems.push("camera_ready_pdf must be https");
+		}
+		if (isOver(entry.camera_ready_pdf, FIELD_CAPS.url)) {
+			problems.push(`camera_ready_pdf is over ${FIELD_CAPS.url} characters`);
+		}
+	}
+	if (entry.preprint !== undefined) {
+		for (const problem of preprintProblems(entry.preprint)) {
 			problems.push(problem);
 		}
 	}

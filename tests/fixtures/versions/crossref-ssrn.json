@@ -1,0 +1,17 @@
+{
+	"status": "ok",
+	"message-type": "work",
+	"message": {
+		"DOI": "10.2139/ssrn.4685553",
+		"type": "posted-content",
+		"subtype": "preprint",
+		"title": ["Kafka in the Age of AI and the Futility of Privacy as Control"],
+		"URL": "https://doi.org/10.2139/ssrn.4685553",
+		"publisher": "Elsevier BV",
+		"container-title": [],
+		"author": [
+			{ "given": "Daniel J.", "family": "Solove", "sequence": "first" },
+			{ "given": "Woodrow", "family": "Hartzog", "sequence": "additional" }
+		]
+	}
+}

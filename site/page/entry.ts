@@ -4,6 +4,9 @@ import { isLabFigure } from "../../shared/lab-figures.ts";
 import { isJsonObject } from "../../shared/narrow.ts";
 import type { Depth } from "../../shared/owner-protocol.ts";
 import SOURCE_ICONS from "../icons/index.json" with { type: "json" };
+import PREPRINT_ICONS from "../icons/preprint-servers.json" with {
+	type: "json",
+};
 import type { CommentBoard, CommentView } from "./comment-board.ts";
 import { siteFile } from "./data.ts";
 import {
@@ -33,8 +36,10 @@ import type { TagBoard } from "./tag-board.ts";
 import type { TakeawayBoard } from "./takeaway-board.ts";
 import {
 	discussLink,
+	httpsUrl,
 	metaLine,
 	publishedLine,
+	publishedPageOf,
 	referenceText,
 	safeUrl,
 	talkLink,
@@ -170,14 +175,6 @@ function figureNode(entry: Entry) {
 	return node;
 }
 
-// Its published version, https only.
-function publishedVersionOf(entry: Entry) {
-	const cameraReady = entry.camera_ready;
-	if (!isJsonObject(cameraReady) || typeof cameraReady.url !== "string")
-		return null;
-	return cameraReady.url.startsWith("https://") ? cameraReady.url : null;
-}
-
 // The URL of a paper's link labelled "PDF", or null when it has none that can be a link.
 function pdfLinkOf(entry: Entry) {
 	for (const link of entry.links || []) {
@@ -188,35 +185,67 @@ function pdfLinkOf(entry: Entry) {
 	return null;
 }
 
-// Where an entry's title links: `title` is a paper's published version, else its PDF, else its URL, and null when it
-// has none. The three are returned too, since the page's other parts depend on which one the title took.
-export function titleLinksOf(entry: Entry) {
-	const isPaper = entry.type === "paper";
-	const published = isPaper ? publishedVersionOf(entry) : null;
-	let pdf: string | null = null;
-	if (isPaper && !published) pdf = pdfLinkOf(entry);
+// A paper's preprint: the page and PDF of its copy on a preprint server and the server's name. An arXiv paper is its
+// own preprint, with its url and its PDF link.
+function preprintOf(entry: Entry) {
+	const stored = isJsonObject(entry.preprint) ? entry.preprint : null;
+	const page = httpsUrl(stored?.url);
+	if (page !== null) {
+		return {
+			server: String(stored?.server ?? ""),
+			page: page,
+			pdf: httpsUrl(stored?.pdf),
+		};
+	}
 	const url = safeUrl(entry.url);
+	if (!url?.startsWith("https://arxiv.org/")) return null;
+	return { server: "arXiv", page: url, pdf: pdfLinkOf(entry) };
+}
+
+// Where an entry's title links. A paper's title opens its published PDF, else its preprint's PDF, else its published
+// page, else its preprint's page; any other entry's opens its URL. `title` is null when there is none. The published
+// page and the preprint are returned too, since the marks after the title open them.
+export function titleLinksOf(entry: Entry) {
+	const url = safeUrl(entry.url);
+	if (entry.type !== "paper")
+		return { title: url, url: url, publishedPage: null, preprint: null };
+	const publishedPage = publishedPageOf(entry);
+	const preprint = preprintOf(entry);
+	// A paper that is its own published version has the PDF its own links name.
+	const isPublishedItself =
+		publishedPage !== null && !isJsonObject(entry.camera_ready);
+	const ownPdf = pdfLinkOf(entry);
+	const publishedPdf =
+		httpsUrl(entry.camera_ready_pdf) ?? (isPublishedItself ? ownPdf : null);
 	return {
-		published: published,
-		pdf: pdf,
+		title:
+			publishedPdf ??
+			preprint?.pdf ??
+			ownPdf ??
+			publishedPage ??
+			preprint?.page ??
+			url,
 		url: url,
-		title: published ?? pdf ?? url,
+		publishedPage: publishedPage,
+		preprint: preprint,
 	};
 }
 
-// arXiv's small logomark, linking to a paper's abstract page: the red and grey file in both themes. It is arXiv's own
-// file, unaltered, as its brand guidelines ask (no recolouring), and its light grey reads on the dark background too.
-// It sits in site/ so the page works offline.
 // The stored icon of the site `url` is on, or null when none is stored or the URL doesn't parse.
-function sourceIcon(url: string) {
+function sourceIconFile(url: string) {
 	let host: string;
 	try {
 		host = new URL(url).host;
 	} catch {
 		return null;
 	}
-	const icons: Record<string, string> = SOURCE_ICONS;
-	const file = icons[host];
+	const icons: Record<string, string> = { ...SOURCE_ICONS, ...PREPRINT_ICONS };
+	return icons[host] ?? null;
+}
+
+// A news item's icon of its site, before its title.
+function sourceIcon(url: string) {
+	const file = sourceIconFile(url);
 	if (!file) return null;
 	return el("img", {
 		class: "entry__icon",
@@ -225,13 +254,35 @@ function sourceIcon(url: string) {
 	});
 }
 
-// The conference mark: a presentation icon with no text, so the title's own text stays the same.
-function conferenceMark() {
+// A preprint server's stored icon, linking to the paper's page there, after the title; null when none is stored.
+function preprintIconLink(server: string, page: string) {
+	const file = sourceIconFile(page);
+	if (!file) return null;
+	const label = `${server} preprint page`;
 	return el(
-		"span",
+		"a",
+		{
+			class: "entry__preprint",
+			href: page,
+			"aria-label": label,
+			title: label,
+		},
+		el("img", {
+			class: "entry__preprint-icon",
+			src: siteFile(`icons/${file}`),
+			alt: "",
+		}),
+	);
+}
+
+// The conference mark: a presentation icon with no text, so the title's own text stays the same. It opens the
+// published version's page.
+function conferenceMark(page: string) {
+	return el(
+		"a",
 		{
 			class: "entry__conference",
-			role: "img",
+			href: page,
 			"aria-label": "Published version",
 			title: "Published version",
 		},
@@ -239,6 +290,9 @@ function conferenceMark() {
 	);
 }
 
+// arXiv's small logomark, linking to a paper's abstract page: the red and grey file in both themes. It is arXiv's own
+// file, unaltered, as its brand guidelines ask (no recolouring), and its light grey reads on the dark background too.
+// It sits in site/ so the page works offline.
 function arxivLogomark(url: string) {
 	const mark = el("img", {
 		class: "entry__arxiv-mark",
@@ -298,14 +352,9 @@ export function renderEntry(
 	typesetting: Typesetting = "now",
 ) {
 	const isPaper = entry.type === "paper";
-	// A paper's PDF link becomes its title link, so it isn't repeated in the links row. A link that isn't an
+	// A paper's PDF link that becomes its title link isn't repeated in the links row. A link that isn't an
 	// object (null in a hand-edited list) is passed over, like one that isn't http(s).
-	const {
-		published: publishedUrl,
-		pdf: pdfUrl,
-		url,
-		title: titleUrl,
-	} = titleLinksOf(entry);
+	const { publishedPage, preprint, title: titleUrl } = titleLinksOf(entry);
 	// The authors on one line and the published date ("9 October 2026") on the next, each only when the entry has it.
 	let byline: HTMLElement | null = null;
 	const authors = (entry.authors || []).join(", ");
@@ -322,7 +371,7 @@ export function renderEntry(
 		if (!isJsonObject(link)) continue;
 		const linkUrl = safeUrl(link.url);
 		if (!linkUrl) continue;
-		if (pdfUrl && link.label === "PDF") continue;
+		if (linkUrl === titleUrl && link.label === "PDF") continue;
 		// A label that isn't text shows as text, as append writes it; a missing one leaves the link empty.
 		let label: string | null = null;
 		if (link.label !== null && link.label !== undefined)
@@ -355,22 +404,30 @@ export function renderEntry(
 		description = el("div", { class: "entry__description" }, descriptionText);
 	}
 
-	// A paper's title opens its PDF; the arXiv logomark after it opens the abstract page. Everything else keeps its URL.
+	// A paper's title opens its PDF; the marks after it open its published page and its preprint's page. Everything else
+	// keeps its URL.
 	let titleContent: string | HTMLElement = entry.title;
 	// draggable="false" with style.css's user-select lets a mouse drag select a title's words for a comment.
 	if (titleUrl)
 		titleContent = el("a", { href: titleUrl, draggable: "false" }, entry.title);
 	const title = el("h3", { class: "entry__title" }, titleContent);
 	// No space is added before the logomark (CSS spaces it): the title's text, which comments anchor to, stays the same.
-	// A paper with a published version gets the conference mark, before the arXiv logo.
+	// A paper with a published version gets the conference mark, before its preprint's logo.
 	const publishedHeader = publishedLine(entry);
-	if (publishedHeader !== null) title.append(conferenceMark());
-	// A paper from a conference's proceedings links its own site's page, which gets no arXiv mark.
-	if ((pdfUrl || publishedUrl) && url?.startsWith("https://arxiv.org/")) {
-		title.append(arxivLogomark(url));
+	if (publishedHeader !== null && publishedPage !== null)
+		title.append(conferenceMark(publishedPage));
+	// The preprint's logo opens its page, unless the title already does: arXiv's logomark, or the server's stored icon.
+	if (preprint !== null && preprint.page !== titleUrl) {
+		const host = URL.parse(preprint.page)?.hostname ?? "";
+		const logo =
+			host === "arxiv.org" || host.endsWith(".arxiv.org")
+				? arxivLogomark(preprint.page)
+				: preprintIconLink(preprint.server, preprint.page);
+		if (logo) title.append(logo);
 	}
 	// A news item, report or article from a site whose icon is stored (scripts/scout/newsfeed/icons.ts) shows it before its title.
 	// It has no text, so the title's text stays the same.
+	const url = safeUrl(entry.url);
 	const icon = !isPaper && url ? sourceIcon(url) : null;
 	if (icon) title.prepend(icon);
 	let abstract: HTMLElement | null = null;

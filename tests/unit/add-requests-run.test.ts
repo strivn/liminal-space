@@ -23,6 +23,8 @@ const SCRIPT = new URL("../../scripts/deploy/add-requests.ts", import.meta.url);
 const run = promisify(execFile);
 const TODAY = "2026-10-20";
 const LIMIT = "5000";
+// The published versions' https address; the run reads their pages from the stand-in (PUBLISHED_BASE).
+const PUBLISHER = "https://publisher.example.org";
 const WORK = mkdtempSync(join(tmpdir(), "liminal-unit-add-run-"));
 
 const fixture = (name: string) =>
@@ -113,17 +115,35 @@ async function standIn(queue: (base: string) => Queued[], hang: string[] = []) {
 				return;
 			}
 		}
+		if (url.pathname === "/openalex/works") {
+			const asked = (url.searchParams.get("filter") ?? "")
+				.replace(/^doi:/, "")
+				.split("|")
+				.map((doi) => doi.toLowerCase());
+			const works = JSON.parse(fixture("openalex/works.json"));
+			out.end(
+				JSON.stringify({
+					...works,
+					results: works.results.filter((work: { doi: string }) =>
+						asked.includes(work.doi.replace("https://doi.org/", "")),
+					),
+				}),
+			);
+			return;
+		}
 		const semantic = url.pathname.match(/^\/s2\/paper\/DOI:(.+)$/);
 		if (semantic !== null) {
 			out.end(JSON.stringify({ abstract: SEMANTIC_ABSTRACT }));
 			return;
 		}
-		const paperPage = url.pathname.match(/^\/page\/(paper|other|quoted)$/);
+		const paperPage = url.pathname.match(
+			/^\/page\/(paper|other|quoted|published)$/,
+		);
 		if (paperPage !== null && paperPage[1] !== undefined) {
 			out.setHeader("content-type", "text/html");
 			out.end(
 				fixture(
-					`paper-${paperPage[1] === "paper" ? "page" : paperPage[1]}.html`,
+					`paper-${["paper", "published"].includes(paperPage[1]) ? "page" : paperPage[1]}.html`,
 				),
 			);
 			return;
@@ -176,6 +196,7 @@ async function addRequests(
 				ARXIV_HTML_BASE: `${base}/html`,
 				ARXIV_HTML_STORE: join(dir, "html-store"),
 				CROSSREF_API: `${base}/crossref`,
+				PUBLISHED_BASE: base,
 				SEMANTIC_SCHOLAR_API: `${base}/s2`,
 				SEMANTIC_SCHOLAR_API_KEY: "test-key",
 				SEMANTIC_SCHOLAR_PAUSE_MS: "0",
@@ -186,7 +207,7 @@ async function addRequests(
 				ADD_SCRIPT_TIMEOUT_MS: limit,
 				LIMINAL_TODAY: TODAY,
 				LIMINAL_CACHE: join(dir, "cache"),
-				LIMINAL_ALLOW_LOCAL: new URL(base).host,
+				LIMINAL_ALLOW_LOCAL: `${new URL(base).host},${new URL(PUBLISHER).host}:443`,
 				TMPDIR: WORK,
 			},
 			timeout: 120_000,
@@ -844,4 +865,112 @@ describe("papers added by DOI", () => {
 		const entry = appended().find((one) => one.id === `doi:${PARROTS_DOI}`);
 		expect(entry?.abstract).toBe(SEMANTIC_ABSTRACT);
 	});
+
+	test("the papers an add run adds get their OpenAlex topics", async () => {
+		const workflow = readFileSync(
+			new URL("../../.github/workflows/add.yml", import.meta.url),
+			"utf8",
+		);
+		const handle = workflow.indexOf("- name: Handle the queued requests");
+		const topics = workflow.indexOf(
+			"- name: Add OpenAlex topics to the added papers",
+		);
+		const push = workflow.indexOf("- name: Push the added entries");
+		expect(handle).toBeGreaterThan(-1);
+		expect(topics).toBeGreaterThan(handle);
+		expect(push).toBeGreaterThan(topics);
+		// The step's command, run on the file the handle step wrote.
+		const command = workflow
+			.slice(topics, push)
+			.match(/run: (node \S+ site\/digests\.js)\n/)?.[1];
+		expect(command).toBeDefined();
+		const [, script] = (command ?? "").split(" ");
+		await run(
+			process.execPath,
+			[new URL(`../../${script}`, import.meta.url).pathname, ran.digests],
+			{
+				env: {
+					...process.env,
+					OPENALEX_API: `${ran.base}/openalex`,
+					OPENALEX_PAUSE_MS: "0",
+					LIMINAL_TODAY: TODAY,
+					LIMINAL_ALLOW_LOCAL: new URL(ran.base).host,
+				},
+			},
+		);
+		const entry = appended().find((one) => one.id === "arxiv:1706.03762");
+		expect(entry?.openalex?.topics?.length).toBeGreaterThan(0);
+	});
+});
+
+describe("a published version given by hand", () => {
+	const TITLE = "Measuring Privacy Harms in Everyday Software";
+	const QUOTED_PUBLISHED_TITLE = 'Say "hi" to $(touch pwned) and `id`';
+
+	// One request with two papers by their metadata, each with a published version: one whose page holds the title and
+	// the first author, and one whose page holds neither.
+	test("a published version given by hand fills the stored paper it belongs to", async () => {
+		const stand = await standIn((base) => [
+			{
+				id: "r20",
+				kind: "papers",
+				payload: {
+					papers: [],
+					metadata: [
+						{
+							title: TITLE,
+							authors: ["Yann LeCun", "Geoffrey Hinton"],
+							venue: "SSRN preprint",
+							url: `${base}/page/paper`,
+							published: {
+								url: `${PUBLISHER}/page/published`,
+								pdf: "https://example.org/published.pdf",
+								venue: "FAccT 2021",
+							},
+						},
+						{
+							title: QUOTED_PUBLISHED_TITLE,
+							authors: ["Yann LeCun"],
+							venue: "SSRN preprint",
+							url: `${base}/page/quoted`,
+							published: {
+								url: `${PUBLISHER}/page/other`,
+								venue: "FAccT 2021",
+							},
+						},
+					],
+				},
+			},
+		]);
+		const files = setup(OLD_LINE);
+		const result = await addRequests(
+			files.dir,
+			["run", files.digests, files.results],
+			stand.base,
+		);
+		expect(result.code, result.stderr).toBe(0);
+		const [request] = results(files.results);
+		const items = request?.result?.items ?? [];
+		const entries = appendedEntries(files.digests);
+
+		const filled = entries.find((one) => one.title === TITLE);
+		expect(filled?.camera_ready).toEqual({
+			url: `${PUBLISHER}/page/published`,
+			venue: "FAccT 2021",
+			from: `${PUBLISHER}/page/published`,
+		});
+		expect(filled?.camera_ready_pdf).toBe("https://example.org/published.pdf");
+		expect(items.find((one) => one.id === `${stand.base}/page/paper`)).toEqual({
+			id: `${stand.base}/page/paper`,
+			outcome: "added",
+		});
+
+		// A published version whose page lacks the paper refuses the paper, which is reported with the check that failed.
+		const refused = items.find((one) => one.id === `${stand.base}/page/quoted`);
+		expect(refused?.outcome).toBe("failed");
+		expect(refused?.reason).toContain("published version title check");
+		expect(entries.some((one) => one.title === QUOTED_PUBLISHED_TITLE)).toBe(
+			false,
+		);
+	}, 120_000);
 });

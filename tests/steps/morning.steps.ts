@@ -25,8 +25,10 @@ const LAB_IMAGES = "https://images.ctfassets.net/kftzwdyauwt9/fixture";
 const NEURIPS_2017 = "https://proceedings.neurips.cc/paper_files/paper/2017";
 const ATTENTION_2017 =
 	"https://proceedings.neurips.cc/paper_files/paper/2017/hash/3f5ee243547dee91fbd053c1c4a845aa-Abstract.html";
+const ATTENTION_2017_PDF =
+	"https://proceedings.neurips.cc/paper_files/paper/2017/file/3f5ee243547dee91fbd053c1c4a845aa-Paper.pdf";
 
-// Each scenario's proceedings stand-in.
+// Each scenario's proceedings stand-in, which also answers as OpenAlex and serves the paper's own page.
 const proceedingsStandIns = new WeakMap<
 	object,
 	{ base: string; interests: string }
@@ -130,6 +132,15 @@ When(
 					}
 				: { INTERESTS_FILE: noProceedings(world) },
 		);
+		const versions =
+			proceedings?.base ?? (await listen(world, openAlexWithoutWorks()));
+		await runScript(world, "scout/web/versions.ts", [written], {
+			OPENALEX_API: versions,
+			CROSSREF_API: versions,
+			VERSIONS_BASE: versions,
+			VERSIONS_PAUSE_MS: "0",
+			LIMINAL_ALLOW_LOCAL: new URL(versions).host,
+		});
 		await runScript(world, "deploy/sync.ts", ["push", written]);
 		await runScript(world, "deploy/sync.ts", ["pull", "--database", pulled]);
 		world.digestsFile = pulled;
@@ -254,14 +265,38 @@ Then("the diagram opens the post", async ({ world }) => {
 	);
 });
 
-Given("NeurIPS 2017's proceedings list it", async ({ world }) => {
+// A stand-in for OpenAlex that knows no work.
+function openAlexWithoutWorks() {
+	return http.createServer((_request, response) => {
+		response.writeHead(200, { "Content-Type": "application/json" });
+		response.end(JSON.stringify({ results: [] }));
+	});
+}
+
+Given("NeurIPS 2017's proceedings list it, with its PDF", async ({ world }) => {
 	const listing = `<ul><li class="conference" data-track="conference"><div class="paper-content">
 <a title="paper title" href="${new URL(ATTENTION_2017).pathname}">Attention is All you Need</a>
 <span class="paper-authors">Ashish Vaswani, Noam Shazeer, Niki Parmar</span></div></li></ul>`;
+	const paperPage = `<html><head>
+<meta name="citation_title" content="Attention is All you Need">
+<meta name="citation_author" content="Vaswani, Ashish">
+<meta name="citation_pdf_url" content="${ATTENTION_2017_PDF}">
+</head><body></body></html>`;
 	const server = http.createServer((request, response) => {
 		const found = new URL(request.url ?? "/", "http://x").pathname;
-		response.writeHead(found === new URL(NEURIPS_2017).pathname ? 200 : 404);
-		response.end(listing);
+		if (found === new URL(NEURIPS_2017).pathname) {
+			response.writeHead(200);
+			response.end(listing);
+		} else if (found === new URL(ATTENTION_2017).pathname) {
+			response.writeHead(200, { "Content-Type": "text/html" });
+			response.end(paperPage);
+		} else if (found === "/works") {
+			response.writeHead(200, { "Content-Type": "application/json" });
+			response.end(JSON.stringify({ results: [] }));
+		} else {
+			response.writeHead(404);
+			response.end();
+		}
 	});
 	const interests = path.join(world.dir, "interests.md");
 	fs.writeFileSync(
@@ -292,28 +327,40 @@ Then(
 );
 
 Then(
-	"its title opens its NeurIPS 2017 proceedings page, followed by the conference mark, then the arXiv logo",
+	"its title opens its NeurIPS 2017 PDF, the conference mark opens its NeurIPS 2017 page, and the arXiv logo opens its arXiv page",
 	async ({ world, browser }) => {
 		const entry = await titleLink(world, browser, "Attention Is All You Need");
-		await expect(
-			entry.locator(".entry__title > a:not(.entry__arxiv)"),
-		).toHaveAttribute("href", ATTENTION_2017);
+		const title = entry.locator(
+			".entry__title > a:not(.entry__arxiv):not(.entry__conference)",
+		);
+		await expect(title).toHaveAttribute("href", ATTENTION_2017_PDF);
+		await expect(entry.locator(".entry__conference")).toHaveAttribute(
+			"href",
+			ATTENTION_2017,
+		);
+		await expect(entry.locator(".entry__arxiv")).toHaveAttribute(
+			"href",
+			"https://arxiv.org/abs/1706.03762",
+		);
 		await expect(
 			entry.locator(
-				".entry__title > a:not(.entry__arxiv) + .entry__conference + a.entry__arxiv",
+				".entry__title > a:not(.entry__arxiv):not(.entry__conference) + .entry__conference + a.entry__arxiv",
 			),
-		).toHaveAttribute("href", "https://arxiv.org/abs/1706.03762");
-		await expect(entry.locator(".entry__conference")).toBeVisible();
+		).toBeVisible();
 	},
 );
 
 Then(
-	"its title opens its arXiv page, with no conference mark",
+	"its title opens its arXiv PDF, with no conference mark, and the arXiv logo opens its arXiv page",
 	async ({ world, browser }) => {
 		const entry = await titleLink(world, browser, "Chain of Thought");
 		await expect(
 			entry.locator(".entry__title > a:not(.entry__arxiv)"),
-		).toHaveAttribute("href", /^https:\/\/arxiv\.org\//);
+		).toHaveAttribute("href", /^https:\/\/arxiv\.org\/pdf\//);
 		await expect(entry.locator(".entry__conference")).toHaveCount(0);
+		await expect(entry.locator(".entry__arxiv")).toHaveAttribute(
+			"href",
+			/^https:\/\/arxiv\.org\/abs\//,
+		);
 	},
 );

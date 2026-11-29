@@ -69,4 +69,20 @@ The page is then at `http://localhost:8787/liminal-space/`. [`CLAUDE.md`](CLAUDE
 
 The code is written for one site, so a copy needs its addresses changed before it runs. Issues are welcome. Bug fixes are likely to be merged, but pull requests that change what the tool does are not.
 
+## Data attribution
+
+| Source | Data | Terms |
+|---|---|---|
+| [arXiv](https://arxiv.org) | Paper metadata, PDFs and HTML | Thank you to arXiv for use of its open access interoperability. Metadata under [CC0 1.0](https://info.arxiv.org/help/api/tou.html) |
+| [Crossref](https://www.crossref.org) | Paper metadata | Facts and CC0 ([licensing](https://www.crossref.org/documentation/retrieve-metadata/)) |
+| [OpenAlex](https://openalex.org) | Topics, keywords and paper versions | [CC0](https://openalex.org/about) |
+| [Semantic Scholar](https://www.semanticscholar.org) | Abstracts | [API licence](https://www.semanticscholar.org/product/api/license) |
+| [SSRN](https://www.ssrn.com) | Preprint links | Links only |
+| [Hugging Face](https://huggingface.co), [Google News](https://news.google.com), the feeds in [`feeds.json`](feeds.json) | Papers, news and posts | Links and the publishers' descriptions |
+| NeurIPS, ICML, ICLR, COLM, ACL Anthology, AAAI, AIES, FAccT, PMLR, PoPETs, OpenReview | Accepted papers and published versions | Links only |
+| [CC-CEDICT](https://cc-cedict.org) | Chinese word meanings | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
+| [Make Me a Hanzi](https://github.com/skishore/makemeahanzi) | Chinese character data | LGPL-3.0 and Arphic Public License ([`scripts/lib/hanzi/`](scripts/lib/hanzi/)) |
+
+Abstracts stay under their authors' or publishers' copyright.
+
 MIT licence ([`LICENSE`](LICENSE)).

@@ -1,0 +1,44 @@
+{
+	"results": [
+		{
+			"title": "Kafka in the Age of AI and the Futility of Privacy as Control",
+			"doi": "https://doi.org/10.2139/ssrn.4685553",
+			"locations": [
+				{
+					"id": "doi:10.2139/ssrn.4685553",
+					"doi": "https://doi.org/10.2139/ssrn.4685553",
+					"is_oa": true,
+					"landing_page_url": "https://doi.org/10.2139/ssrn.4685553",
+					"pdf_url": null,
+					"source": {
+						"display_name": "SSRN Electronic Journal",
+						"type": "repository"
+					},
+					"version": "submittedVersion"
+				},
+				{
+					"id": "pmh:oai:scholarship.law.bu.edu:faculty_scholarship-4797",
+					"doi": null,
+					"is_oa": false,
+					"landing_page_url": "https://scholarship.law.bu.edu/faculty_scholarship/3820",
+					"pdf_url": null,
+					"source": {
+						"display_name": "bepress Legal Repository",
+						"type": "repository"
+					},
+					"version": "submittedVersion"
+				}
+			],
+			"authorships": [
+				{
+					"author_position": "first",
+					"author": { "display_name": "Daniel J. Solove" }
+				},
+				{
+					"author_position": "last",
+					"author": { "display_name": "Woodrow Hartzog" }
+				}
+			]
+		}
+	]
+}
