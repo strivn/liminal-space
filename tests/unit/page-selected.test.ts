@@ -372,10 +372,99 @@ test("A paper marked again shows the note it kept", async () => {
 	expect(selectedView().querySelector("textarea")?.value).toBe("Kept");
 });
 
-test.todo(
-	"Selected and Logs hide the Feed search bar alongside the heatmap and phone bar",
-);
+test("Selected and Logs hide the Feed search bar alongside the heatmap and phone bar", async () => {
+	const site = siteOf([
+		{ date: TODAY, entries: [paperEntry("2609.00001", "P1")] },
+	]);
+	ownerMarks(site, {});
+	await openPage(site, { owner: true });
+	const page = document.getElementById("page");
+	expect(page?.querySelector(".search")).not.toBeNull();
+	expect(page?.classList.contains("page--selected")).toBe(false);
+	expect(page?.classList.contains("page--logs")).toBe(false);
 
-test.todo(
-	"an unsaved Selected note stays in its box when the page refreshes its state on tab return",
-);
+	location.hash = "#selected";
+	await settle();
+	expect(page?.classList.contains("page--selected")).toBe(true);
+	expect(page?.classList.contains("page--logs")).toBe(false);
+
+	location.hash = "#logs";
+	await settle();
+	expect(page?.classList.contains("page--logs")).toBe(true);
+	expect(page?.classList.contains("page--selected")).toBe(false);
+
+	const css = readFileSync(
+		resolve(process.cwd(), "site/style/selected.css"),
+		"utf8",
+	).replace(/\/\*[\s\S]*?\*\//g, "");
+	const hidden = new Set(
+		[...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+			.filter((match) =>
+				/(?:^|;)\s*display:\s*none\s*(?:;|$)/.test(match[2] ?? ""),
+			)
+			.flatMap((match) => (match[1] ?? "").split(",").map((s) => s.trim())),
+	);
+	for (const selector of [
+		".page--selected .heatmap",
+		".page--selected .search",
+		".page--selected .phone-bar",
+		".page--logs .heatmap",
+		".page--logs .search",
+		".page--logs .phone-bar",
+	]) {
+		expect(hidden).toContain(selector);
+	}
+});
+
+test("an unsaved Selected note stays in its box when the page refreshes its state on tab return", async () => {
+	const site = siteOf([{ date: TODAY, entries: [alignmentA, alignmentB] }]);
+	ownerMarks(site, {
+		[alignmentA.id]: { date: "2026-09-20", note: "Saved note" },
+		[alignmentB.id]: { date: "2026-09-25" },
+	});
+	await openPage(site, { owner: true, hash: "#selected" });
+	await settle();
+	const firstBox = () =>
+		selectedView().querySelectorAll<HTMLTextAreaElement>("textarea")[0];
+	const initial = firstBox();
+	if (initial === undefined) throw new Error("no note box");
+	initial.focus();
+	initial.value = "Half-written thought";
+	initial.setSelectionRange(5, 5);
+	initial.dispatchEvent(new Event("input", { bubbles: true }));
+	expect(site.posts).toEqual([]);
+
+	const stateRequestsBefore = site.requested.filter(
+		(path) => path === "api/owner/state",
+	).length;
+	let visibility: DocumentVisibilityState = "hidden";
+	vi.spyOn(document, "visibilityState", "get").mockImplementation(
+		() => visibility,
+	);
+	document.dispatchEvent(new Event("visibilitychange"));
+	visibility = "visible";
+	document.dispatchEvent(new Event("visibilitychange"));
+	await vi.waitFor(() =>
+		expect(
+			site.requested.filter((path) => path === "api/owner/state").length,
+		).toBeGreaterThan(stateRequestsBefore),
+	);
+	await settle();
+
+	const afterRefresh = firstBox();
+	expect(afterRefresh?.value).toBe("Half-written thought");
+	expect(document.activeElement).toBe(afterRefresh);
+	expect([afterRefresh?.selectionStart, afterRefresh?.selectionEnd]).toEqual([
+		5, 5,
+	]);
+	expect(site.posts).toEqual([]);
+
+	afterRefresh?.dispatchEvent(new Event("change", { bubbles: true }));
+	await settle();
+	expect(site.posts).toEqual([
+		{
+			path: "api/owner/standouts",
+			body: { id: alignmentB.id, note: "Half-written thought" },
+		},
+	]);
+});

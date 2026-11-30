@@ -30,10 +30,12 @@
 	font-weight: 600;
 }
 
-/* Selected and Logs show no heatmap, last 7 days or contents: they are the Feed's. */
+/* Hide Feed controls outside Feed. */
 .page--selected .heatmap,
+.page--selected .search,
 .page--selected .phone-bar,
 .page--logs .heatmap,
+.page--logs .search,
 .page--logs .phone-bar {
 	display: none;
 }
