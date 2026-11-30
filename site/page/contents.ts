@@ -321,6 +321,7 @@ export function trackCurrent(box: HTMLElement) {
 	// order, the way clicking its title does: the hash changes and the page jumps. Folded days are skipped. An arrow
 	// with a modifier is left to the browser (Cmd+left arrow is Back on macOS).
 	document.addEventListener("keydown", (event) => {
+		if (event.defaultPrevented) return;
 		if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
 		if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey)
 			return;
