@@ -8,7 +8,11 @@ import {
 	OPENALEX_CAPS,
 	type OpenAlexTopic,
 } from "../../../shared/openalex.ts";
-import { readDigests, writeChangedLines } from "../../digests/digests-file.ts";
+import {
+	type DigestsFile,
+	readDigests,
+	writeChangedLines,
+} from "../../digests/digests-file.ts";
 import { type Fail, failer } from "../../lib/cli.ts";
 import CONSTANTS from "../../lib/constants.json" with { type: "json" };
 import { htmlToText } from "../../lib/html.ts";
@@ -186,6 +190,29 @@ function doiToAsk(id: string) {
 	return doi;
 }
 
+function saveFound(
+	file: string,
+	read: DigestsFile,
+	targets: Map<string, Target>,
+	found: Map<string, EntryOpenAlex>,
+) {
+	const changed = new Set<number>();
+	for (const [id, openalex] of found) {
+		const target = targets.get(id);
+		for (const entry of target?.entries ?? []) {
+			entry.openalex = openalex;
+		}
+		for (const line of target?.lines ?? []) {
+			changed.add(line);
+		}
+	}
+	if (changed.size > 0) {
+		writeChangedLines(file, read, changed, (path, code) =>
+			fail(`${path} not written: ${code ?? "unknown error"}`),
+		);
+	}
+}
+
 async function main(args: string[]) {
 	const [file, flag] = args;
 	if (
@@ -240,6 +267,15 @@ async function main(args: string[]) {
 	}
 
 	const found = new Map<string, EntryOpenAlex>();
+	const stop: (reason: string) => never = (reason) => {
+		saveFound(file, read, targets, found);
+		if (found.size > 0) {
+			return fail(
+				`${found.size} of ${questions.length} papers saved before OpenAlex ${reason}`,
+			);
+		}
+		return fail(`OpenAlex ${reason}; no topics were added`);
+	};
 	for (let start = 0; start < questions.length; start += PER_PAGE) {
 		if (start > 0) {
 			// biome-ignore lint/performance/noAwaitInLoops: one request a second
@@ -253,44 +289,26 @@ async function main(args: string[]) {
 			maxBytes: MAX_ANSWER_BYTES,
 		});
 		if ("problem" in response) {
-			fail(`OpenAlex ${response.problem}; no topics were added`);
+			stop(response.problem);
 		}
 		if (!response.ok) {
-			fail(
-				`OpenAlex answered HTTP ${response.status}, so its free budget may be spent; no topics were added`,
-			);
+			stop(`answered HTTP ${response.status}, so its free budget may be spent`);
 		}
 		let answer: unknown;
 		try {
 			answer = JSON.parse(response.text());
 		} catch {
-			fail(
-				"OpenAlex answered with something that isn't JSON; no topics were added",
-			);
+			stop("answered with something that isn't JSON");
 		}
 		if (!isJsonObject(answer) || !Array.isArray(answer.results)) {
-			fail("OpenAlex answered with no results; no topics were added");
+			stop("answered with no results");
 		}
 		for (const [id, openalex] of topicsFromAnswer(batch, answer)) {
 			found.set(id, openalex);
 		}
 	}
 
-	const changed = new Set<number>();
-	for (const [id, openalex] of found) {
-		const target = targets.get(id);
-		for (const entry of target?.entries ?? []) {
-			entry.openalex = openalex;
-		}
-		for (const line of target?.lines ?? []) {
-			changed.add(line);
-		}
-	}
-	if (changed.size > 0) {
-		writeChangedLines(file, read, changed, (path, code) =>
-			fail(`${path} not written: ${code ?? "unknown error"}`),
-		);
-	}
+	saveFound(file, read, targets, found);
 	console.log(`OpenAlex topics: ${found.size} of ${questions.length} papers`);
 }
 

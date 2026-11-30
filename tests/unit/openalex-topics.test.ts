@@ -344,13 +344,6 @@ test("OpenAlex failing or not answering in time leaves the digests file as it wa
 		["budget spent", () => ({ status: 429, body: { error: "Rate limited" } })],
 		["server error", () => ({ status: 500, body: "boom" })],
 		["no answer", () => null],
-		[
-			"second request fails",
-			(_asked, count) =>
-				count === 1
-					? { body: { results: [ATTENTION_WORK] } }
-					: { status: 503, body: "" },
-		],
 	];
 	for (const [name, answer] of failures) {
 		const stand = await openAlex(answer);
@@ -426,6 +419,31 @@ test("A request asks OpenAlex for 50 results a page, so none is dropped", async 
 	).toHaveLength(50);
 });
 
-test.todo(
-	"when a later OpenAlex batch fails, topics from earlier batches are still written to digests.js",
-);
+test("when a later OpenAlex batch fails, topics from earlier batches are still written to digests.js", async () => {
+	const papers = Array.from({ length: 55 }, (_, n) =>
+		paper(`arxiv:2601.${String(n).padStart(5, "0")}`, `Paper ${n}`),
+	);
+	const stand = await openAlex((asked, count) => {
+		if (count > 1) {
+			return { status: 429, body: { error: "Rate limited" } };
+		}
+		return {
+			body: {
+				results: asked.dois.map((doi) => ({
+					...ATTENTION_WORK,
+					doi: `https://doi.org/${doi}`,
+					title: `Paper ${Number(doi.split(".").pop())}`,
+					locations: [],
+				})),
+			},
+		};
+	});
+	const ran = await run(today(...papers), stand.base);
+	expect(ran.code).toBe(1);
+	expect(
+		ran.entries[0]?.slice(0, 50).every((entry) => entry.openalex !== undefined),
+	).toBe(true);
+	expect(
+		ran.entries[0]?.slice(50).every((entry) => entry.openalex === undefined),
+	).toBe(true);
+});
