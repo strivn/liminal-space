@@ -743,10 +743,33 @@ test("limit: sending to 4 subscriptions stays under 20 ms of CPU and 50 subreque
 	assert.ok(median < 20, `${median} ms of CPU for 4 pushes`);
 });
 
-test.todo(
-	"a run that finds zero subscribed devices releases the day's claim so a device added later still gets the notification",
-);
+test("a run that finds zero subscribed devices releases the day's claim so a device added later still gets the notification", async () => {
+	addEntries(TODAY, ["paper"]);
+	await cronAt(jakarta(TODAY, "08:00"));
+	assert.equal(notifyLogs()[0]?.outcome, "skipped");
+	assert.equal(notifyLogs()[0]?.reason, "no devices");
 
-test.todo(
-	"a run where every push delivery fails with a server error releases the day's claim for the next retry",
-);
+	const device = subscribeDevice();
+	await cronAt(jakarta(TODAY, "08:15"));
+	assert.equal(notifyLogs()[1]?.delivered, 1);
+	assert.equal(payloadsTo(device).length, 1);
+});
+
+test("a run where every push delivery fails with a server error releases the day's claim for the next retry", async () => {
+	addEntries(TODAY, ["paper"]);
+	const device = subscribeDevice();
+	pushService.answers.set(pathOf(device), 500);
+	await cronAt(jakarta(TODAY, "08:00"));
+	assert.equal(notifyLogs()[0]?.delivered, 0);
+
+	pushService.requests.length = 0;
+	pushService.answers.delete(pathOf(device));
+	await cronAt(jakarta(TODAY, "08:15"));
+	assert.equal(notifyLogs()[1]?.delivered, 1);
+	assert.equal(payloadsTo(device).length, 1);
+
+	await cronAt(jakarta(TODAY, "08:30"));
+	assert.equal(notifyLogs()[2]?.outcome, "skipped");
+	assert.equal(notifyLogs()[2]?.reason, "already sent today");
+	assert.equal(payloadsTo(device).length, 1);
+});
