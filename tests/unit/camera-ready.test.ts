@@ -718,6 +718,33 @@ describe("every new paper, venue or not", () => {
 	});
 });
 
-test.todo(
-	"a non-JSON Crossref body or malformed listing link is skipped without losing matches from other proceedings files",
-);
+test("a non-JSON Crossref body or malformed listing link is skipped without losing matches from other proceedings files", async () => {
+	const shapira = {
+		...paperEntry(1, "How RLHF Amplifies Sycophancy", "Itai Shapira", ""),
+		venue: undefined,
+	};
+	const listing =
+		'<a title="paper title" href="http://[bad">Broken</a><span class="paper-authors">Ada Older</span>';
+	const popets =
+		'<li><b><a href="http://[bad/paper.php">Broken</a></b><i>Ada Older</i></li>';
+	const { ran, written } = await fill(
+		[[], [shapira]],
+		{
+			...ICML_FILE,
+			"/works": { status: 200, body: "<html>502 Bad Gateway</html>" },
+			"/popets/2026/": { status: 200, body: popets },
+			"/paper_files/paper/2026": { status: 200, body: listing },
+		},
+		[],
+		{
+			extraProceedings:
+				"- NeurIPS 2026: https://proceedings.neurips.cc/paper_files/paper/2026\n",
+		},
+	);
+	expect(ran.code).toBe(0);
+	expect(written[1]?.[0]?.camera_ready).toEqual({
+		url: "https://proceedings.mlr.press/v306/shapira26a.html",
+		venue: "ICML 2026",
+		from: PMLR,
+	});
+});
