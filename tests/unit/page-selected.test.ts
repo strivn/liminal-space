@@ -372,9 +372,49 @@ test("A paper marked again shows the note it kept", async () => {
 	expect(selectedView().querySelector("textarea")?.value).toBe("Kept");
 });
 
-test.todo(
-	"Selected and Logs hide the Feed search bar alongside the heatmap and phone bar",
-);
+test("Selected and Logs hide the Feed search bar alongside the heatmap and phone bar", async () => {
+	const site = siteOf([
+		{ date: TODAY, entries: [paperEntry("2609.00001", "P1")] },
+	]);
+	ownerMarks(site, {});
+	await openPage(site, { owner: true });
+	const page = document.getElementById("page");
+	expect(page?.querySelector(".search")).not.toBeNull();
+	expect(page?.classList.contains("page--selected")).toBe(false);
+	expect(page?.classList.contains("page--logs")).toBe(false);
+
+	location.hash = "#selected";
+	await settle();
+	expect(page?.classList.contains("page--selected")).toBe(true);
+	expect(page?.classList.contains("page--logs")).toBe(false);
+
+	location.hash = "#logs";
+	await settle();
+	expect(page?.classList.contains("page--logs")).toBe(true);
+	expect(page?.classList.contains("page--selected")).toBe(false);
+
+	const css = readFileSync(
+		resolve(process.cwd(), "site/style/selected.css"),
+		"utf8",
+	).replace(/\/\*[\s\S]*?\*\//g, "");
+	const hidden = new Set(
+		[...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+			.filter((match) =>
+				/(?:^|;)\s*display:\s*none\s*(?:;|$)/.test(match[2] ?? ""),
+			)
+			.flatMap((match) => (match[1] ?? "").split(",").map((s) => s.trim())),
+	);
+	for (const selector of [
+		".page--selected .heatmap",
+		".page--selected .search",
+		".page--selected .phone-bar",
+		".page--logs .heatmap",
+		".page--logs .search",
+		".page--logs .phone-bar",
+	]) {
+		expect(hidden).toContain(selector);
+	}
+});
 
 test.todo(
 	"an unsaved Selected note stays in its box when the page refreshes its state on tab return",
