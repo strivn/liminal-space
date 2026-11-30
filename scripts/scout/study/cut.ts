@@ -20,7 +20,9 @@ const CUT_WORD = /\p{Script=Han}+…$/u;
 
 // The text in sentences, split after 。！？； and the closing quotes that follow them.
 export function splitSentences(text: string): string[] {
-	return text.split(/(?<=[。！？；][」』”’）)]*)/u).filter((s) => s !== "");
+	return text
+		.split(/(?<=[。！？；][」』”’）)]*)(?![」』”’）)])/u)
+		.filter((s) => s !== "");
 }
 
 // The words with every run of Han characters the model left out, or put in a word with other text, added as a plain

@@ -12,6 +12,7 @@ import {
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { afterAll, afterEach, beforeEach, test, vi } from "vitest";
+import { splitSentences } from "../../scripts/scout/study/cut.ts";
 import {
 	isChinese,
 	MAX_ENTRIES_PER_RUN,
@@ -684,6 +685,13 @@ test("security: a meaning from the model longer than 80 characters, or holding a
 	assert.deepEqual(report.studied, [entry(4, "").id]);
 });
 
-test.todo(
-	"a sentence ending with a closing quote inside Chinese quotation marks stays one piece",
-);
+test("a sentence ending with a closing quote inside Chinese quotation marks stays one piece", () => {
+	assert.deepEqual(splitSentences("他说：「你好。」然后走了。"), [
+		"他说：「你好。」",
+		"然后走了。",
+	]);
+	assert.deepEqual(splitSentences("（他说：“好！”）然后走了。"), [
+		"（他说：“好！”）",
+		"然后走了。",
+	]);
+});
