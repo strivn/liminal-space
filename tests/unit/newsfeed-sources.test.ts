@@ -35,7 +35,9 @@ describe("lab and research feeds", () => {
 			url: "https://sakana.ai/jfinbench/",
 			at: new Date("2026-11-17T00:00:00+09:00"),
 		});
-		expect(items[0]?.description).toMatch(/^Sakana AIは、日本の金融分野/);
+		expect(items[0]?.description).toMatch(
+			/^図：Sakana AIが開発した日本語金融ベンチマーク/,
+		);
 	});
 
 	test("SEA-LION's RSS feed gives its posts as news entries", () => {
