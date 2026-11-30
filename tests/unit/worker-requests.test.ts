@@ -188,6 +188,25 @@ test("a report with a missing id, an unknown status or a malformed result is ref
 	assert.equal(row?.result, null);
 });
 
-test.todo(
-	"the queued-requests and request-update routes answer with Cache-Control: no-store",
-);
+test("the queued-requests and request-update routes answer with Cache-Control: no-store", async () => {
+	const { sqlite, env } = site();
+	insert(sqlite, "r1", "queued", "2026-10-28T01:00:00.000Z");
+	const queuedAnswer = await requests.answerQueued(
+		new Request("https://ivan.wiryadi.com/liminal-space/api/sync/requests"),
+		env,
+		{},
+		emptyLog(),
+	);
+	assert.equal(queuedAnswer.headers.get("Cache-Control"), "no-store");
+
+	const updateAnswer = await requests.answerRequestUpdate(
+		new Request("https://ivan.wiryadi.com/liminal-space/api/sync/requests", {
+			method: "POST",
+			body: JSON.stringify({ id: "r1", status: "running" }),
+		}),
+		env,
+		{},
+		emptyLog(),
+	);
+	assert.equal(updateAnswer.headers.get("Cache-Control"), "no-store");
+});
