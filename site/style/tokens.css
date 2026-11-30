@@ -48,12 +48,14 @@
 	--z-raised: 1;
 	/* The entry title stuck under the day heading, the sidebar's day rows, a filter's name, the Takeaway count. */
 	--z-above: 2;
-	/* The day heading stuck at the top, the sidebar's top row, the notice. */
+	/* The day heading stuck at the top, the sidebar's top row. */
 	--z-sticky: 3;
 	/* The skip link, the sidebar's cover over the header, a phone's pinned title and row. */
 	--z-chrome: 4;
 	/* A phone's bar with the last 7 days. */
 	--z-phone-bar: 5;
+	/* Status notice at window foot. */
+	--z-notice: 6;
 	/* The Highlight and Comment buttons beside a selection, and the menu on a highlight. */
 	--z-selection: 10;
 	/* The Search sentence's choices, and the sidebar they open beside. */

@@ -4,7 +4,7 @@
 	position: fixed;
 	left: 16px;
 	bottom: calc(16px + env(safe-area-inset-bottom));
-	z-index: var(--z-sticky);
+	z-index: var(--z-notice);
 	max-width: calc(100% - 32px);
 	padding: 8px 12px;
 	border: 1px solid var(--border);
