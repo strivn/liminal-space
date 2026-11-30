@@ -141,12 +141,21 @@ export function hasText(value: unknown): value is string {
 	return typeof value === "string" && value.trim() !== "";
 }
 
-// True for a description that says something: 8 or more words once URLs are taken out. A word holds a letter or a
-// digit, so "•" or "—" is not one. Shared by newsfeed.ts and describe.ts.
+const WORD_SEGMENTER = new Intl.Segmenter(undefined, { granularity: "word" });
+
+// At least 8 words outside URLs.
 export function isUsableDescription(text: string): boolean {
 	const withoutUrls = text.replace(/https?:\/\/\S+/g, " ");
-	const words = withoutUrls.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w));
-	return words.length >= USABLE_DESCRIPTION_WORDS;
+	let words = 0;
+	for (const part of WORD_SEGMENTER.segment(withoutUrls)) {
+		if (part.isWordLike) {
+			words += 1;
+			if (words >= USABLE_DESCRIPTION_WORDS) {
+				return true;
+			}
+		}
+	}
+	return false;
 }
 
 // True when a field gives nothing: absent, null, or a string of only spaces.

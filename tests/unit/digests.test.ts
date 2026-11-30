@@ -1955,6 +1955,14 @@ test("An openalex field on news, an article or a report is refused", async () =>
 	}
 });
 
-test.todo(
-	"a Chinese description of eight or more segmented words is usable without spaces",
-);
+test("a Chinese description of eight or more segmented words is usable without spaces", async () => {
+	const { isUsableDescription }: typeof EntryChecks = await import(CHECKS.href);
+	assert.equal(
+		isUsableDescription(
+			"研究人员今天公布了最新语言模型安全评估结果与详细实验数据。",
+		),
+		true,
+	);
+	assert.equal(isUsableDescription("简介"), false);
+	assert.equal(isUsableDescription("文章简介"), false);
+});
