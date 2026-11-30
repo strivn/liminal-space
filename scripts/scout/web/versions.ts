@@ -449,6 +449,7 @@ export async function findVersions(entry: JsonObject): Promise<Versions> {
 	if (
 		isJsonObject(held) &&
 		entry.camera_ready_pdf === undefined &&
+		found.camera_ready_pdf === undefined &&
 		storable(held.url)
 	) {
 		const pdf = (await versionPage(entry, held.url))?.pdf;
