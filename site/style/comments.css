@@ -359,6 +359,11 @@
 	background: color-mix(in srgb, var(--text) 25%, transparent);
 	color: transparent;
 }
+/* Takeaways draw their own text. */
+.takeaway-editor textarea,
+.takeaway-editor textarea::selection {
+	color: var(--text);
+}
 .comment-editor__layer {
 	position: absolute;
 	inset: 0;
