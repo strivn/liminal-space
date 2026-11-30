@@ -975,6 +975,39 @@ describe("a published version given by hand", () => {
 	}, 120_000);
 });
 
-test.todo(
-	"add.yml skips enrichment, push and study when handle finishes with zero added items",
-);
+test("add.yml skips enrichment, push and study when handle finishes with zero added items", () => {
+	const workflow = readFileSync(
+		new URL("../../.github/workflows/add.yml", import.meta.url),
+		"utf8",
+	);
+	const stepOf = (name: string) => {
+		const header = `      - name: ${name}\n`;
+		const from = workflow.indexOf(header);
+		expect(from, `missing step: ${name}`).toBeGreaterThan(-1);
+		const next = workflow.indexOf("\n      - ", from + header.length);
+		const deploy = workflow.indexOf("\n  deploy:\n", from + header.length);
+		const end = [next, deploy, workflow.length]
+			.filter((at) => at > -1)
+			.reduce((a, b) => Math.min(a, b));
+		return workflow.slice(from, end);
+	};
+
+	for (const name of [
+		"Fill in the DOI papers' abstracts",
+		"Add OpenAlex topics to the added papers",
+		"Find the added papers' published and preprint versions",
+		"Push the added entries",
+	]) {
+		const step = stepOf(name);
+		expect(step).toMatch(
+			/\n {8}if: [^\n]*steps\.handle\.outputs\.added != '0'/,
+		);
+		expect(step).not.toContain("steps.handle.outputs.handled");
+	}
+	expect(stepOf("Report each request's result")).toMatch(
+		/\n {8}if: always\(\) && steps\.handle\.outcome != 'skipped'\n/,
+	);
+	expect(stepOf("Study the added Chinese entries")).toMatch(
+		/\n {8}if: [^\n]*steps\.push\.outcome == 'success'/,
+	);
+});
