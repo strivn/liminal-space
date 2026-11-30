@@ -360,7 +360,7 @@ const SCENARIOS: Record<string, Scenario> = {
 		const dir = folderFor();
 		const site = await pushSite((entries, number) => {
 			if (number <= 3) {
-				return { status: 404 };
+				return { status: 503 };
 			}
 			return allAdded(entries);
 		});
@@ -693,13 +693,13 @@ describe("push", () => {
 		expect(o.sentAfterSecond).toBe(o.sentAfterFirst);
 	});
 
-	test("limit: a site that answers 404 at first is asked again after 1, 2 and 4 seconds, each retry named, until it answers", () => {
+	test("limit: a site that answers 503 at first is asked again after 1, 2 and 4 seconds, each retry named, until it answers", () => {
 		const o = outcomes.retries;
 		expect(o.result.code).toBe(0);
 		expect(o.result.stdout).toContain(
-			"the site answered 404; trying again in 1 s\n" +
-				"the site answered 404; trying again in 2 s\n" +
-				"the site answered 404; trying again in 4 s\n",
+			"the site answered 503; trying again in 1 s\n" +
+				"the site answered 503; trying again in 2 s\n" +
+				"the site answered 503; trying again in 4 s\n",
 		);
 		expect(o.result.stdout.trimEnd().split("\n").at(-1)).toBe(
 			"added 2, filled 0, already there 0, refused 0",
@@ -707,13 +707,12 @@ describe("push", () => {
 		expect(o.requests).toBe(4);
 	});
 
-	test("limit: a site that answers 403 to every request makes push stop after six tries, with no token printed and no pulled copy", () => {
+	test("limit: a site that answers 403 stops push at once, with no token printed and no pulled copy", () => {
 		const o = outcomes.refusedForGood;
 		expect(o.result.code).toBe(1);
-		expect(o.result.stderr).toContain(
-			"push failed: the site answered 403 six times",
-		);
-		expect(o.requests).toBe(6);
+		expect(o.result.stderr).toContain("push failed: the site answered 403");
+		expect(o.result.stderr).not.toContain("six times");
+		expect(o.requests).toBe(1);
 		expect(o.result.stdout + o.result.stderr).not.toContain(SECRET);
 		expect(o.pulled).toBe(false);
 	});
@@ -795,13 +794,12 @@ describe("pull", () => {
 		expect(o.pulled).toBe(expected);
 	});
 
-	test("limit: pull stops after six tries when the site's index can't be read, leaving the digests file and its pulled copy as they were", () => {
+	test("limit: pull stops at once when the site's index answers 404, leaving the digests file and its pulled copy as they were", () => {
 		const o = outcomes.hostedPullNotFound;
 		expect(o.result.code).toBe(1);
-		expect(o.result.stderr).toContain(
-			"pull failed: the site answered 404 six times",
-		);
-		expect(o.asked).toBe(6);
+		expect(o.result.stderr).toContain("pull failed: the site answered 404");
+		expect(o.result.stderr).not.toContain("six times");
+		expect(o.asked).toBe(1);
 		expect(o.file).toBe(OLD);
 		expect(o.pulled).toBe(OLD);
 	});

@@ -19,9 +19,9 @@ export function siteBase() {
 	return (process.env.LIMINAL_URL || DEFAULT_URL).replace(/\/+$/, "");
 }
 
-// One request, tried again after 1, 2, 4, 8 and 16 s on any answer other than 2xx or a failed connection. Returns
-// the text of the 2xx answer; throws a SyncFailure after the sixth failed try. `command` ("push" or "pull") and
-// `who` ("the site", "Cloudflare's API") name the request in messages; the request itself, with its token, never is.
+// One request, tried again after 1, 2, 4, 8 and 16 s on a failed connection or a 3xx, 408, 429 or 5xx answer. Other
+// 4xx answers fail at once; retryable failures throw a SyncFailure after the sixth try. `command` ("push" or "pull")
+// and `who` ("the site", "Cloudflare's API") name the request in messages; the request itself, with its token, never is.
 export async function requestWithRetry(
 	url: string,
 	init: {
@@ -53,6 +53,9 @@ export async function requestWithRetry(
 		}
 		if (status >= 200 && status < 300) {
 			return text;
+		}
+		if (status >= 400 && status < 500 && status !== 408 && status !== 429) {
+			throw new SyncFailure(`${command} failed: ${who} answered ${status}`);
 		}
 
 		// Anything else is tried again, until the sixth try.
