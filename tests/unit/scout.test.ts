@@ -1495,6 +1495,43 @@ test("the session's first message holds no disliked paper", async () => {
 	assert.ok(!prompt.includes(disliked.abstract), prompt);
 });
 
-test.todo(
-	"scout.yml runs post-scout enrichment and push only after Pull the database succeeds",
-);
+test("scout.yml runs post-scout enrichment and push only after Pull the database succeeds", () => {
+	const workflow = readFileSync(
+		new URL("../../.github/workflows/scout.yml", import.meta.url),
+		"utf8",
+	);
+	const scoutStart = workflow.indexOf("\n  scout:\n");
+	const backfillStart = workflow.indexOf("\n  backfill:\n");
+	assert.ok(scoutStart > -1 && backfillStart > scoutStart);
+	const job = workflow.slice(scoutStart, backfillStart);
+
+	const stepOf = (name: string) => {
+		const header = `      - name: ${name}\n`;
+		const from = job.indexOf(header);
+		assert.notEqual(from, -1, `missing step: ${name}`);
+		const next = job.indexOf("\n      - ", from + header.length);
+		return job.slice(from, next === -1 ? job.length : next);
+	};
+
+	assert.match(stepOf("Pull the database"), /\n {8}id: pull\n/);
+	for (const name of [
+		"Study the Chinese entries",
+		"Fill in the DOI papers' abstracts",
+		"Link papers to their published versions",
+		"Find papers' published and preprint versions",
+		"Add OpenAlex topics to papers",
+		"Push the scout's entries",
+		"Remove feedback.json from .cache/",
+	]) {
+		const step = stepOf(name);
+		assert.match(
+			step,
+			/\n {8}if: [^\n]*steps\.pull\.outcome == 'success'/,
+			`${name} requires Pull the database to succeed:\n${step}`,
+		);
+	}
+	assert.match(
+		stepOf("Send the scout's log to the owner's page"),
+		/\n {8}if: [^\n]*steps\.scout\.outcome != 'skipped'/,
+	);
+});

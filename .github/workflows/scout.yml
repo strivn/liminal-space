@@ -100,6 +100,7 @@ jobs:
 
       # Every entry, including those added ad hoc since the last run.
       - name: Pull the database
+        id: pull
         if: steps.status.outputs.skip == 'false'
         run: node scripts/deploy/sync.ts pull --database site/digests.js
         env:
@@ -183,7 +184,7 @@ jobs:
       # scout that failed; a study that fails leaves the entry plain.
       - name: Study the Chinese entries
         id: study
-        if: always() && steps.status.outputs.skip == 'false' && steps.pull_study.outcome == 'success'
+        if: always() && steps.status.outputs.skip == 'false' && steps.pull.outcome == 'success' && steps.pull_study.outcome == 'success'
         continue-on-error: true
         run: node scripts/scout/study/study.ts site/digests.js site/study.jsonl
         env:
@@ -193,7 +194,7 @@ jobs:
       # (Claude Code's env scrub removes it), so the day's DOI papers get Semantic Scholar's abstract here, before the
       # push; one that fails is a warning, and the push still runs.
       - name: Fill in the DOI papers' abstracts
-        if: always() && steps.status.outputs.skip == 'false'
+        if: always() && steps.status.outputs.skip == 'false' && steps.pull.outcome == 'success'
         continue-on-error: true
         run: node scripts/scout/proceedings/abstracts.ts site/digests.js
         env:
@@ -201,7 +202,7 @@ jobs:
 
       # Published versions; every paper on Mondays.
       - name: Link papers to their published versions
-        if: always() && steps.status.outputs.skip == 'false'
+        if: always() && steps.status.outputs.skip == 'false' && steps.pull.outcome == 'success'
         continue-on-error: true
         run: |
           if [ "$(TZ=Asia/Jakarta date +%u)" = 1 ]; then
@@ -212,7 +213,7 @@ jobs:
 
       # Published PDFs and preprints, after the published versions they may be read from; every paper on Mondays.
       - name: Find papers' published and preprint versions
-        if: always() && steps.status.outputs.skip == 'false'
+        if: always() && steps.status.outputs.skip == 'false' && steps.pull.outcome == 'success'
         continue-on-error: true
         # versions.ts starts no paper after 30 minutes and finishes the one it is on.
         timeout-minutes: 40
@@ -225,7 +226,7 @@ jobs:
 
       # OpenAlex topics; every paper on Mondays.
       - name: Add OpenAlex topics to papers
-        if: always() && steps.status.outputs.skip == 'false'
+        if: always() && steps.status.outputs.skip == 'false' && steps.pull.outcome == 'success'
         continue-on-error: true
         run: |
           if [ "$(TZ=Asia/Jakarta date +%u)" = 1 ]; then
@@ -239,7 +240,7 @@ jobs:
       # skip is empty when the count failed, and then nothing is pushed.
       - name: Push the scout's entries
         id: push
-        if: always() && steps.status.outputs.skip == 'false'
+        if: always() && steps.status.outputs.skip == 'false' && steps.pull.outcome == 'success'
         run: node scripts/deploy/sync.ts push site/digests.js
         env:
           ACCESS_SYNC_ID: ${{ secrets.ACCESS_SYNC_ID }}
@@ -260,7 +261,7 @@ jobs:
       # the scout read it. Like the push: also after a step that failed, and not on a skipped day, which restored no
       # cache.
       - name: Remove feedback.json from .cache/
-        if: always() && steps.status.outputs.skip == 'false'
+        if: always() && steps.status.outputs.skip == 'false' && steps.pull.outcome == 'success'
         run: rm -f .cache/feedback.json
 
       # Only after a scout step that succeeded, whatever the push and log steps did after it: the next run, which holds
@@ -277,7 +278,7 @@ jobs:
       # page reads it; the run's own id names it, so a second run the same day is a second log.
       - name: Send the scout's log to the owner's page
         id: log
-        if: always() && steps.status.outputs.skip == 'false'
+        if: always() && steps.status.outputs.skip == 'false' && steps.scout.outcome != 'skipped'
         run: node scripts/deploy/sync.ts log "${{ github.run_id }}-${{ github.run_attempt }}" ".scout-logs/$(TZ=Asia/Jakarta date +%F).md"
         env:
           ACCESS_SYNC_ID: ${{ secrets.ACCESS_SYNC_ID }}
