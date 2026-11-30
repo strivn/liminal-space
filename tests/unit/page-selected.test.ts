@@ -416,6 +416,55 @@ test("Selected and Logs hide the Feed search bar alongside the heatmap and phone
 	}
 });
 
-test.todo(
-	"an unsaved Selected note stays in its box when the page refreshes its state on tab return",
-);
+test("an unsaved Selected note stays in its box when the page refreshes its state on tab return", async () => {
+	const site = siteOf([{ date: TODAY, entries: [alignmentA, alignmentB] }]);
+	ownerMarks(site, {
+		[alignmentA.id]: { date: "2026-09-20", note: "Saved note" },
+		[alignmentB.id]: { date: "2026-09-25" },
+	});
+	await openPage(site, { owner: true, hash: "#selected" });
+	await settle();
+	const firstBox = () =>
+		selectedView().querySelectorAll<HTMLTextAreaElement>("textarea")[0];
+	const initial = firstBox();
+	if (initial === undefined) throw new Error("no note box");
+	initial.focus();
+	initial.value = "Half-written thought";
+	initial.setSelectionRange(5, 5);
+	initial.dispatchEvent(new Event("input", { bubbles: true }));
+	expect(site.posts).toEqual([]);
+
+	const stateRequestsBefore = site.requested.filter(
+		(path) => path === "api/owner/state",
+	).length;
+	let visibility: DocumentVisibilityState = "hidden";
+	vi.spyOn(document, "visibilityState", "get").mockImplementation(
+		() => visibility,
+	);
+	document.dispatchEvent(new Event("visibilitychange"));
+	visibility = "visible";
+	document.dispatchEvent(new Event("visibilitychange"));
+	await vi.waitFor(() =>
+		expect(
+			site.requested.filter((path) => path === "api/owner/state").length,
+		).toBeGreaterThan(stateRequestsBefore),
+	);
+	await settle();
+
+	const afterRefresh = firstBox();
+	expect(afterRefresh?.value).toBe("Half-written thought");
+	expect(document.activeElement).toBe(afterRefresh);
+	expect([afterRefresh?.selectionStart, afterRefresh?.selectionEnd]).toEqual([
+		5, 5,
+	]);
+	expect(site.posts).toEqual([]);
+
+	afterRefresh?.dispatchEvent(new Event("change", { bubbles: true }));
+	await settle();
+	expect(site.posts).toEqual([
+		{
+			path: "api/owner/standouts",
+			body: { id: alignmentB.id, note: "Half-written thought" },
+		},
+	]);
+});
