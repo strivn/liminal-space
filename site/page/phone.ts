@@ -47,6 +47,11 @@ export type PhoneParts = {
 	sheet: HTMLDialogElement;
 	sheetHandle: HTMLElement;
 	dismissSheet: () => void;
+	extraSheets?: {
+		sheet: HTMLElement;
+		handle: HTMLElement;
+		dismiss: () => void;
+	}[];
 };
 
 // Attach the phone gestures while the window is a phone, and detach them when it stops being one.
@@ -81,6 +86,9 @@ function attach(parts: PhoneParts): () => void {
 		() => parts.dismissSheet(),
 		signal,
 	);
+	for (const extra of parts.extraSheets ?? []) {
+		dragToClose(extra.handle, extra.sheet, 1, () => extra.dismiss(), signal);
+	}
 	return () => {
 		controller.abort();
 		grip.remove();

@@ -20,6 +20,9 @@ import type { AllTakeaways, Entry } from "./types.ts";
 export type TakeawayBoard = {
 	button: (entry: Entry) => HTMLElement;
 	replace: (fresh: AllTakeaways) => void;
+	sheet: HTMLDialogElement;
+	sheetHandle: HTMLElement;
+	dismissSheet: () => void;
 };
 
 // The takeaway box open on an entry: a new takeaway (id null) or an edit of one, with what is typed so far.
@@ -354,5 +357,11 @@ export function createTakeawayBoard(
 		draw();
 	}
 
-	return { button: button, replace: replace };
+	return {
+		button: button,
+		replace: replace,
+		sheet: panel.dialog,
+		sheetHandle: panel.handle,
+		dismissSheet: () => panel.dialog.close(),
+	};
 }
