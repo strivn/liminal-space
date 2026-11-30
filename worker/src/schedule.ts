@@ -41,14 +41,17 @@ export async function dispatchWorkflow(
 				"X-GitHub-Api-Version": API_VERSION,
 			},
 			body: JSON.stringify({ ref: REF }),
+			signal: AbortSignal.timeout(DISPATCH_TIMEOUT_MS),
 		});
-		if (!response.ok) {
+		const { ok, status } = response;
+		await response.body?.cancel();
+		if (!ok) {
 			return {
-				status: response.status,
-				reason: `${what} couldn't be dispatched: GitHub answered ${response.status}`,
+				status: status,
+				reason: `${what} couldn't be dispatched: GitHub answered ${status}`,
 			};
 		}
-		return { status: response.status };
+		return { status: status };
 	} catch (error) {
 		// Only the error's name: its message could quote the request.
 		let reason = `${what} couldn't be dispatched: GitHub couldn't be reached`;
