@@ -476,6 +476,26 @@ describe("checks", () => {
 	});
 });
 
-test.todo(
-	"a DOI paper whose Crossref record already gave a published PDF does not fetch camera_ready.url to replace it",
-);
+test("a DOI paper whose Crossref record already gave a published PDF does not fetch camera_ready.url to replace it", async () => {
+	const { asked } = await standIn({
+		"/works/10.1145/3442188.3445922": crossrefAnswer("crossref-acm.json"),
+		"/openalex/works": json({ results: [] }),
+		"/proceedings/parrots": citationPage({
+			title: PARROTS,
+			authors: ["Bender, Emily M.", "Gebru, Timnit"],
+			pdf: "https://publisher.example.org/papers/parrots-other.pdf",
+		}),
+	});
+	const found = await findVersions({
+		...paper("doi:10.1145/3442188.3445922", PARROTS, "Emily M. Bender"),
+		camera_ready: {
+			url: "https://publisher.example.org/proceedings/parrots",
+			venue: "FAccT 2021",
+			from: "https://api.crossref.org/works?filter=prefix:10.1145",
+		},
+	});
+	expect(found.camera_ready_pdf).toBe(
+		"https://dl.acm.org/doi/pdf/10.1145/3442188.3445922",
+	);
+	expect(asked).not.toContain("/proceedings/parrots");
+});
