@@ -97,7 +97,7 @@ const DEFAULT_SCRIPT_TIMEOUT_MS = 300000;
 const MAX_TIMER_MS = 2147483647;
 
 // What a script said about one id or link; reason is set for "failed".
-type Outcome = { outcome: AddItemResult["outcome"]; reason?: string };
+export type Outcome = { outcome: AddItemResult["outcome"]; reason?: string };
 
 // The headers that carry the sync token. Stops when it isn't set.
 function syncHeaders(): Record<string, string> {
@@ -481,7 +481,7 @@ function linkNames(link: JsonObject, number: number) {
 	return names;
 }
 
-// Record an outcome for the first link `name` names; false when it names none.
+// Record an outcome for the first unclaimed link `name` names; false when it names none.
 function setOutcome(
 	outcomes: Map<number, Outcome>,
 	links: JsonObject[],
@@ -489,6 +489,7 @@ function setOutcome(
 	outcome: Outcome,
 ) {
 	for (let k = 0; k < links.length; k++) {
+		if (outcomes.has(k)) continue;
 		const link = links[k];
 		if (link !== undefined && linkNames(link, k + 1).includes(name)) {
 			outcomes.set(k, outcome);
@@ -503,7 +504,10 @@ function setOutcome(
 //   digests.ts: already in <file>, skipped: <url>                 already there (also "already added in this call")
 //   digests.ts: refused <url, "title" or entry n>: <problems>     failed
 // A link it named nowhere failed with the last other line it printed on stderr.
-function linkOutcomes(links: JsonObject[], run: ScriptRun) {
+export function linkOutcomes(
+	links: JsonObject[],
+	run: ScriptRun,
+): { outcomes: Map<number, Outcome>; leftover: string } {
 	const outcomes = new Map<number, Outcome>();
 	for (const line of linesOf(run.stdout)) {
 		const added = line.match(/^added (\S+)/);
