@@ -851,6 +851,41 @@ test("an entry whose venue is longer than the page reads stays in the search fil
 	);
 });
 
-test.todo(
-	"a BuildFailure thrown while writing the build keeps its own message",
-);
+test("a BuildFailure thrown while writing the build keeps its own message", async () => {
+	const withoutPreload = siteCopy();
+	fs.writeFileSync(
+		path.join(withoutPreload.site, "index.html"),
+		"<!doctype html><title>Liminal</title><body></body>\n",
+	);
+	const preloadFailed = await tryBuild(withoutPreload);
+	assert.notEqual(preloadFailed.code, 0);
+	assert.equal(
+		preloadFailed.stderr,
+		"build-site.ts: site/index.html has no font preload to put the month's beside\n",
+	);
+
+	const withoutTitle = siteCopy();
+	const indexPath = path.join(withoutTitle.site, "index.html");
+	fs.writeFileSync(
+		indexPath,
+		fs.readFileSync(indexPath, "utf8").replace(/<title>.*<\/title>/, ""),
+	);
+	let stagingStderr = "";
+	let stagingCode = 0;
+	try {
+		await promisify(execFile)(
+			process.execPath,
+			[SCRIPT, "--staging", "5ec760d", withoutTitle.digests, withoutTitle.dist],
+			{ env: { ...process.env, LIMINAL_SITE: withoutTitle.site } },
+		);
+	} catch (error) {
+		const failed = error as { code: number; stderr: string };
+		stagingCode = failed.code;
+		stagingStderr = String(failed.stderr);
+	}
+	assert.notEqual(stagingCode, 0);
+	assert.equal(
+		stagingStderr,
+		"build-site.ts: site/index.html has no <title> and <body> to mark as staging\n",
+	);
+});

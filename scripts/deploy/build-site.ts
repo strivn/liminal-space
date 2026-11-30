@@ -861,6 +861,7 @@ export function build(
 		writeBuild(fresh, data, selected, staging, study);
 	} catch (error) {
 		rmSync(fresh, { recursive: true, force: true });
+		if (error instanceof BuildFailure) throw error;
 		throw new BuildFailure(`couldn't write the build (${errorCode(error)})`);
 	}
 	// The key Claude's replies are paid with lives in the Worker alone: a published file that holds one stops the build.
