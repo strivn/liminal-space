@@ -6,19 +6,23 @@
 // when the session ended well; scout.yml's concurrency group keeps to one run at a time.
 // The session signs in with CLAUDE_CODE_OAUTH_TOKEN, passed to the session when set; ANTHROPIC_API_KEY never is. A
 // token holding a line break stops the run before any session starts:
-// "scout.ts: CLAUDE_CODE_OAUTH_TOKEN must be one line". The token's value never reaches the log or the output: any
+// "scout.ts: CLAUDE_CODE_OAUTH_TOKEN must be one line". On Linux, a --foreground run whose PATH lacks bwrap or socat,
+// which Claude Code's sandbox needs, stops the same way. The token's value never reaches the log or the output: any
 // place it would appear reads "[token removed]".
 import {
+	accessSync,
 	appendFileSync,
+	constants,
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
 	realpathSync,
 	rmSync,
+	statSync,
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { delimiter, join, resolve } from "node:path";
 import type {
 	HookCallback,
 	HookJSONOutput,
@@ -62,6 +66,8 @@ const SDK_MODULE = process.env.SCOUT_SDK || "@anthropic-ai/claude-agent-sdk";
 // How long a stopped run waits for its session to end before it cleans up and ends anyway (the limit is 5 s).
 // The SDK sends the claude CLI SIGTERM 2 s after the abort; this leaves that a chance to work first.
 const STOP_GRACE_MS = 4000;
+// bubblewrap and socat, which Claude Code's sandbox needs on Linux.
+const LINUX_SANDBOX_TOOLS = ["bwrap", "socat"];
 // What the first message names.
 type PromptRun = { today: string; scratch: string };
 
@@ -282,11 +288,12 @@ export function scoutOptions(run: OptionsRun): Options {
 				// No Edit deny: Claude Code's sandbox makes each Edit deny unwritable for the commands too. The Write and
 				// Edit tools reach only the scratch folder through the allow list, shellSyntaxProblem refuses a redirect,
 				// and the sandbox keeps the commands out of scripts/, .github/, .claude/, package.json and .git's hooks.
-				// The Read denies keep the owner's marks (read marks, likes, dislikes) from a session that can fetch any
+				// The Read denies keep the owner's marks (read marks, marked papers, likes, dislikes) from a session that can fetch any
 				// address; the scripts read them as child processes. /proc holds the session's own environment.
 				deny: [
 					"Bash(cd *)",
 					`Read(/${join(run.repo, "site", "digests.read.json")})`,
+					`Read(/${join(run.repo, "site", "digests.standouts.json")})`,
 					`Read(/${resolve(feedbackPath())})`,
 					"Read(//proc/**)",
 				],
@@ -334,6 +341,41 @@ function refuseWrappedToken() {
 	const token = process.env[TOKEN_ENV];
 	if (token && (token.includes("\n") || token.includes("\r"))) {
 		console.error(`scout.ts: ${TOKEN_ENV} must be one line`);
+		process.exit(1);
+	}
+}
+
+// The tools Claude Code's sandbox runs on that no folder in PATH holds as an executable file. Only Linux needs them:
+// there CLAUDE_CODE_SUBPROCESS_ENV_SCRUB runs every command in that sandbox.
+export function missingSandboxTools(
+	platform: NodeJS.Platform,
+	path: string | undefined,
+): string[] {
+	if (platform !== "linux") {
+		return [];
+	}
+	const folders = (path ?? "").split(delimiter).filter((folder) => folder);
+	return LINUX_SANDBOX_TOOLS.filter(
+		(tool) => !folders.some((folder) => isExecutable(join(folder, tool))),
+	);
+}
+
+function isExecutable(file: string) {
+	try {
+		accessSync(file, constants.X_OK);
+		return statSync(file).isFile();
+	} catch {
+		return false;
+	}
+}
+
+// Stop before any session when the sandbox can't start, so no command ever runs outside it.
+function refuseMissingSandbox() {
+	const missing = missingSandboxTools(process.platform, process.env.PATH);
+	if (missing.length > 0) {
+		console.error(
+			`scout.ts: Claude Code's sandbox needs ${LINUX_SANDBOX_TOOLS.join(" and ")} on PATH; missing: ${missing.join(", ")}`,
+		);
 		process.exit(1);
 	}
 }
@@ -567,6 +609,9 @@ function writeLog(repo: string, today: string, section: string) {
 async function main(args: string[]) {
 	const mode = parseArgs(args);
 	refuseWrappedToken();
+	if (mode === "foreground") {
+		refuseMissingSandbox();
+	}
 
 	const today = JAKARTA_DATE.format(new Date());
 

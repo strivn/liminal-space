@@ -32,6 +32,8 @@ dist/
 
 # Local secrets for wrangler dev, never committed
 .dev.vars
+# Claude Code's personal settings for this project, which can hold keys
+.claude/settings.local.json
 # the architecture page and the cloud setup guide stay on the owner's machine
 docs/architecture.html
 docs/cloud-setup.md
