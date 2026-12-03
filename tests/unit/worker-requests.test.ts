@@ -21,6 +21,16 @@ type Log = {
 	rowsWritten: number;
 };
 type RequestsModule = {
+	enqueue(
+		db: unknown,
+		kind: "papers",
+		payload: { papers: string[] },
+		count: () => void,
+	): Promise<{ id: string }>;
+	queued(
+		db: unknown,
+		count: () => void,
+	): Promise<{ requests: { id: string }[] }>;
 	answerQueued(
 		request: Request,
 		env: unknown,
@@ -188,9 +198,40 @@ test("a report with a missing id, an unknown status or a malformed result is ref
 	assert.equal(row?.result, null);
 });
 
-test.todo(
-	"a finished add request stays finished when it is marked running again",
-);
-test.todo(
-	"finished add requests older than 30 days are deleted when a new one is queued",
-);
+test("a finished add request stays finished when it is marked running again", async () => {
+	const { sqlite, env } = site();
+	insert(sqlite, "r1", "queued", "2026-10-28T01:00:00.000Z");
+	await report(env, { id: "r1", status: "done", result: { items: [] } });
+	const answer = await report(env, { id: "r1", status: "running" });
+	assert.equal(answer.status, 404);
+	const row = sqlite.prepare("SELECT status FROM add_requests").get();
+	assert.equal(row?.status, "done");
+	const listed = await requests.queued(env.DB, () => {});
+	assert.deepEqual(listed.requests, []);
+});
+
+test("finished add requests older than 30 days are deleted when a new one is queued", async () => {
+	const { sqlite, env } = site();
+	const finish = (id: string, status: string, daysAgo: number) => {
+		insert(sqlite, id, status, "2026-01-01T00:00:00.000Z");
+		const when = new Date(Date.now() - daysAgo * 86_400_000).toISOString();
+		sqlite
+			.prepare("UPDATE add_requests SET finished = ? WHERE id = ?")
+			.run(when, id);
+	};
+	finish("old-done", "done", 31);
+	finish("old-failed", "failed", 40);
+	finish("recent-done", "done", 29);
+	insert(sqlite, "old-queued", "queued", "2026-01-01T00:00:00.000Z");
+	const added = await requests.enqueue(
+		env.DB,
+		"papers",
+		{ papers: ["2507.11473"] },
+		() => {},
+	);
+	const ids = sqlite
+		.prepare("SELECT id FROM add_requests ORDER BY id")
+		.all()
+		.map((row) => row.id);
+	assert.deepEqual(ids.sort(), ["old-queued", "recent-done", added.id].sort());
+});

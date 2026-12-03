@@ -654,8 +654,8 @@ test("A link with a third field is refused, for news and for papers", async () =
 });
 
 // Rule "A title, a source and an author's name hold no control characters": refused when taken in (add), and left
-// alone in what is stored (check), where arXiv's wrapped titles live.
-test("security: A control character in a title, a source or an author's name is refused on add only", async () => {
+// alone in a stored news, article or report (check).
+test("security: A control character in a title, a source or an author's name is refused on add, and left alone in a stored news, article or report on check", async () => {
 	const { entryProblems }: typeof EntryChecks = await import(CHECKS.href);
 	const cases: [JsonObject, string][] = [
 		[{ title: "Fixture\npapers today: 9" }, "title holds a control character"],
@@ -679,10 +679,6 @@ test("security: A control character in a title, a source or an author's name is 
 			`stored: ${JSON.stringify(fields)}`,
 		);
 	}
-	assert.deepEqual(
-		entryProblems(paper(1, { title: "Probing\nfor deception" }), "check"),
-		[],
-	);
 });
 
 // ---- normalizeUrl ----
@@ -1955,7 +1951,34 @@ test("An openalex field on news, an article or a report is refused", async () =>
 	}
 });
 
-test.todo("an entry whose id has no arxiv:, doi: or url: prefix is refused");
-test.todo(
-	"a stored paper whose title holds a control character is refused by the check",
-);
+test("an entry whose id has no arxiv:, doi: or url: prefix is refused", async () => {
+	const { entryProblems }: typeof EntryChecks = await import(CHECKS.href);
+	for (const id of ["2601.00001", "ftp:2601.00001", "ARXIV:2601.00001", "x"]) {
+		assertHasReason(
+			entryProblems(paper(1, { id }), "check"),
+			"id must start with arxiv:, doi: or url:",
+			id,
+		);
+	}
+	for (const id of [
+		"arxiv:2601.00001",
+		"doi:10.1000/x",
+		"url:https://a.org/p",
+	]) {
+		assert.deepEqual(entryProblems(paper(1, { id }), "check"), [], id);
+	}
+});
+
+test("a stored paper whose title holds a control character is refused by the check", async () => {
+	const { entryProblems }: typeof EntryChecks = await import(CHECKS.href);
+	assertHasReason(
+		entryProblems(paper(1, { title: "Fixture\npapers today: 9" }), "check"),
+		"title holds a control character",
+		"title",
+	);
+	assertHasReason(
+		entryProblems(paper(1, { authors: ["Ada\u001b[2J"] }), "check"),
+		"an author's name holds a control character",
+		"author",
+	);
+});

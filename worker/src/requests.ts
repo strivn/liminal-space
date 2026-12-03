@@ -1,6 +1,6 @@
 // The add_requests table: queued by the connector's tools, read and reported by add.yml through the sync routes
 // GET and POST /liminal-space/api/sync/requests, and retried by the 15-minute cron. Shapes: shared/connector-protocol.ts.
-// A finished request keeps its result, the one record of what each add did, for a look in the D1 console.
+// A finished request keeps its result, the one record of what each add did, for a look in the D1 console, for 30 days.
 // Every lookup goes through an index: the primary key or add_requests_status.
 import {
 	type AddItemResult,
@@ -13,7 +13,7 @@ import {
 	type RequestUpdate,
 } from "../../shared/connector-protocol.ts";
 import { isJsonObject } from "../../shared/narrow.ts";
-import { counter, countOne, type QueryCost } from "./d1.ts";
+import { counter, countOne, type QueryCost, runBatch } from "./d1.ts";
 import type { Env, RequestLog } from "./env.ts";
 import {
 	BodyProblem,
@@ -45,8 +45,12 @@ const SELECT_ANY_QUEUED =
 // nothing left to do.
 const SELECT_ANY_STUCK =
 	"SELECT id FROM add_requests WHERE status = 'running' AND created < ?1 LIMIT 1";
-// A request add.yml has started, through the primary key.
-const MARK_RUNNING = "UPDATE add_requests SET status = ?2 WHERE id = ?1";
+// A request add.yml has started, through the primary key; a finished one stays finished.
+const MARK_RUNNING =
+	"UPDATE add_requests SET status = ?2 WHERE id = ?1 AND status IN ('queued', 'running')";
+// The finished requests older than ?1, through add_requests_status.
+const DELETE_OLD_FINISHED =
+	"DELETE FROM add_requests WHERE status IN ('done', 'failed') AND finished < ?1";
 // A request add.yml has finished, with its result, through the primary key.
 const MARK_FINISHED =
 	"UPDATE add_requests SET status = ?2, finished = ?3, result = ?4 WHERE id = ?1";
@@ -54,6 +58,8 @@ const MARK_FINISHED =
 // How long a request may stay running before the cron starts add.yml again for it: add.yml's job times out after 20
 // minutes, so after 30 no run is handling it.
 const STUCK_AFTER_MS = 30 * 60 * 1000;
+// How long a finished request is kept before the next queued one deletes it.
+const KEEP_FINISHED_MS = 30 * 24 * 60 * 60 * 1000;
 
 // The queue already holds MAX_QUEUED_REQUESTS requests: nothing was saved.
 export class QueueFull extends Error {}
@@ -141,20 +147,24 @@ export async function enqueue(
 		finished: null,
 		result: null,
 	};
-	const answer = await countOne(
-		db
-			.prepare(INSERT_IF_ROOM)
-			.bind(
-				request.id,
-				kind,
-				JSON.stringify(payload),
-				request.created,
-				MAX_QUEUED_REQUESTS,
-			)
-			.all(),
+	const keptSince = new Date(Date.now() - KEEP_FINISHED_MS).toISOString();
+	const [saved] = await runBatch(
+		db,
+		[
+			db
+				.prepare(INSERT_IF_ROOM)
+				.bind(
+					request.id,
+					kind,
+					JSON.stringify(payload),
+					request.created,
+					MAX_QUEUED_REQUESTS,
+				),
+			db.prepare(DELETE_OLD_FINISHED).bind(keptSince),
+		],
 		count,
 	);
-	if (answer.meta.changes === 0) {
+	if (saved?.meta.changes === 0) {
 		throw new QueueFull(`${MAX_QUEUED_REQUESTS} requests are already waiting`);
 	}
 	return request;
