@@ -59,7 +59,7 @@ export function typeset(node: HTMLElement): void {
 			delimiters: MATH_DELIMITERS,
 			ignoredClasses: [TEX_LITERAL],
 			preProcess: escapePercent,
-			macros: AUTHOR_MACROS,
+			macros: { ...AUTHOR_MACROS },
 			maxSize: MAX_SIZE_EM,
 			maxExpand: MAX_EXPAND,
 		});

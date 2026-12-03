@@ -34,9 +34,14 @@ function linkHost(entry: Entry): string {
 	return shownId(entry.id);
 }
 
+// Runs of whitespace and control characters become one space.
+function oneLine(text: string): string {
+	return text.replace(/[\s\p{Cc}]+/gu, " ").trim();
+}
+
 // What the Copy button puts on the clipboard: one line with labelled fields, so a lost newline can't merge them.
 export function referenceText(entry: Entry): string {
-	return `${entry.title}; ID/DOI: ${entry.id}; URL: ${entry.url}`;
+	return `${oneLine(entry.title)}; ID/DOI: ${entry.id}; URL: ${entry.url}`;
 }
 
 // Only http(s) links: entries are copied from web pages, so a javascript: URL must never become a link.
@@ -204,7 +209,10 @@ export function proseNodes(text: string, depth: number): ProseNode[] {
 			if (text[end] === "}") braces--;
 			end++;
 		}
-		const element = PROSE_ELEMENTS[command[1] || ""];
+		const name = command[1] || "";
+		const element = Object.hasOwn(PROSE_ELEMENTS, name)
+			? PROSE_ELEMENTS[name]
+			: undefined;
 		if (braces !== 0 || element === undefined) {
 			plain += text.slice(i, end);
 			i = end;

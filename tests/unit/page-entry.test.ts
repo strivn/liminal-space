@@ -1314,6 +1314,9 @@ test("every icon the two icon indexes name is stored in site/icons", () => {
 	}
 });
 
-test.todo(
-	"a link whose host is named like a built-in property gets the default icon",
-);
+test("a link whose host is named like a built-in property gets the default icon", () => {
+	for (const host of ["constructor", "toString", "hasOwnProperty"]) {
+		const article = drawn(news({ url: `https://${host}/story` }));
+		expect(article.querySelector(".entry__icon"), host).toBeNull();
+	}
+});
