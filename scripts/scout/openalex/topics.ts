@@ -47,7 +47,7 @@ function titleKey(title: string) {
 		.replace(/[^\p{L}\p{N}]+/gu, "");
 }
 
-const SUBTITLE_BREAK = /\s*(?:[:?!.]|\s[-–—]|[–—])\s+\S/gu;
+const SUBTITLE_BREAK = /(?:[:?!.]|\s[-–—]|[–—])\s+\S/gu;
 
 // Same title, or OpenAlex's adds a subtitle.
 function sameTitle(openAlexTitle: string, ownTitle: string) {
