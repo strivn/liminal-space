@@ -87,7 +87,7 @@ function questionOf(context: AskContext): string {
 	} else {
 		lines.push(
 			"",
-			`The thread is on this passage of the paper's ${context.passage.field}: "${context.passage.text}"`,
+			`The thread is on this passage of the paper's ${context.passage.field}: "${unfetchable(context.passage.text)}"`,
 		);
 	}
 	lines.push(

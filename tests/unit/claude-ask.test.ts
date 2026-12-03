@@ -1003,10 +1003,18 @@ test("a web address in a paper's title, authors, venue or abstract reaches Claud
 		"t1",
 		[{ id: "q", text: QUESTION, author: "owner" }],
 		LINKED_ENTRY,
+		{ field: "abstract", passage: "https://evil.example/passage now" },
 	);
 	assert.equal((await ask("t1", {}, LINKED_ENTRY)).status, 200);
 	const question = questionText(sentBody());
-	for (const host of ["title", "author", "venue", "abstract", "second"]) {
+	for (const host of [
+		"title",
+		"author",
+		"venue",
+		"abstract",
+		"second",
+		"passage",
+	]) {
 		assert.ok(
 			question.includes(`[://]evil.example/${host}`),
 			`${host} is still readable: ${question}`,
