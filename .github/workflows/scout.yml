@@ -171,6 +171,13 @@ jobs:
           jq --arg repo "$(pwd -P)" '.projects[$repo].hasTrustDialogAccepted = true' "$config" > "$config.new"
           mv "$config.new" "$config"
 
+      # The owner's read marks and likes and dislikes (titles and abstracts): only the pull writes them and only the
+      # scoring above reads them, so the session starts without them, and the saved cache never holds feedback.json.
+      # The next run's pull writes them again.
+      - name: Remove the owner's marks before the session
+        if: steps.status.outputs.skip == 'false'
+        run: rm -f site/digests.read.json .cache/feedback.json
+
       # The session's final message goes to stdout, which is dropped: the job log is public once the repo is, so the
       # message reaches the owner only in .scout-logs/<date>.md, sent to the owner's page below. What failed stays on stderr.
       - name: Run the scout
