@@ -28,6 +28,7 @@ jobs:
       skip: ${{ steps.status.outputs.skip }}
       study_pulled: ${{ steps.pull_study.outcome }}
       scout: ${{ steps.scout.outcome }}
+      pulled: ${{ steps.pull.outcome }}
       handover: ${{ steps.upload.outputs.artifact-id }}
     steps:
       - name: Run only on main
@@ -82,6 +83,7 @@ jobs:
           restore-keys: scout-cache-
 
       - name: Pull the database
+        id: pull
         if: steps.status.outputs.skip == 'false'
         run: node scripts/deploy/sync.ts pull --database site/digests.js
         env:
@@ -149,7 +151,7 @@ jobs:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
 
       - name: Pack the scout's files for publish
-        if: always() && steps.status.outputs.skip == 'false'
+        if: always() && steps.status.outputs.skip == 'false' && steps.pull.outcome == 'success'
         run: |
           if [ ! -f site/digests.js ]; then
             echo "::error::site/digests.js is missing: there is nothing to publish"
@@ -198,7 +200,7 @@ jobs:
       # Publish deletes this artifact
       - name: Hand the files to publish
         id: upload
-        if: always() && steps.status.outputs.skip == 'false'
+        if: always() && steps.status.outputs.skip == 'false' && steps.pull.outcome == 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           path: ${{ runner.temp }}/scout-handover.tar.cms
@@ -222,7 +224,7 @@ jobs:
 
   publish:
     needs: scout
-    if: always() && needs.scout.outputs.skip == 'false'
+    if: always() && needs.scout.outputs.skip == 'false' && needs.scout.outputs.pulled == 'success'
     runs-on: ubuntu-latest
     environment: production
     # Runs took 1-18 minutes
@@ -366,7 +368,7 @@ jobs:
 
       - name: Send the scout's log to the owner's page
         id: log
-        if: always() && steps.unpack.outcome == 'success'
+        if: always() && steps.unpack.outcome == 'success' && needs.scout.outputs.scout != 'skipped'
         run: node scripts/deploy/sync.ts log "${{ github.run_id }}-${{ github.run_attempt }}" ".scout-logs/$(TZ=Asia/Jakarta date +%F).md"
         env:
           ACCESS_SYNC_ID: ${{ secrets.ACCESS_SYNC_ID }}

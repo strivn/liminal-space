@@ -303,3 +303,53 @@ test("privacy: pull never writes an unmarked paper's note for the build", () => 
 	assert.ok(!written.includes("Note on paper 2"));
 	assert.ok(!written.includes(String(paper(2).title)));
 });
+
+test("non-retryable 4xx answers fail at once, while 408 and 429 are retried", async () => {
+	const { requestWithRetry }: typeof SiteRequests = await import(
+		SITE_REQUESTS.href
+	);
+	const told = vi.spyOn(console, "log").mockImplementation(() => {});
+	try {
+		for (const status of [400, 401, 403, 404, 413]) {
+			const asked: string[] = [];
+			const base = await serve((incoming, out) => {
+				asked.push(String(incoming.url));
+				out.writeHead(status);
+				out.end();
+			});
+			await assert.rejects(
+				requestWithRetry(
+					`${base}/push`,
+					{ method: "POST", headers: {}, body: "{}" },
+					"push",
+					"the site",
+				),
+				{ message: `push failed: the site answered ${status}` },
+			);
+			assert.deepEqual(asked, ["/push"]);
+		}
+		assert.deepEqual(told.mock.calls, []);
+
+		vi.useFakeTimers();
+		for (const status of [408, 429]) {
+			let tries = 0;
+			const base = await serve((_incoming, out) => {
+				tries += 1;
+				out.writeHead(tries === 1 ? status : 200);
+				out.end(tries === 1 ? "" : "ok");
+			});
+			const pending = requestWithRetry(
+				`${base}/push`,
+				{ method: "POST", headers: {}, body: "{}" },
+				"push",
+				"the site",
+			);
+			await vi.runAllTimersAsync();
+			assert.equal(await pending, "ok");
+			assert.equal(tries, 2);
+		}
+	} finally {
+		vi.useRealTimers();
+		told.mockRestore();
+	}
+});

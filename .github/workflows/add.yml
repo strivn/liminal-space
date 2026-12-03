@@ -59,19 +59,19 @@ jobs:
           ACCESS_SYNC_SECRET: ${{ secrets.ACCESS_SYNC_SECRET }}
 
       - name: Fill in the DOI papers' abstracts
-        if: always() && steps.pull.outcome == 'success' && steps.handle.outputs.handled != '0'
+        if: always() && steps.pull.outcome == 'success' && steps.handle.outputs.added != '0'
         continue-on-error: true
         run: node scripts/scout/proceedings/abstracts.ts site/digests.js
         env:
           SEMANTIC_SCHOLAR_API_KEY: ${{ secrets.SEMANTIC_SCHOLAR_API_KEY }}
 
       - name: Add OpenAlex topics to the added papers
-        if: always() && steps.pull.outcome == 'success' && steps.handle.outputs.handled != '0'
+        if: always() && steps.pull.outcome == 'success' && steps.handle.outputs.added != '0'
         continue-on-error: true
         run: node scripts/scout/openalex/topics.ts site/digests.js
 
       - name: Find the added papers' published and preprint versions
-        if: always() && steps.pull.outcome == 'success' && steps.handle.outputs.handled != '0'
+        if: always() && steps.pull.outcome == 'success' && steps.handle.outputs.added != '0'
         continue-on-error: true
         timeout-minutes: 8
         run: node scripts/scout/web/versions.ts site/digests.js
@@ -81,7 +81,7 @@ jobs:
       # Runs even after partial failure
       - name: Push the added entries
         id: push
-        if: always() && steps.pull.outcome == 'success' && steps.handle.outputs.handled != '0'
+        if: always() && steps.pull.outcome == 'success' && steps.handle.outputs.added != '0'
         shell: bash
         run: node scripts/deploy/sync.ts push site/digests.js | tee "$RUNNER_TEMP/push-output.txt"
         env:
@@ -99,7 +99,7 @@ jobs:
       # After results are reported
       - name: Study the added Chinese entries
         id: study
-        if: always() && steps.pull_study.outcome == 'success' && steps.push.outcome != 'skipped'
+        if: always() && steps.pull_study.outcome == 'success' && steps.push.outcome == 'success'
         continue-on-error: true
         run: node scripts/scout/study/study.ts site/digests.js site/study.jsonl
         env:

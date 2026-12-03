@@ -44,6 +44,9 @@ export async function requestWithRetry(
 		if (status >= 200 && status < 300) {
 			return text;
 		}
+		if (status >= 400 && status < 500 && status !== 408 && status !== 429) {
+			throw new SyncFailure(`${command} failed: ${who} answered ${status}`);
+		}
 
 		let problem = `${who} answered ${status}`;
 		let failure = `${who} answered ${status} six times`;

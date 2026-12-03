@@ -765,6 +765,7 @@ export function build(
 		writeBuild(fresh, data, selected, staging, study, local);
 	} catch (error) {
 		rmSync(fresh, { recursive: true, force: true });
+		if (error instanceof BuildFailure) throw error;
 		throw new BuildFailure(`couldn't write the build (${errorCode(error)})`);
 	}
 	// Refuse builds containing API keys

@@ -66,7 +66,7 @@ const DEFAULT_SCRIPT_TIMEOUT_MS = 300000;
 // Longest timer: 32 bits
 const MAX_TIMER_MS = 2147483647;
 
-type Outcome = { outcome: AddItemResult["outcome"]; reason?: string };
+export type Outcome = { outcome: AddItemResult["outcome"]; reason?: string };
 
 function syncHeaders(): Record<string, string> {
 	const clientId = process.env.ACCESS_SYNC_ID;
@@ -426,6 +426,7 @@ function setOutcome(
 	outcome: Outcome,
 ) {
 	for (let k = 0; k < links.length; k++) {
+		if (outcomes.has(k)) continue;
 		const link = links[k];
 		if (link !== undefined && linkNames(link, k + 1).includes(name)) {
 			outcomes.set(k, outcome);
@@ -435,8 +436,10 @@ function setOutcome(
 	return false;
 }
 
-// Read outcomes from script output
-function linkOutcomes(links: JsonObject[], run: ScriptRun) {
+export function linkOutcomes(
+	links: JsonObject[],
+	run: ScriptRun,
+): { outcomes: Map<number, Outcome>; leftover: string } {
 	const outcomes = new Map<number, Outcome>();
 	for (const line of linesOf(run.stdout)) {
 		const added = line.match(/^added (\S+)/);

@@ -1389,6 +1389,50 @@ test("the session's first message holds no disliked paper", async () => {
 	assert.ok(!prompt.includes(disliked.abstract), prompt);
 });
 
+test("scout.yml runs post-scout enrichment and push only after Pull the database succeeds", () => {
+	const workflow = readFileSync(
+		new URL("../../.github/workflows/scout.yml", import.meta.url),
+		"utf8",
+	);
+	const jobOf = (name: string, next: string) => {
+		const from = workflow.indexOf(`\n  ${name}:\n`);
+		const to = workflow.indexOf(`\n  ${next}:\n`);
+		assert.ok(from > -1 && to > from, `missing job: ${name}`);
+		return workflow.slice(from, to);
+	};
+	const stepOf = (job: string, name: string) => {
+		const header = `      - name: ${name}\n`;
+		const from = job.indexOf(header);
+		assert.notEqual(from, -1, `missing step: ${name}`);
+		const next = job.indexOf("\n      - ", from + header.length);
+		return job.slice(from, next === -1 ? job.length : next);
+	};
+	const scout = jobOf("scout", "publish");
+	const publish = jobOf("publish", "backfill");
+
+	assert.match(stepOf(scout, "Pull the database"), /\n {8}id: pull\n/);
+	assert.match(scout, /\n {6}pulled: \$\{\{ steps\.pull\.outcome \}\}\n/);
+	for (const name of [
+		"Pack the scout's files for publish",
+		"Hand the files to publish",
+	]) {
+		const step = stepOf(scout, name);
+		assert.match(
+			step,
+			/\n {8}if: [^\n]*steps\.pull\.outcome == 'success'/,
+			`${name} requires Pull the database to succeed:\n${step}`,
+		);
+	}
+	assert.match(
+		publish,
+		/\n {4}if: [^\n]*needs\.scout\.outputs\.pulled == 'success'/,
+	);
+	assert.match(
+		stepOf(publish, "Send the scout's log to the owner's page"),
+		/\n {8}if: [^\n]*needs\.scout\.outputs\.scout != 'skipped'/,
+	);
+});
+
 test("a scout command carrying --ad-hoc is refused", async () => {
 	const { shellSyntaxProblem }: typeof Scout = await import(SCRIPT.href);
 

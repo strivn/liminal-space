@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterAll, expect, test, vi } from "vitest";
 import {
+	linkOutcomes,
 	runScript,
 	scriptTimeoutMs,
 } from "../../scripts/deploy/add-requests.ts";
@@ -79,4 +80,30 @@ test("privacy: A script is run without the sync token or Cloudflare's token in i
 	const ran = runScript(script, [], 20_000);
 	vi.unstubAllEnvs();
 	expect(JSON.parse(ran.stdout)).toEqual([[null, null, null], "kept"]);
+});
+
+test("a links request naming the same URL twice marks the first added and the second already there", () => {
+	const digests = join(FOLDER, "duplicate-links.js");
+	writeFileSync(digests, "");
+	const link = {
+		type: "news",
+		title: "Fixture story",
+		authors: [],
+		published: "2026-10-04",
+		source: "Example",
+		url: "https://example.com/story",
+	};
+	const links = [link, link];
+	const itemsFile = join(FOLDER, "duplicate-links.json");
+	writeFileSync(itemsFile, JSON.stringify(links));
+	const ran = runScript(
+		"../digests/digests.ts",
+		["add", digests, itemsFile, "--ad-hoc"],
+		20_000,
+	);
+	const read = linkOutcomes(links, ran);
+	expect([read.outcomes.get(0), read.outcomes.get(1)]).toEqual([
+		{ outcome: "added" },
+		{ outcome: "already there" },
+	]);
 });
