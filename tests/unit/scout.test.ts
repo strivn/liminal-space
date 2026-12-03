@@ -1471,6 +1471,19 @@ test("security: a subscription token holding a line break is refused with 'CLAUD
 	}
 });
 
+test("security: on Linux, a sandbox tool that no PATH folder holds as an executable file is named missing", async () => {
+	const { missingSandboxTools }: typeof Scout = await import(SCRIPT.href);
+	const bin = join(REPOS, "sandbox-bin");
+	mkdirSync(bin);
+	writeFileSync(join(bin, "socat"), "#!/bin/sh\n", { mode: 0o755 });
+	writeFileSync(join(bin, "bwrap"), "#!/bin/sh\n", { mode: 0o644 });
+
+	assert.deepEqual(
+		missingSandboxTools("linux", `${join(REPOS, "no-such-folder")}:${bin}`),
+		["bwrap"],
+	);
+});
+
 test("the session's first message holds no disliked paper", async () => {
 	const folder = tempFolder("liminal-unit-scout-dislikes-");
 	const disliked = {
