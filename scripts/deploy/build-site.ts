@@ -1,5 +1,6 @@
 // Build the folder Cloudflare serves for ivan.wiryadi.com/liminal-space/ from a digests file.
-// Usage: node scripts/deploy/build-site.ts [--staging <commit>] [--study <study file>] <digests file> <output folder>
+// Usage: node scripts/deploy/build-site.ts [--local] [--staging <commit>] [--study <study file>] <digests file> <output folder>
+// --local keeps the page's scripts to 'self', for a preview on localhost.
 // --study adds study/ (words files, character files and the licences they ship with) and names each studied entry's
 // words file in data/index.json; the month files are the same with or without it.
 // Writes <output folder>/liminal-space/: the page's own files from site/, the owner's copy of the page in owner/
@@ -208,11 +209,14 @@ const ROBOTS = [
 // ever lets through. Every robot keeps out of every path, no sitemap names the host, and every file tells search
 // engines not to index it. The page's title starts with "Staging", and a strip across its top names the develop commit.
 const STAGING_ROBOTS = "User-agent: *\nDisallow: /\n";
-// Staging's host is a secret the build doesn't know, so its scripts come from 'self'.
-const STAGING_HEADERS = HEADERS.replace(
-	"\n/*\n",
-	"\n/*\n  X-Robots-Tag: noindex\n",
-).replace(`script-src ${PAGE_URL}`, "script-src 'self'");
+// Staging's host is a secret the build doesn't know, and a local preview's host is localhost, so their scripts come
+// from 'self'.
+const SELF_SCRIPTS = (headers: string) =>
+	headers.replace(`script-src ${PAGE_URL}`, "script-src 'self'");
+const STAGING_HEADERS = SELF_SCRIPTS(
+	HEADERS.replace("\n/*\n", "\n/*\n  X-Robots-Tag: noindex\n"),
+);
+const LOCAL_HEADERS = SELF_SCRIPTS(HEADERS);
 // A commit id, the only text a staging build writes into the page.
 const COMMIT_ID = /^[0-9a-f]{7,40}$/;
 
@@ -528,6 +532,7 @@ function writeBuild(
 	selected: SelectedFile,
 	staging: StagingBuild | null,
 	study: Map<string, string> | null,
+	local: boolean,
 ) {
 	const page = join(folder, PAGE_PATH);
 	mkdirSync(join(page, MONTHS_FOLDER), { recursive: true });
@@ -599,7 +604,7 @@ function writeBuild(
 		return;
 	}
 	writeFileSync(join(page, SITEMAP_FILE), SITEMAP);
-	writeFileSync(join(folder, "_headers"), HEADERS);
+	writeFileSync(join(folder, "_headers"), local ? LOCAL_HEADERS : HEADERS);
 	writeFileSync(join(folder, "robots.txt"), ROBOTS);
 }
 
@@ -805,6 +810,7 @@ export function build(
 	outputFolder: string,
 	staging: StagingBuild | null = null,
 	studyFile: string | null = null,
+	local = false,
 ): string {
 	if (staging !== null && !COMMIT_ID.test(staging.commit)) {
 		throw new BuildFailure(
@@ -861,7 +867,7 @@ export function build(
 	const fresh = join(dirname(target), `.${basename(target)}.${suffix}.new`);
 	const old = join(dirname(target), `.${basename(target)}.${suffix}.old`);
 	try {
-		writeBuild(fresh, data, selected, staging, study);
+		writeBuild(fresh, data, selected, staging, study, local);
 	} catch (error) {
 		rmSync(fresh, { recursive: true, force: true });
 		throw new BuildFailure(`couldn't write the build (${errorCode(error)})`);
@@ -908,8 +914,13 @@ export function build(
 function main(args: string[]) {
 	let staging: StagingBuild | null = null;
 	let studyFile: string | null = null;
+	let local = false;
 	let rest = args;
 	// The options come first, in either order.
+	while (rest[0] === "--local") {
+		local = true;
+		rest = rest.slice(1);
+	}
 	while (rest[0] === "--staging" || rest[0] === "--study") {
 		const value = rest[1];
 		if (value === undefined) {
@@ -930,13 +941,13 @@ function main(args: string[]) {
 		outputFolder === undefined
 	) {
 		console.error(
-			"usage: node scripts/deploy/build-site.ts [--staging <commit>] [--study <study file>] <digests file> <output folder>",
+			"usage: node scripts/deploy/build-site.ts [--local] [--staging <commit>] [--study <study file>] <digests file> <output folder>",
 		);
 		process.exitCode = 1;
 		return;
 	}
 	try {
-		console.log(build(digestsFile, outputFolder, staging, studyFile));
+		console.log(build(digestsFile, outputFolder, staging, studyFile, local));
 	} catch (error) {
 		if (!(error instanceof BuildFailure)) {
 			throw error;
