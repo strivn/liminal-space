@@ -4,3 +4,6 @@ minimumReleaseAge: 1440
 allowBuilds:
   esbuild: true
   workerd: true
+
+overrides:
+  miniflare>ws: 8.23.1
