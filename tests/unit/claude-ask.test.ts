@@ -1055,8 +1055,8 @@ test("a web address in one of Claude's earlier replies reaches Claude in a form 
 	assert.equal((await ask("t1", {}, LINKED_ENTRY)).status, 200);
 	const question = questionText(sentBody());
 	assert.ok(question.includes("hxxps[://]evil.example/reply"), question);
-	assert.ok(!question.includes("https://evil.example"), question);
-	assert.ok(question.includes("https://example.org/mine"), question);
+	assert.doesNotMatch(question, /https:\/\/evil/);
+	assert.ok(question.includes(`${QUESTION} Also https://example.org/mine`));
 });
 
 test("the entry's own paper links and the addresses in the owner's comments stay fetchable", async () => {
