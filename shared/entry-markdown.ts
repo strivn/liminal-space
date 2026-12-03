@@ -219,11 +219,15 @@ export function entryMarkdown(
 		}
 	}
 	if (publisher.length > 0) {
+		// Blank lines around the tags: alone on a line, a tag starts a CommonMark HTML block that runs to the next one.
 		lines.push(
 			"",
 			BLOCK_OPEN,
+			"",
 			BLOCK_LABEL,
+			"",
 			...publisher.map(inBlock),
+			"",
 			BLOCK_CLOSE,
 		);
 	}
