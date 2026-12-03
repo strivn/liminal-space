@@ -84,6 +84,17 @@ const labels = () =>
 		(label) =>
 			`${label.firstChild?.textContent} ${label.querySelector(".label__n")?.textContent}`,
 	);
+const pickedLabels = () =>
+	[...selectedView().querySelectorAll(".label")]
+		.filter((label) => label.getAttribute("aria-pressed") === "true")
+		.map((label) => label.firstChild?.textContent);
+const label = (name: string) => {
+	const found = [
+		...selectedView().querySelectorAll<HTMLElement>(".label"),
+	].find((one) => one.firstChild?.textContent === name);
+	if (found === undefined) throw new Error(`no label ${name}`);
+	return found;
+};
 const listedTitles = () =>
 	[...selectedView().querySelectorAll(".standout__title")].map(
 		(title) => title.textContent,
@@ -174,19 +185,65 @@ test("Selected has one label per main OpenAlex topic of the marked papers, with 
 	]);
 });
 
-test.todo(
-	"Selected opens under Filter by topic with no topic picked, listing every marked paper, newest mark first",
-);
+test("Selected opens under Filter by topic with no topic picked, listing every marked paper, newest mark first", async () => {
+	await publicPageWithMarks();
+	const group = selectedView().querySelector("[role='group']");
+	const heading = document.getElementById(
+		group?.getAttribute("aria-labelledby") ?? "",
+	);
+	expect(heading?.textContent).toBe("Filter by topic");
+	expect(pickedLabels()).toEqual([]);
+	expect(listedTitles()).toEqual([
+		"Interpretability C",
+		"Alignment B",
+		"Untopiced D",
+		"Alignment A",
+	]);
+});
 
-test.todo(
-	"Picking a topic lists only its marked papers, newest mark first, and moves the pick from any other topic",
-);
+test("Picking a topic lists only its marked papers, newest mark first, and moves the pick from any other topic", async () => {
+	await publicPageWithMarks();
+	label("Alignment").click();
+	expect(pickedLabels()).toEqual(["Alignment"]);
+	expect(listedTitles()).toEqual(["Alignment B", "Alignment A"]);
+	label("Interpretability").click();
+	expect(pickedLabels()).toEqual(["Interpretability"]);
+	expect(listedTitles()).toEqual(["Interpretability C"]);
+});
 
-test.todo("Picking the picked topic again lists every marked paper");
+test("Picking the picked topic again lists every marked paper", async () => {
+	await publicPageWithMarks();
+	label("Alignment").click();
+	label("Alignment").click();
+	expect(pickedLabels()).toEqual([]);
+	expect(listedTitles()).toHaveLength(4);
+});
 
-test.todo(
-	"When the picked topic's last paper is unmarked, Selected lists every marked paper with no topic picked",
-);
+test("When the picked topic's last paper is unmarked, Selected lists every marked paper with no topic picked", async () => {
+	const site = siteOf([
+		{ date: TODAY, entries: [alignmentA, interpretability] },
+	]);
+	ownerMarks(site, {
+		[alignmentA.id]: { date: "2026-09-20" },
+		[interpretability.id]: { date: "2026-09-26" },
+	});
+	await openPage(site, { owner: true, hash: "#selected" });
+	await settle();
+	label("Interpretability").click();
+	expect(listedTitles()).toEqual(["Interpretability C"]);
+	location.hash = "#feed";
+	await settle();
+	const mark = document
+		.getElementById(interpretability.id)
+		?.querySelector<HTMLButtonElement>("button[aria-label='Select']");
+	if (mark === undefined || mark === null) throw new Error("no mark button");
+	mark.click();
+	await settle();
+	location.hash = "#selected";
+	await settle();
+	expect(pickedLabels()).toEqual([]);
+	expect(listedTitles()).toEqual(["Alignment A"]);
+});
 
 test("A marked paper with no OpenAlex topic yet is under No topic yet", async () => {
 	const withEmptyTopics = {
