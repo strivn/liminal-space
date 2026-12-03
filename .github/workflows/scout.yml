@@ -163,6 +163,37 @@ jobs:
             fi
           done
           find "${paths[@]}" -type f -print0 | tar --null --no-recursion --files-from=- -cf "$RUNNER_TEMP/scout-handover.tar"
+          printf '%s\n' "$HANDOVER_CERT" > "$RUNNER_TEMP/handover-cert.pem"
+          openssl cms -encrypt -binary -stream -aes256 -outform DER \
+            -in "$RUNNER_TEMP/scout-handover.tar" -out "$RUNNER_TEMP/scout-handover.tar.cms" "$RUNNER_TEMP/handover-cert.pem"
+          rm -f "$RUNNER_TEMP/scout-handover.tar"
+        env:
+          # Public half; publish holds the key
+          HANDOVER_CERT: |
+            -----BEGIN CERTIFICATE-----
+            MIIEFTCCAn2gAwIBAgIUHaYQ2qy+Y35wgQ6btN6a5q3GAbgwDQYJKoZIhvcNAQEL
+            BQAwGTEXMBUGA1UEAwwOc2NvdXQgaGFuZG92ZXIwIBcNMjYxMjAzMTAzMDA2WhgP
+            MjEyNjExMDkxMDMwMDZaMBkxFzAVBgNVBAMMDnNjb3V0IGhhbmRvdmVyMIIBojAN
+            BgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAv0HP0rMq0U6SLppHbKuSWEvBplfx
+            9Jf9QbSFCq9aMtAjb4wlMTUXGdZ9rMcq26i1C4G2s4KdnK3bMWuFk8dZeX8Q3jnU
+            lrrRef4vEQo1X3QlGQ45VVTduoBDI+R9dSGV6j639khfgE0ftimfmYf4Uw4NfJkq
+            eZGRU1Orl43GQ5oN28Gn4jHsLhu8SjtttrDMnkc/Ko0qSUBwo2cfRno4yY8hpcAe
+            xWZTNMUEM8lfQd3U3QVxSQTxjbKEWE4UWqmQEXWRy+WKHcOLokaenZgmpRjpkpB5
+            HsPgRQ/4KVKTN/23Fp3kFYWN35uZ85M5XH0/ByvQ0Yfp9hfwPHxdnWIK/jptC6ld
+            VLR6elchQYtJaaFUuoWxvVCh82fnsz6vPTCd34EQy0VqIclFfnz462Bi5qeRdrpi
+            oksrOmqvK61v3o60/9LNOPjP+jD0kABfFu9gn5sqI4fQaxpcKxlmDziss6r4BHBu
+            TMsXzDLj0oS99Fc/uIoNjpBHSoet+neowME9AgMBAAGjUzBRMB0GA1UdDgQWBBTf
+            U0T+Cgf2fO3uxL1szJNa+QGeqDAfBgNVHSMEGDAWgBTfU0T+Cgf2fO3uxL1szJNa
+            +QGeqDAPBgNVHRMBAf8EBTADAQH/MA0GCSqGSIb3DQEBCwUAA4IBgQB9jl8ICUC0
+            8H+P+5LYY0gRRixQobUl67dZ+OSrhBmv2SlgTIWEGKrvhEgglvoOmH+8+wUle8x4
+            S64t/U1UHa0AKspzy1qNNRimF9pjZUFiUP6TUITlarJbAOGqmRf56+JqaoCQ50oJ
+            1vgBSTJR3409H0UjzFWCJgbHEq4CPnZRzA7J1KHh48teJyAD1uSb/qSlaaMaTaDt
+            0Br+0Pq+BQ4wuhQ6TWQ9HlW36EyRtdorTQayviHWpIyLiYHChceKtqIhOQ3mXmWU
+            dYoo1fMv71MZuJ6cDVf/mCJdskklAiTQQolggID1nRLiWBRlzUIi8vDmQokMXn45
+            v8KUwr1Z+K77BLYWBozMzUbh2918cQWfYIPC0P9jlOFI/z93s2PQe9JR5yNa7UKu
+            c/YJnE0yIzPJbLzZJm9pPnfb/3MadcTtuoA64yzyHWfSOc8+4OyQeFVwweH1Np7m
+            XaXoXAU/fZ/J6502NhNWE9A0Y2eR8elHGu2iweDMBH6MyaJZkr4PGkM=
+            -----END CERTIFICATE-----
 
       # Publish deletes this artifact
       - name: Hand the files to publish
@@ -170,7 +201,7 @@ jobs:
         if: always() && steps.status.outputs.skip == 'false'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          path: ${{ runner.temp }}/scout-handover.tar
+          path: ${{ runner.temp }}/scout-handover.tar.cms
           archive: false
           if-no-files-found: error
           retention-days: 1
@@ -220,13 +251,15 @@ jobs:
       - name: Download the scout's files
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: scout-handover.tar
+          name: scout-handover.tar.cms
           path: ${{ runner.temp }}/handover-download
 
       - name: Unpack the scout's files
         id: unpack
         run: |
           tarball="$RUNNER_TEMP/handover-download/scout-handover.tar"
+          openssl cms -decrypt -binary -inform DER -inkey <(printf '%s\n' "$HANDOVER_KEY") \
+            -in "$tarball.cms" -out "$tarball"
           tar -tvf "$tarball" > "$RUNNER_TEMP/handover-types.txt"
           tar -tPf "$tarball" > "$RUNNER_TEMP/handover-names.txt"
           if grep -qv '^[-d]' "$RUNNER_TEMP/handover-types.txt"; then
@@ -256,6 +289,8 @@ jobs:
             fi
           done
           rm -f .cache/feedback.json
+        env:
+          HANDOVER_KEY: ${{ secrets.SCOUT_HANDOVER_KEY }}
 
       - name: Study the Chinese entries
         id: study

@@ -35,9 +35,10 @@ The daily run, in the order `scout.yml` runs it:
    through `arxiv.ts`, `proceedings.ts`, `paper.ts`, `surprise.ts` and `digests.ts`, and enriches them with
    `first-page.ts`, `figure.ts`, `describe.ts` and `fulltext.sh`. Steps 1-5 are the job `scout`, which holds no secret
    after the session. It packs `site/digests.js`, `site/study.jsonl`, their pulled copies, `.cache/` and
-   `.scout-logs/` (regular files only) into one tar file and uploads it as an artifact.
+   `.scout-logs/` (regular files only) into one tar file, encrypts it for a key only `publish` holds, and uploads it as an
+   artifact.
 6. The job `publish` runs on a fresh checkout and is the only one holding the sync, Semantic Scholar and study secrets.
-   It unpacks the tar file into a temporary folder, refuses it if it holds anything but files and folders, and copies
+   It decrypts the tar file, unpacks it into a temporary folder, refuses it if it holds anything but files and folders, and copies
    only those paths into place. `study.ts` studies the day's Chinese entries, `abstracts.ts` adds Semantic Scholar's abstract to the day's DOI papers that came without one, and `camera-ready.ts`
    links each of today's papers, venue or not, to its published version in the proceedings files of `interests.md`
    (a match needs the normalised title and the first author's surname; on Mondays every paper with a venue and none
