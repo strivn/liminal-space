@@ -421,6 +421,13 @@ function render(
 		sheet: board.sheet,
 		sheetHandle: board.sheetHandle,
 		dismissSheet: board.dismissSheet,
+		extraSheets: [
+			{
+				sheet: takeawayBoard.sheet,
+				handle: takeawayBoard.sheetHandle,
+				dismiss: takeawayBoard.dismissSheet,
+			},
+		],
 	});
 
 	const searchRoot = document.getElementById("search");

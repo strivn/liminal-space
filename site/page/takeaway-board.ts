@@ -16,6 +16,9 @@ import type { AllTakeaways, Entry } from "./types.ts";
 export type TakeawayBoard = {
 	button: (entry: Entry) => HTMLElement;
 	replace: (fresh: AllTakeaways) => void;
+	sheet: HTMLDialogElement;
+	sheetHandle: HTMLElement;
+	dismissSheet: () => void;
 };
 
 type Draft = { id: string | null; text: string; question: string };
@@ -331,5 +334,11 @@ export function createTakeawayBoard(
 		draw();
 	}
 
-	return { button: button, replace: replace };
+	return {
+		button: button,
+		replace: replace,
+		sheet: panel.dialog,
+		sheetHandle: panel.handle,
+		dismissSheet: () => panel.dialog.close(),
+	};
 }

@@ -69,6 +69,7 @@ function noteCard(
 	paper: MarkedPaper,
 	position: number,
 	saveNote: NoteSaver | null,
+	drafts: Map<string, string>,
 ) {
 	if (saveNote === null) {
 		if (paper.note.trim() === "") return null;
@@ -82,13 +83,19 @@ function noteCard(
 	const box = el("textarea", {
 		class: "standout__note",
 		id: `note-${position}`,
+		"data-entry": paper.entry.id,
 		rows: "2",
 		maxlength: String(OWNER_TEXT_CHARS),
 		placeholder: SELECTED_TEXT.addNote,
 		"aria-describedby": `note-hint-${position}`,
 	});
-	box.value = paper.note;
+	box.value = drafts.get(paper.entry.id) ?? paper.note;
+	box.addEventListener("input", () => {
+		if (box.value === paper.note) drafts.delete(paper.entry.id);
+		else drafts.set(paper.entry.id, box.value);
+	});
 	box.addEventListener("change", () => {
+		drafts.delete(paper.entry.id);
 		paper.note = box.value;
 		saveNote(paper.entry.id, box.value);
 	});
@@ -113,6 +120,7 @@ function paperRow(
 	paper: MarkedPaper,
 	position: number,
 	saveNote: NoteSaver | null,
+	drafts: Map<string, string>,
 ) {
 	const entry = paper.entry;
 	const url = titleLinksOf(entry).title;
@@ -138,7 +146,7 @@ function paperRow(
 			title,
 			el("p", { class: "standout__meta" }, metaOf(entry)),
 			abstract,
-			noteCard(paper, position, saveNote),
+			noteCard(paper, position, saveNote, drafts),
 		),
 	);
 }
@@ -159,8 +167,21 @@ export function createSelectedView(
 ): SelectedView {
 	let picked: string | null = null;
 	let shown: MarkedPaper[] = [];
+	const drafts = new Map<string, string>();
 
 	function draw(papers: MarkedPaper[]) {
+		const active = document.activeElement;
+		const focused =
+			active instanceof HTMLTextAreaElement &&
+			root.contains(active) &&
+			active.classList.contains("standout__note") &&
+			active.dataset.entry !== undefined
+				? {
+						id: active.dataset.entry,
+						start: active.selectionStart,
+						end: active.selectionEnd,
+					}
+				: null;
 		shown = newestMarkFirst(papers);
 		const labels = topicLabels(shown);
 		if (!labels.some((one) => one.label === picked))
@@ -184,7 +205,7 @@ export function createSelectedView(
 		});
 		const rows = shown
 			.filter((paper) => topicOf(paper.entry) === picked)
-			.map((paper, position) => paperRow(paper, position, saveNote));
+			.map((paper, position) => paperRow(paper, position, saveNote, drafts));
 		root.replaceChildren(
 			el("h2", null, VIEW_NAMES.selected),
 			el(
@@ -194,6 +215,15 @@ export function createSelectedView(
 			),
 			el("div", { class: "standouts" }, ...rows),
 		);
+		if (focused !== null) {
+			const restored = [
+				...root.querySelectorAll<HTMLTextAreaElement>(".standout__note"),
+			].find((box) => box.dataset.entry === focused.id);
+			if (restored !== undefined) {
+				restored.focus({ preventScroll: true });
+				restored.setSelectionRange(focused.start, focused.end);
+			}
+		}
 	}
 
 	return { draw: draw };

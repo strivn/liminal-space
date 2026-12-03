@@ -286,6 +286,7 @@ export function trackCurrent(box: HTMLElement) {
 	window.addEventListener("scroll", update, { passive: true });
 	// Arrow keys step through entries
 	document.addEventListener("keydown", (event) => {
+		if (event.defaultPrevented) return;
 		if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
 		if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey)
 			return;

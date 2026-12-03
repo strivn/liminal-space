@@ -655,3 +655,32 @@ test("a comment or highlight made while Search shows commented or highlighted ke
 	pick("read", "highlighted");
 	expect(shownTitles()).toEqual(["P1", "P2"]);
 });
+
+test("pressing Left or Right arrow in a Search radio group moves the choice without jumping the Feed", async () => {
+	const site = siteOf([{ date: TODAY, entries: papers(3) }]);
+	await owner(site);
+	location.hash = "#arxiv:2609.00002";
+	await settle();
+	blank("kind").click();
+	expect(document.activeElement).toBe(word("everything"));
+
+	word("everything").dispatchEvent(
+		new KeyboardEvent("keydown", {
+			key: "ArrowRight",
+			bubbles: true,
+			cancelable: true,
+		}),
+	);
+	expect(document.activeElement).toBe(word("papers"));
+	expect(location.hash).toBe("#arxiv:2609.00002");
+
+	word("papers").dispatchEvent(
+		new KeyboardEvent("keydown", {
+			key: "ArrowLeft",
+			bubbles: true,
+			cancelable: true,
+		}),
+	);
+	expect(document.activeElement).toBe(word("everything"));
+	expect(location.hash).toBe("#arxiv:2609.00002");
+});

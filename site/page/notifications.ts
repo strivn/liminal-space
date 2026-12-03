@@ -48,6 +48,7 @@ async function subscribeThisDevice(): Promise<string | null> {
 	});
 	const answer = await postChange("push", JSON.stringify(subscription));
 	if (answer === null || answer.status !== 204) {
+		await subscription.unsubscribe().catch(() => {});
 		return "couldn't reach the site";
 	}
 	return null;

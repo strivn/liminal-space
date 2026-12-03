@@ -21,15 +21,27 @@ function browser(options: {
 	});
 	vi.stubGlobal("Notification", fakeNotification);
 	vi.stubGlobal("PushManager", class {});
-	const subscription = {
-		endpoint: "https://web.push.apple.com/abc",
-		keys: { p256dh: "k", auth: "a" },
-	};
-	const subscribe = vi.fn(async () => subscription);
+	let held: boolean | undefined = options.subscribed;
+	const unsubscribe = vi.fn(async () => {
+		held = false;
+		return true;
+	});
+	const subscription = Object.defineProperty(
+		{
+			endpoint: "https://web.push.apple.com/abc",
+			keys: { p256dh: "k", auth: "a" },
+		},
+		"unsubscribe",
+		{ value: unsubscribe },
+	);
+	const subscribe = vi.fn(async () => {
+		held = true;
+		return subscription;
+	});
 	const register = vi.fn(async () => ({
 		pushManager: {
 			subscribe: subscribe,
-			getSubscription: async () => (options.subscribed ? subscription : null),
+			getSubscription: async () => (held ? subscription : null),
 		},
 	}));
 	Object.defineProperty(navigator, "serviceWorker", {
@@ -37,18 +49,17 @@ function browser(options: {
 			register: register,
 			ready: Promise.resolve(),
 			getRegistration: async () => {
-				if (options.subscribed === undefined) return undefined;
+				if (held === undefined) return undefined;
 				return {
 					pushManager: {
-						getSubscription: async () =>
-							options.subscribed ? subscription : null,
+						getSubscription: async () => (held ? subscription : null),
 					},
 				};
 			},
 		},
 		configurable: true,
 	});
-	return { requestPermission, register, subscribe, subscription };
+	return { requestPermission, register, subscribe, subscription, unsubscribe };
 }
 
 function site(options: { key?: unknown; postStatus?: number } = {}) {
@@ -254,4 +265,26 @@ describe("the badge", () => {
 		await vi.waitFor(() => expect(badge.setAppBadge).toHaveBeenCalledWith(5));
 		expect(device.subscribe).toHaveBeenCalledTimes(1);
 	});
+});
+
+test("when the site fails to save a push subscription, the browser unsubscribes so Turn on notifications stays shown", async () => {
+	const device = browser({ permission: "default" });
+	site({ postStatus: 500 });
+	const button = notificationButton() as HTMLButtonElement;
+	document.body.append(button);
+	button.click();
+	await vi.waitFor(() =>
+		expect(document.querySelector('[role="status"]')?.textContent).toContain(
+			"Notifications weren't turned on: couldn't reach the site",
+		),
+	);
+	expect(device.unsubscribe).toHaveBeenCalledTimes(1);
+	expect(button.isConnected).toBe(true);
+
+	(Notification as unknown as { permission: Permission }).permission =
+		"granted";
+	const nextButton = notificationButton() as HTMLButtonElement;
+	document.body.append(nextButton);
+	await vi.waitFor(() => expect(nextButton.hidden).toBe(false));
+	expect(nextButton.isConnected).toBe(true);
 });

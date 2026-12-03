@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
 	isReadSwipe,
@@ -484,4 +486,29 @@ describe("the gestures switch on and off with the phone layout", () => {
 		expect(dayWatcher.disconnected).toBe(true);
 		expect(ringed()).toEqual([]);
 	});
+});
+
+test("a status notice sits above a phone's pinned action row in the stylesheet", () => {
+	const readStyle = (file: string) =>
+		readFileSync(resolve(process.cwd(), "site/style", file), "utf8").replace(
+			/\/\*[\s\S]*?\*\//g,
+			"",
+		);
+	const tokens = new Map<string, number>();
+	for (const match of readStyle("tokens.css").matchAll(
+		/(--z-[a-z-]+)\s*:\s*(-?\d+)\s*;/g,
+	)) {
+		if (match[1] !== undefined) tokens.set(match[1], Number(match[2]));
+	}
+	const zOf = (css: string, selector: string) => {
+		const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+		const block = css.match(new RegExp(`${escaped}\\s*\\{([^}]*)\\}`))?.[1];
+		const token = block?.match(/z-index\s*:\s*var\((--z-[a-z-]+)\)/)?.[1];
+		return token === undefined ? undefined : tokens.get(token);
+	};
+	const noticeZ = zOf(readStyle("notice.css"), ".notice");
+	const pinnedRowZ = zOf(readStyle("phone.css"), ".pinned-row");
+	expect(noticeZ).toBeDefined();
+	expect(pinnedRowZ).toBeDefined();
+	expect(noticeZ).toBeGreaterThan(pinnedRowZ as number);
 });

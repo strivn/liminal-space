@@ -2,6 +2,8 @@
 // Reader's zone is Jakarta
 process.env.TZ = "Asia/Jakarta";
 
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
 	type FakeSite,
@@ -382,4 +384,43 @@ test("privacy: a visitor sees no takeaway and no Takeaway button", async () => {
 	).toHaveLength(0);
 	expect(texts("body").join(" ")).not.toContain("Monitorability is fragile");
 	expect(site.requested.filter((path) => path.startsWith("api/"))).toEqual([]);
+});
+
+test("the takeaway editor draws typed text in the page text color rather than transparent", async () => {
+	await ownerWith();
+	button().click();
+	expect(
+		panel().querySelector("form.comment-editor.takeaway-editor textarea"),
+	).not.toBeNull();
+	expect(
+		panel().querySelector(".takeaway-editor .comment-editor__layer"),
+	).toBeNull();
+
+	const css = readFileSync(
+		resolve(process.cwd(), "site/style/comments.css"),
+		"utf8",
+	).replace(/\/\*[\s\S]*?\*\//g, "");
+	const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].flatMap((match) => {
+		const color = match[2]?.match(/(?:^|;)\s*color:\s*([^;]+)/)?.[1]?.trim();
+		if (color === undefined) return [];
+		return (match[1] ?? "")
+			.split(",")
+			.map((selector) => ({ selector: selector.trim(), color: color }));
+	});
+	const commentColor = rules.findLast(
+		(rule) => rule.selector === ".comment-editor textarea",
+	)?.color;
+	const takeawayColor = rules.findLast(
+		(rule) =>
+			rule.selector === ".comment-editor textarea" ||
+			rule.selector === ".takeaway-editor textarea",
+	)?.color;
+	const takeawaySelection = rules.findLast(
+		(rule) =>
+			rule.selector === ".comment-editor textarea::selection" ||
+			rule.selector === ".takeaway-editor textarea::selection",
+	)?.color;
+	expect(commentColor).toBe("transparent");
+	expect(takeawayColor).toBe("var(--text)");
+	expect(takeawaySelection).toBe("var(--text)");
 });
