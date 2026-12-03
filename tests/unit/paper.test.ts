@@ -42,6 +42,7 @@ type Site = {
 			subtitle?: string;
 			authors: string[];
 			abstract?: string;
+			containerTitle?: string[];
 		}
 	>;
 };
@@ -73,7 +74,9 @@ async function serveSite(site: Site) {
 						subtitle: record.subtitle === undefined ? [] : [record.subtitle],
 						author: record.authors.map(crossrefAuthor),
 						abstract: record.abstract,
-						"container-title": ["Journal of Privacy Studies"],
+						"container-title": record.containerTitle ?? [
+							"Journal of Privacy Studies",
+						],
 					},
 				}),
 			);
@@ -598,4 +601,11 @@ test("a paper with a DOI whose Crossref record has no abstract is stored without
 	const entry = await appendedWithDoi({});
 
 	assert.equal(entry?.abstract, "");
+});
+
+test("a paper with a DOI whose Crossref record names no container title is stored without a venue", async () => {
+	const entry = await appendedWithDoi({ containerTitle: [] });
+
+	assert.equal(entry?.venue, undefined);
+	assert.equal(entry?.venue_source, undefined);
 });
