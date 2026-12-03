@@ -49,6 +49,7 @@ type Judgement = {
 	outcomes: PushResult[];
 	write: "insert" | "update" | "none";
 	json: string;
+	leftOut: number;
 };
 
 const MAX_ENTRY_BYTES = 256 * 1024;
@@ -81,6 +82,7 @@ function judge(group: IdGroup, storedJson: string | null): Judgement {
 		current = Object.assign(Object.create(null), stored);
 	}
 	let filledAny = false;
+	let leftOut = 0;
 	for (const entry of group.entries) {
 		if (current === null) {
 			outcomes.push({ id: group.id, outcome: "added" });
@@ -97,8 +99,11 @@ function judge(group: IdGroup, storedJson: string | null): Judgement {
 			merged[key] = entry[key];
 		}
 		// A fill that would break the entry is left out and answered like a fill with nothing to add.
-		if (fields.length === 0 || !isStorable(merged, base.type, entry.type)) {
+		if (fields.length === 0) {
 			outcomes.push({ id: group.id, outcome: "already there" });
+		} else if (!isStorable(merged, base.type, entry.type)) {
+			outcomes.push({ id: group.id, outcome: "already there" });
+			leftOut += 1;
 		} else {
 			outcomes.push({ id: group.id, outcome: "filled", fields: fields });
 			current = merged;
@@ -107,12 +112,22 @@ function judge(group: IdGroup, storedJson: string | null): Judgement {
 	}
 	const json = JSON.stringify(current);
 	if (storedJson === null) {
-		return { outcomes: outcomes, write: "insert", json: json };
+		return {
+			outcomes: outcomes,
+			write: "insert",
+			json: json,
+			leftOut: leftOut,
+		};
 	}
 	if (filledAny) {
-		return { outcomes: outcomes, write: "update", json: json };
+		return {
+			outcomes: outcomes,
+			write: "update",
+			json: json,
+			leftOut: leftOut,
+		};
 	}
-	return { outcomes: outcomes, write: "none", json: json };
+	return { outcomes: outcomes, write: "none", json: json, leftOut: leftOut };
 }
 
 // Store what the items hold, in order: an item is judged after the ones before it, so an id twice is stored once and
@@ -124,7 +139,9 @@ export async function push(
 	db: D1Database,
 	items: PushItem[],
 	count: (cost: QueryCost) => void,
-): Promise<PushAnswer> {
+): Promise<PushAnswer & { fillsLeftOut: number }> {
+	// Per id, the fills its latest judgement left out: an id judged again after a lost race counts once.
+	const leftOutById = new Map<string, number>();
 	// Run statements as one batch, within the request's statement limit, counting each one's cost.
 	// Throws rather than pass the limit: the caller answers 503 and sync.ts sends the request again.
 	let used = 0;
@@ -217,6 +234,7 @@ export async function push(
 		for (const group of pending) {
 			const storedJson = stored.get(group.id) || null;
 			const judgement = judge(group, storedJson);
+			leftOutById.set(group.id, judgement.leftOut);
 			for (let i = 0; i < group.positions.length; i++) {
 				const position = group.positions[i];
 				const outcome = judgement.outcomes[i];
@@ -260,7 +278,11 @@ export async function push(
 		}
 		pending = lost;
 	}
-	return { results: results };
+	let fillsLeftOut = 0;
+	for (const leftOut of leftOutById.values()) {
+		fillsLeftOut += leftOut;
+	}
+	return { results: results, fillsLeftOut: fillsLeftOut };
 }
 
 // POST /liminal-space/api/sync/push: read the body, then store what it holds.
@@ -294,7 +316,10 @@ export async function answerPush(
 	// Count every statement push runs into the log line.
 	try {
 		const answer = await push(env.DB, items, counter(log));
-		return Response.json(answer);
+		if (answer.fillsLeftOut > 0) {
+			log.reason = `${answer.fillsLeftOut} fills left out`;
+		}
+		return Response.json({ results: answer.results });
 	} catch (error) {
 		// D1 failed or was busy: nothing push wrote is lost, and sync.ts sends the same entries again.
 		return tryAgain(log, "push failed", error);

@@ -33,7 +33,7 @@ type PushModule = {
 		db: unknown,
 		items: Item[],
 		count: (cost: Cost) => void,
-	): Promise<{ results: Result[] }>;
+	): Promise<{ results: Result[]; fillsLeftOut: number }>;
 	answerPush(
 		request: Request,
 		env: unknown,
@@ -401,7 +401,7 @@ function rowOf(sqlite: DatabaseSync, id: string) {
 }
 
 test("a fill whose type differs from the stored entry's is refused and changes nothing", async () => {
-	const { sqlite, push } = site();
+	const { sqlite, push, env } = site();
 	await push([item(paper("2610.00001"))]);
 	const before = rowOf(sqlite, "arxiv:2610.00001");
 	const answer = await push([
@@ -411,6 +411,21 @@ test("a fill whose type differs from the stored entry's is refused and changes n
 		{ id: "arxiv:2610.00001", outcome: "already there" },
 	]);
 	assert.deepEqual(rowOf(sqlite, "arxiv:2610.00001"), before);
+	assert.equal(answer.fillsLeftOut, 1);
+	// The route says so in its log line and still answers every item.
+	const routed = await posted(
+		env,
+		JSON.stringify({
+			entries: [
+				item(paper("2610.00001", { type: "note", award: "Best paper" })),
+			],
+		}),
+	);
+	assert.equal(routed.status, 200);
+	assert.equal(routed.log.reason, "1 fills left out");
+	assert.deepEqual(JSON.parse(routed.text), {
+		results: [{ id: "arxiv:2610.00001", outcome: "already there" }],
+	});
 });
 
 test("a fill that would leave the stored entry failing the entry checks is refused", async () => {
@@ -424,6 +439,7 @@ test("a fill that would leave the stored entry failing the entry checks is refus
 		{ id: "arxiv:2610.00001", outcome: "already there" },
 	]);
 	assert.deepEqual(rowOf(sqlite, "arxiv:2610.00001"), before);
+	assert.equal(answer.fillsLeftOut, 1);
 });
 
 test("a fill that would grow a stored entry past 256 KB is refused", async () => {
@@ -437,9 +453,11 @@ test("a fill that would grow a stored entry past 256 KB is refused", async () =>
 		{ id: "arxiv:2610.00001", outcome: "already there" },
 	]);
 	assert.deepEqual(rowOf(sqlite, "arxiv:2610.00001"), before);
+	assert.equal(answer.fillsLeftOut, 1);
 	const small = paper("2610.00002", { padding: "x".repeat(100_000) });
 	delete small.abstract;
 	storeRaw(sqlite, { ...small, id: "arxiv:2610.00002" });
 	const roomy = await push([item(paper("2610.00002"))]);
 	assert.equal(roomy.results[0]?.outcome, "filled");
+	assert.equal(roomy.fillsLeftOut, 0);
 });
