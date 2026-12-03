@@ -3,7 +3,7 @@ import { decodeHTML } from "entities";
 import { isHttpUrl } from "../../../shared/entry-checks.ts";
 import { isJsonObject } from "../../../shared/narrow.ts";
 import CONSTANTS from "../../lib/constants.json" with { type: "json" };
-import { attribute, htmlToText, tagsNamed } from "../../lib/html.ts";
+import { attribute, between, htmlToText, tagsNamed } from "../../lib/html.ts";
 import { request } from "../../lib/http.ts";
 
 // The proceedings' sites, each overridable for tests.
@@ -266,14 +266,16 @@ export function pagePaper(html: string, pageUrl: string): PagePaper | null {
 	}
 	let abstract = firstMeta(tags, ["citation_abstract", "DC.Description"]);
 	if (abstract === null) {
-		const block = html.match(
-			/<div class="card-body acl-abstract">[\s\S]*?<span>([\s\S]*?)<\/span>/,
-		);
-		const paragraph = html.match(/<p><b>Abstract:<\/b>([\s\S]*?)<\/p>/);
+		const blockStart = html.indexOf('<div class="card-body acl-abstract">');
+		const block =
+			blockStart === -1
+				? null
+				: between(html.slice(blockStart), "<span>", "</span>");
+		const paragraph = between(html, "<p><b>Abstract:</b>", "</p>");
 		if (block !== null) {
-			abstract = htmlText(block[1] || "");
+			abstract = htmlText(block);
 		} else if (paragraph !== null) {
-			abstract = htmlText(paragraph[1] || "");
+			abstract = htmlText(paragraph);
 		}
 	}
 	let pdf = firstMeta(tags, ["citation_pdf_url"]);

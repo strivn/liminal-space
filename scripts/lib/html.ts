@@ -82,7 +82,40 @@ export function attribute(tag: string, name: string) {
 	return match[1] || match[2] || match[3] || "";
 }
 
+// Every "<" up to the next ">" replaced, in one pass. A "<" with no ">" after it is text, as are all that follow.
+export function stripTags(html: string, replacement = ""): string {
+	let text = "";
+	let from = 0;
+	while (from < html.length) {
+		const open = html.indexOf("<", from);
+		const close = open === -1 ? -1 : html.indexOf(">", open);
+		if (close === -1) {
+			return text + html.slice(from);
+		}
+		text += html.slice(from, open) + replacement;
+		from = close + 1;
+	}
+	return text;
+}
+
+// The text between the first "start" and the first "end" after it, found in one pass; null when either is missing.
+export function between(
+	html: string,
+	start: string,
+	end: string,
+): string | null {
+	const open = html.indexOf(start);
+	if (open === -1) {
+		return null;
+	}
+	const close = html.indexOf(end, open + start.length);
+	if (close === -1) {
+		return null;
+	}
+	return html.slice(open + start.length, close);
+}
+
 // Strip tags, then decode once.
 export function htmlToText(html: string): string {
-	return decodeHTML(html.replace(/<[^>]*>/g, ""));
+	return decodeHTML(stripTags(html));
 }
