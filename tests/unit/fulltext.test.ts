@@ -8,7 +8,7 @@
 // so no test can reach a real site. LIMINAL_ALLOW_LOCAL opens the stand-in's address, and only it, to the script.
 
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import net from "node:net";
@@ -1014,12 +1014,13 @@ test("security: an output folder outside the temporary folders is refused before
 });
 
 test("a converter that runs past its time limit is stopped", async () => {
-	// Fake converters that never finish.
 	const bin = tempDir("bin");
-	const pids = tempDir("pids");
+	// Marks this test's sleeps
+	const mark = `${process.pid}${Date.now() % 100_000}`;
+	const naps = { pdftotext: `30.1${mark}`, w3m: `30.2${mark}` };
 	for (const [name, body] of [
-		["pdftotext", `echo $$ > "${pids}/pdftotext"\nexec sleep 30`],
-		["w3m", `echo $$ > "${pids}/w3m"\nexec sleep 30`],
+		["pdftotext", `exec sleep ${naps.pdftotext}`],
+		["w3m", `exec sleep ${naps.w3m}`],
 		["uname", "echo Linux"],
 	]) {
 		fs.writeFileSync(path.join(bin, `${name}`), `#!/bin/sh\n${body}\n`, {
@@ -1048,8 +1049,8 @@ test("a converter that runs past its time limit is stopped", async () => {
 		);
 		assert.equal(result.stdout, "");
 		assert.deepEqual(filesUnder(result.outDir), []);
-		const pid = Number(fs.readFileSync(path.join(pids, converter), "utf8"));
-		assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
+		const running = spawnSync("pgrep", ["-f", `sleep ${naps[converter]}`]);
+		assert.equal(running.status, 1, running.stdout.toString());
 	}
 });
 
