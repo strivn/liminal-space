@@ -1351,3 +1351,55 @@ test("a published version given by hand is checked against its own page before i
 		assert.deepEqual(requestRows(refusedEnv.db), [], named);
 	}
 });
+
+test("a search answer is cut at the size limit a digest answer has, and says it was cut", async () => {
+	const { db, env } = siteWith();
+	for (let day = 1; day <= 20; day++) {
+		const date = `2026-09-${String(day).padStart(2, "0")}`;
+		seed(
+			db,
+			date,
+			aPaper(`Steering study ${String(day).padStart(2, "0")}`, {
+				comment: "x".repeat(4000),
+			}),
+		);
+	}
+	const text = textOf(await callTool("search", { query: "steering" }, env));
+	assert.ok(
+		new TextEncoder().encode(text).length <= 60 * 1024,
+		"at most 60 KB",
+	);
+	assert.match(
+		text,
+		/\d+ of the 20 matches were left out to keep this under 60 KB/,
+	);
+	assert.ok(text.includes("Steering study 20"), "the newest entry is shown");
+	assert.equal(text.includes("Steering study 01"), false);
+	const small = siteWith();
+	seed(small.db, "2026-10-20", aPaper("Steering small"));
+	const fits = textOf(
+		await callTool("search", { query: "steering" }, small.env),
+	);
+	assert.equal(fits.includes("left out"), false);
+});
+
+test("a search answer lists an entry's first 20 authors and the count of the rest", async () => {
+	const { db, env } = siteWith();
+	const names = Array.from({ length: 150 }, (_, k) => `Author${k}`);
+	seed(db, "2026-10-20", aPaper("Steering crowd", { authors: names }));
+	seed(
+		db,
+		"2026-10-21",
+		aPaper("Steering exactly twenty", { authors: names.slice(0, 20) }),
+	);
+	const text = textOf(await callTool("search", { query: "steering" }, env));
+	assert.ok(
+		text.includes(`${names.slice(0, 20).join(", ")}, and 130 more`),
+		text,
+	);
+	assert.equal(text.includes("Author20,"), false);
+	assert.ok(
+		text.includes(`- Authors: ${names.slice(0, 20).join(", ")}\n`),
+		text,
+	);
+});

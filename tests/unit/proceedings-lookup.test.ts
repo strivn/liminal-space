@@ -17,10 +17,15 @@ import type {
 	Run,
 } from "../../scripts/scout/arxiv/search.ts";
 import type * as Lookup_ from "../../scripts/scout/proceedings/lookup.ts";
+import type * as Sites from "../../scripts/scout/proceedings/sites.ts";
 import { closeServers, serve } from "./local-server.ts";
 
 const LOOKUP = new URL(
 	"../../scripts/scout/proceedings/lookup.ts",
+	import.meta.url,
+);
+const SITES = new URL(
+	"../../scripts/scout/proceedings/sites.ts",
 	import.meta.url,
 );
 const page = (name: string) =>
@@ -342,4 +347,13 @@ describe("addProceedingsToPool", () => {
 		);
 		expect(pool).toEqual({});
 	});
+});
+
+test("a DOI with a . or .. path segment is refused before Crossref is asked", async () => {
+	vi.stubEnv("CROSSREF_API", `${base}/crossref`);
+	const sites: typeof Sites = await import(SITES.href);
+	for (const doi of ["10.1/../../works/10.1000/real", "10.1/./x", "10.1/.."]) {
+		expect(await sites.crossrefPaper(doi)).toEqual({ missing: "not found" });
+	}
+	expect(requested).toEqual([]);
 });

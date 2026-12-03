@@ -1,7 +1,7 @@
 // How the Worker stores and lists the scout's run logs (worker/src/logs.ts), on the real code over a SQLite database with
 // the real migrations.
 import assert from "node:assert/strict";
-import { afterAll, beforeAll, test } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, test, vi } from "vitest";
 import {
 	type Access,
 	migratedDatabase,
@@ -45,6 +45,20 @@ beforeAll(async () => {
 
 afterAll(async () => {
 	await access.close();
+});
+
+// The Worker's clock reads 12:00 in Jakarta on `date`.
+function today(date: string) {
+	vi.setSystemTime(`${date}T05:00:00Z`);
+}
+
+beforeEach(() => {
+	vi.useFakeTimers({ toFake: ["Date"] });
+	today("2026-10-28");
+});
+
+afterEach(() => {
+	vi.useRealTimers();
 });
 
 function site() {
@@ -133,9 +147,15 @@ test("security: a run id of 64 characters is accepted", () => {
 
 test("storing a log removes the logs dated more than 30 days before it", async () => {
 	const { sqlite, env } = site();
-	await post(env, { ...RUN, id: "old", date: "2026-09-20" });
-	await post(env, { ...RUN, id: "edge", date: "2026-09-28" });
-	await post(env, { ...RUN, id: "kept", date: "2026-09-29" });
+	for (const [id, date] of [
+		["old", "2026-09-20"],
+		["edge", "2026-09-28"],
+		["kept", "2026-09-29"],
+	]) {
+		today(date as string);
+		await post(env, { ...RUN, id, date });
+	}
+	today(RUN.date);
 	await post(env, RUN);
 	const ids = sqlite
 		.prepare("SELECT id FROM scout_logs ORDER BY date")
@@ -155,4 +175,72 @@ test("the stored runs are listed newest date first, and runs on the same date wi
 		["c", "b", "a"],
 	);
 	assert.equal(listed.logs[0]?.log, RUN.log);
+});
+
+test("a log dated more than a day from today in Jakarta is refused and deletes nothing", async () => {
+	const { sqlite, env } = site();
+	sqlite
+		.prepare(
+			"INSERT INTO scout_logs (id, date, log, updated) VALUES ('older', '2026-09-29', 'x', '2026-09-29')",
+		)
+		.run();
+	// 17:00 UTC on the 27th is already the 28th in Jakarta
+	vi.setSystemTime("2026-10-27T17:00:00Z");
+	for (const date of ["9999-12-31", "2026-10-30", "2026-10-26"]) {
+		const answer = await post(env, { ...RUN, id: "far", date });
+		assert.equal(answer.status, 400, date);
+	}
+	for (const date of ["2026-10-27", "2026-10-28", "2026-10-29"]) {
+		const answer = await post(env, { ...RUN, id: `near-${date}`, date });
+		assert.equal(answer.status, 200, date);
+	}
+	const ids = sqlite
+		.prepare("SELECT id FROM scout_logs ORDER BY date")
+		.all()
+		.map((row) => row.id);
+	assert.deepEqual(ids, [
+		"older",
+		"near-2026-10-27",
+		"near-2026-10-28",
+		"near-2026-10-29",
+	]);
+});
+
+test("a date that already holds 20 runs refuses a further run", async () => {
+	const { sqlite, env } = site();
+	for (let n = 0; n < 20; n++) {
+		assert.equal((await post(env, { ...RUN, id: `run-${n}` })).status, 200);
+	}
+	const refused = await post(env, { ...RUN, id: "run-20" });
+	assert.equal(refused.status, 400);
+	const update = await post(env, { ...RUN, id: "run-3", log: "new text" });
+	assert.equal(update.status, 200);
+	const rows = sqlite.prepare("SELECT id, log FROM scout_logs").all();
+	assert.equal(rows.length, 20);
+	assert.equal(rows.find((row) => row.id === "run-3")?.log, "new text");
+	assert.equal(
+		rows.some((row) => row.id === "run-20"),
+		false,
+	);
+});
+
+test("the owner's log list holds at most the newest 200 runs", async () => {
+	const { sqlite, env } = site();
+	const insert = sqlite.prepare(
+		"INSERT INTO scout_logs (id, date, log, updated) VALUES (?, ?, ?, ?)",
+	);
+	for (let n = 0; n < 210; n++) {
+		const date = `2026-10-${String(10 + (n % 18)).padStart(2, "0")}`;
+		insert.run(`run-${n}`, date, "x", `2026-10-28T00:00:${n}`);
+	}
+	const listed = await logs.readLogs(env.DB, ignoreCost);
+	assert.equal(listed.logs.length, 200);
+	const all = sqlite
+		.prepare("SELECT id FROM scout_logs ORDER BY date DESC, updated DESC")
+		.all()
+		.map((row) => row.id);
+	assert.deepEqual(
+		listed.logs.map((run) => run.id),
+		all.slice(0, 200),
+	);
 });

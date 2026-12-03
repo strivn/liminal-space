@@ -305,6 +305,28 @@ describe("the preprint", () => {
 });
 
 describe("checks", () => {
+	test("a DOI with a . or .. path segment is refused before its published version is looked up", async () => {
+		const { asked } = await standIn({
+			...KAFKA_ROUTES,
+			"/doi/10.2139/ssrn.4685553": citationPage({
+				title: KAFKA,
+				authors: ["Solove, Daniel"],
+				pdf: "https://publisher.example.org/papers/kafka.pdf",
+			}),
+		});
+		const found = await findVersions(
+			paper(
+				"doi:10.1/../../works/10.2139/ssrn.4685553",
+				KAFKA,
+				"Daniel J. Solove",
+			),
+		);
+
+		expect(found.camera_ready_pdf).toBeUndefined();
+		expect(asked.filter((path) => path.startsWith("/works/"))).toEqual([]);
+		expect(asked.filter((path) => path.startsWith("/doi/"))).toEqual([]);
+	});
+
 	test("a version is linked only when its title and first author's surname match the paper's", async () => {
 		const refused = [
 			{

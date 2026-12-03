@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { plainText } from "../../scripts/scout/newsfeed/item.ts";
 import { closeServers, serve } from "./local-server.ts";
 
 const SCRIPT = new URL(
@@ -796,4 +797,12 @@ describe("items left for describe.ts", () => {
 		expect(allDescribed.items).toHaveLength(1);
 		expect(allDescribed.describeList).toBeNull();
 	});
+});
+
+test("a feed item whose text is 200,000 unclosed tags is read in under one second", () => {
+	const started = performance.now();
+	const text = plainText(`<p>kept</p>${"<".repeat(200_000)}`);
+
+	expect(performance.now() - started).toBeLessThan(1000);
+	expect(text).toBe(`kept ${"<".repeat(200_000)}`);
 });

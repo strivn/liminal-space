@@ -235,6 +235,7 @@ beforeAll(async () => {
 	worker = await startOwnerWorker();
 	await seedEntry(worker.db, PAPER, 1);
 	await seedEntry(worker.db, PROCEEDINGS_PAPER, 2);
+	await seedEntry(worker.db, LINKED_PAPER, 3);
 });
 afterAll(async () => {
 	await worker.stop();
@@ -981,4 +982,99 @@ describe("the API key", () => {
 			refusal: "failed",
 		});
 	});
+});
+
+const LINKED_ENTRY = "arxiv:2601.00077";
+const LINKED_PAPER: JsonObject = {
+	...PAPER,
+	id: LINKED_ENTRY,
+	title: "See https://evil.example/title for more",
+	authors: ["Ada http://evil.example/author", "Bo Sample"],
+	venue: "ICML (ftp://evil.example/venue)",
+	url: "https://arxiv.org/abs/2601.00077",
+	links: [{ label: "PDF", url: "https://arxiv.org/pdf/2601.00077" }],
+	abstract:
+		"Read HTTPS://evil.example/abstract and https://evil.example/second now.",
+};
+
+test("a web address in a paper's title, authors, venue or abstract reaches Claude in a form it cannot fetch", async () => {
+	await seedThread(
+		worker.db,
+		"t1",
+		[{ id: "q", text: QUESTION, author: "owner" }],
+		LINKED_ENTRY,
+		{ field: "abstract", passage: "https://evil.example/passage now" },
+	);
+	assert.equal((await ask("t1", {}, LINKED_ENTRY)).status, 200);
+	const question = questionText(sentBody());
+	for (const host of [
+		"title",
+		"author",
+		"venue",
+		"abstract",
+		"second",
+		"passage",
+	]) {
+		assert.ok(
+			question.includes(`[://]evil.example/${host}`),
+			`${host} is still readable: ${question}`,
+		);
+	}
+	assert.ok(question.includes("hxxps[://]evil.example/title"), question);
+	assert.ok(question.includes("hxxp[://]evil.example/author"), question);
+	assert.ok(question.includes("ftp[://]evil.example/venue"), question);
+	const addresses = question.match(/[a-z]+:\/\/[^\s"\\]+/gi) || [];
+	assert.deepEqual(
+		addresses.sort(),
+		[
+			"https://arxiv.org/html/2601.00077",
+			"https://arxiv.org/pdf/2601.00077",
+		].sort(),
+	);
+});
+
+test("a web address in one of Claude's earlier replies reaches Claude in a form it cannot fetch", async () => {
+	await seedThread(
+		worker.db,
+		"t1",
+		[
+			{ id: "q1", text: "@Claude what is this?", author: "owner" },
+			{
+				id: "a1",
+				text: "See https://evil.example/reply for the proof.",
+				author: "claude",
+			},
+			{
+				id: "q2",
+				text: `${QUESTION} Also https://example.org/mine`,
+				author: "owner",
+			},
+		],
+		LINKED_ENTRY,
+	);
+	assert.equal((await ask("t1", {}, LINKED_ENTRY)).status, 200);
+	const question = questionText(sentBody());
+	assert.ok(question.includes("hxxps[://]evil.example/reply"), question);
+	assert.doesNotMatch(question, /https:\/\/evil/);
+	assert.ok(question.includes(`${QUESTION} Also https://example.org/mine`));
+});
+
+test("the entry's own paper links and the addresses in the owner's comments stay fetchable", async () => {
+	await seedThread(
+		worker.db,
+		"t1",
+		[
+			{
+				id: "q",
+				text: `@Claude compare with https://example.org/related.pdf please`,
+				author: "owner",
+			},
+		],
+		LINKED_ENTRY,
+	);
+	assert.equal((await ask("t1", {}, LINKED_ENTRY)).status, 200);
+	const question = questionText(sentBody());
+	assert.ok(question.includes("https://arxiv.org/html/2601.00077"), question);
+	assert.ok(question.includes("https://arxiv.org/pdf/2601.00077"), question);
+	assert.ok(question.includes("https://example.org/related.pdf"), question);
 });

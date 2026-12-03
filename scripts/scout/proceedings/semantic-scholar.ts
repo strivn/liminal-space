@@ -8,6 +8,7 @@ import {
 } from "../../../shared/entry-checks.ts";
 import { isJsonObject } from "../../../shared/narrow.ts";
 import { request } from "../../lib/http.ts";
+import { doiPath } from "./sites.ts";
 
 const SEMANTIC_SCHOLAR_API =
 	process.env.SEMANTIC_SCHOLAR_API ||
@@ -30,7 +31,11 @@ export async function semanticScholarAbstract(
 	if (!key) {
 		return { missing: "no key" };
 	}
-	const url = `${SEMANTIC_SCHOLAR_API}/paper/DOI:${doi.split("/").map(encodeURIComponent).join("/")}?fields=abstract`;
+	const path = doiPath(doi);
+	if (path === null) {
+		return { missing: "not found" };
+	}
+	const url = `${SEMANTIC_SCHOLAR_API}/paper/DOI:${path}?fields=abstract`;
 	let response = await request(url, { headers: { "x-api-key": key } });
 	for (let retry = 0; retry < RETRIES; retry++) {
 		if ("problem" in response || response.status !== 429) {

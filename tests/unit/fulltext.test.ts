@@ -1052,3 +1052,10 @@ test("a converter that runs past its time limit is stopped", async () => {
 		assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
 	}
 });
+
+test("an address holding a bracket range is fetched once, as written", async () => {
+	useStandIn(servesEverything);
+	const result = await runOnItem(`${standIn.url}/news/[1-5].html`);
+	assert.equal(result.code, 0, result.stderr);
+	assert.deepEqual(requestedPaths(), ["/news/[1-5].html"]);
+});

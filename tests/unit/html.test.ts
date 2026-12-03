@@ -148,3 +148,12 @@ test("text from HTML: an encoded &lt;b&gt; stays visible as <b> instead of being
 		"<b> tags & more",
 	);
 });
+
+test("a page of 200,000 unclosed tags is stripped in under one second", () => {
+	const html = `<p>kept</p>${"<".repeat(200_000)}`;
+	const started = performance.now();
+	const text = htmlToText(html);
+
+	assert.ok(performance.now() - started < 1000, "stripped in under 1 second");
+	assert.equal(text, `kept${"<".repeat(200_000)}`);
+});

@@ -68,12 +68,13 @@ const SCRATCH = "/private/var/folders/xy/T/liminal-scout-AbC123";
 const CACHE = "/Users/ada/liminal-cache";
 process.env.LIMINAL_CACHE = CACHE;
 
-// The deny rules of every run: no cd, and no read of the owner's read marks, of feedback.json or of /proc. No Edit deny:
+// The deny rules of every run: no cd, and no read of the owner's read marks, of the marked papers, of feedback.json or of /proc. No Edit deny:
 // Claude Code's sandbox would make its path unwritable for the scout's scripts too. "//" starts an absolute path in a
 // permission rule.
 const DENY = [
 	"Bash(cd *)",
 	`Read(/${REPO}/site/digests.read.json)`,
+	`Read(/${REPO}/site/digests.standouts.json)`,
 	"Read(//Users/ada/liminal-cache/feedback.json)",
 	"Read(//proc/**)",
 ];
@@ -1470,6 +1471,19 @@ test("security: a subscription token holding a line break is refused with 'CLAUD
 	}
 });
 
+test("security: on Linux, a sandbox tool that no PATH folder holds as an executable file is named missing", async () => {
+	const { missingSandboxTools }: typeof Scout = await import(SCRIPT.href);
+	const bin = join(REPOS, "sandbox-bin");
+	mkdirSync(bin);
+	writeFileSync(join(bin, "socat"), "#!/bin/sh\n", { mode: 0o755 });
+	writeFileSync(join(bin, "bwrap"), "#!/bin/sh\n", { mode: 0o644 });
+
+	assert.deepEqual(
+		missingSandboxTools("linux", `${join(REPOS, "no-such-folder")}:${bin}`),
+		["bwrap"],
+	);
+});
+
 test("the session's first message holds no disliked paper", async () => {
 	const folder = tempFolder("liminal-unit-scout-dislikes-");
 	const disliked = {
@@ -1493,4 +1507,27 @@ test("the session's first message holds no disliked paper", async () => {
 	const { prompt } = JSON.parse(ran.stdout);
 	assert.ok(!prompt.includes(disliked.title), prompt);
 	assert.ok(!prompt.includes(disliked.abstract), prompt);
+});
+
+test("a scout command carrying --ad-hoc is refused", async () => {
+	const { shellSyntaxProblem }: typeof Scout = await import(SCRIPT.href);
+
+	for (const command of [
+		"node scripts/digests/digests.ts add site/digests.js items.json --ad-hoc",
+		"node scripts/scout/arxiv/arxiv.ts --append site/digests.js --ad-hoc -- 2507.11473",
+		"node scripts/scout/proceedings/proceedings.ts --append site/digests.js --crossref '--ad-hoc' -- 10.1/x",
+		'node scripts/scout/web/paper.ts --append site/digests.js "--ad-hoc" claim.json',
+		"node scripts/digests/digests.ts add site/digests.js items.json --ad''-hoc",
+		'node scripts/digests/digests.ts add site/digests.js items.json --ad""-hoc',
+		"node scripts/digests/digests.ts add site/digests.js items.json -'-ad-hoc'",
+		"node scripts/digests/digests.ts add site/digests.js items.json --ad-ho'c'",
+	]) {
+		assert.equal(shellSyntaxProblem(command), '"--ad-hoc"', command);
+	}
+	assert.equal(
+		shellSyntaxProblem(
+			"node scripts/scout/arxiv/arxiv.ts --append site/digests.js -- 2507.11473",
+		),
+		null,
+	);
 });

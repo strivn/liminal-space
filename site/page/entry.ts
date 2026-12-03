@@ -240,7 +240,7 @@ function sourceIconFile(url: string) {
 		return null;
 	}
 	const icons: Record<string, string> = { ...SOURCE_ICONS, ...PREPRINT_ICONS };
-	return icons[host] ?? null;
+	return Object.hasOwn(icons, host) ? icons[host] : null;
 }
 
 // A news item's icon of its site, before its title.

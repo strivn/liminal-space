@@ -33,7 +33,7 @@ type PushModule = {
 		db: unknown,
 		items: Item[],
 		count: (cost: Cost) => void,
-	): Promise<{ results: Result[] }>;
+	): Promise<{ results: Result[]; fillsLeftOut: number }>;
 	answerPush(
 		request: Request,
 		env: unknown,
@@ -383,4 +383,81 @@ test("A push adds openalex to a stored paper that has none and never changes one
 	]);
 	assert.deepEqual(stored(sqlite, "arxiv:2610.00001").json.openalex, first);
 	assert.deepEqual(stored(sqlite, "arxiv:2610.00002").json.openalex, first);
+});
+
+// Store `entry` as a row, as an older push or an older version of the checks could have left it.
+function storeRaw(sqlite: DatabaseSync, entry: JsonObject) {
+	sqlite
+		.prepare(
+			"INSERT INTO entries (id, date, seq, json, updated) VALUES (?, '2026-10-20', (SELECT COALESCE(MAX(seq), 0) + 1 FROM entries), ?, '2026-10-20')",
+		)
+		.run(String(entry.id), JSON.stringify(entry));
+}
+
+function rowOf(sqlite: DatabaseSync, id: string) {
+	return sqlite
+		.prepare("SELECT json, updated FROM entries WHERE id = ?")
+		.get(id);
+}
+
+test("a fill whose type differs from the stored entry's is refused and changes nothing", async () => {
+	const { sqlite, push, env } = site();
+	await push([item(paper("2610.00001"))]);
+	const before = rowOf(sqlite, "arxiv:2610.00001");
+	const answer = await push([
+		item(paper("2610.00001", { type: "note", award: "Best paper" })),
+	]);
+	assert.deepEqual(answer.results, [
+		{ id: "arxiv:2610.00001", outcome: "already there" },
+	]);
+	assert.deepEqual(rowOf(sqlite, "arxiv:2610.00001"), before);
+	assert.equal(answer.fillsLeftOut, 1);
+	// The route says so in its log line and still answers every item.
+	const routed = await posted(
+		env,
+		JSON.stringify({
+			entries: [
+				item(paper("2610.00001", { type: "note", award: "Best paper" })),
+			],
+		}),
+	);
+	assert.equal(routed.status, 200);
+	assert.equal(routed.log.reason, "1 fills left out");
+	assert.deepEqual(JSON.parse(routed.text), {
+		results: [{ id: "arxiv:2610.00001", outcome: "already there" }],
+	});
+});
+
+test("a fill that would leave the stored entry failing the entry checks is refused", async () => {
+	const { sqlite, push } = site();
+	storeRaw(sqlite, paper("2610.00001", { authors: "A. Author" }));
+	const before = rowOf(sqlite, "arxiv:2610.00001");
+	const answer = await push([
+		item(paper("2610.00001", { award: "Best paper" })),
+	]);
+	assert.deepEqual(answer.results, [
+		{ id: "arxiv:2610.00001", outcome: "already there" },
+	]);
+	assert.deepEqual(rowOf(sqlite, "arxiv:2610.00001"), before);
+	assert.equal(answer.fillsLeftOut, 1);
+});
+
+test("a fill that would grow a stored entry past 256 KB is refused", async () => {
+	const { sqlite, push } = site();
+	const big = paper("2610.00001", { padding: "x".repeat(262_000) });
+	delete big.abstract;
+	storeRaw(sqlite, big);
+	const before = rowOf(sqlite, "arxiv:2610.00001");
+	const answer = await push([item(paper("2610.00001"))]);
+	assert.deepEqual(answer.results, [
+		{ id: "arxiv:2610.00001", outcome: "already there" },
+	]);
+	assert.deepEqual(rowOf(sqlite, "arxiv:2610.00001"), before);
+	assert.equal(answer.fillsLeftOut, 1);
+	const small = paper("2610.00002", { padding: "x".repeat(100_000) });
+	delete small.abstract;
+	storeRaw(sqlite, { ...small, id: "arxiv:2610.00002" });
+	const roomy = await push([item(paper("2610.00002"))]);
+	assert.equal(roomy.results[0]?.outcome, "filled");
+	assert.equal(roomy.fillsLeftOut, 0);
 });

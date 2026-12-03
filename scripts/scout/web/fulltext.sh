@@ -134,8 +134,9 @@ fetch() {
       return 1
     fi
     # The body goes to <file>; -w then prints four lines: status code, content type, redirect target, curl's error.
-    # --proto allows only http and https; "--" ends curl's options, so a URL starting with "-" can't be read as one.
-    local options=(-s -m "$CURL_TIMEOUT_SECONDS" --max-filesize "$MAX_DOWNLOAD_BYTES" --proto "=http,https" -A "$USER_AGENT" -o "$file")
+    # --proto allows only http and https; "--globoff" keeps "[1-9]" and "{a,b}" as written, not a list of requests;
+    # "--" ends curl's options, so a URL starting with "-" can't be read as one.
+    local options=(-s --globoff -m "$CURL_TIMEOUT_SECONDS" --max-filesize "$MAX_DOWNLOAD_BYTES" --proto "=http,https" -A "$USER_AGENT" -o "$file")
     if [[ -n $pin ]]; then
       options+=(--connect-to "$pin")
     fi
