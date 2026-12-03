@@ -598,6 +598,8 @@ function labFigureProblems(entry: JsonObject, mode: CheckMode) {
 	return problems;
 }
 
+const ID_PREFIX = /^(arxiv|doi|url):/;
+
 // What is wrong with a paper, or any entry that isn't news, an article or a report: what the page needs to draw it,
 // and that every address it holds is a web address: its url, its links, where its venue and its pick were read, and
 // its figure. The page links only http and https, but the Markdown and the connector print each address as it is.
@@ -606,9 +608,14 @@ function pageProblems(entry: JsonObject) {
 	const problems = [];
 	if (!hasText(entry.id)) {
 		problems.push("id is missing");
+	} else if (!ID_PREFIX.test(entry.id)) {
+		problems.push("id must start with arxiv:, doi: or url:");
 	}
 	if (!hasText(entry.title)) {
 		problems.push("title is missing");
+	}
+	for (const problem of controlCharacterProblems(entry)) {
+		problems.push(problem);
 	}
 	if (!hasText(entry.type)) {
 		problems.push("type is missing");
