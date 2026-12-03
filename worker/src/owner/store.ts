@@ -86,12 +86,12 @@ const INSERT_THREAD =
 	"INSERT INTO threads (id, entry_id, field, passage, occurrence, created) VALUES (?1, ?2, ?3, ?4, ?5, ?6) " +
 	"ON CONFLICT(id) DO NOTHING";
 // Comments of one thread, in order. A comment already stored keeps its row (so its place among the replies), its
-// created and its author; only its text and edited change, and only when it is stored in the same thread.
+// created and its author; only its text and edited change, and only when it is the owner's, stored in the same thread.
 const INSERT_COMMENTS_HEAD =
 	"INSERT INTO comments (id, thread_id, text, created, edited, author)";
 const SAVE_COMMENTS_TAIL =
 	"ON CONFLICT(id) DO UPDATE SET text = excluded.text, edited = excluded.edited " +
-	"WHERE comments.thread_id = excluded.thread_id";
+	"WHERE comments.thread_id = excluded.thread_id AND comments.author = 'owner'";
 // A thread made a highlight (1) or an ordinary thread again (0), through the primary key.
 const SET_HIGHLIGHT = "UPDATE threads SET highlight = ?2 WHERE id = ?1";
 // A thread with no comments left that isn't a highlight, found through the primary key and the comments_thread index.

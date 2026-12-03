@@ -373,4 +373,26 @@ describe("cost", () => {
 	});
 });
 
-test.todo("a comment save cannot change the text of one of Claude's replies");
+test("a comment save cannot change the text of one of Claude's replies", async () => {
+	await save({ thread: passageThread("t1"), save: [commentOf("c1")] });
+	await worker.db
+		.prepare(
+			"INSERT INTO comments (id, thread_id, text, created, edited, author) VALUES ('r1', 't1', 'Claude said this', ?1, NULL, 'claude')",
+		)
+		.bind(CREATED)
+		.run();
+	await save({
+		thread: passageThread("t1"),
+		save: [
+			{ ...commentOf("c1"), text: "owner edit" },
+			{ ...commentOf("r1"), text: "forged reply" },
+		],
+	});
+	const rows = await worker.db
+		.prepare("SELECT id, text, author FROM comments ORDER BY id")
+		.all();
+	assert.deepEqual(rows.results, [
+		{ id: "c1", text: "owner edit", author: "owner" },
+		{ id: "r1", text: "Claude said this", author: "claude" },
+	]);
+});
