@@ -95,11 +95,11 @@ function questionOf(context: AskContext): string {
 		"The thread, oldest comment first; the last comment is the question:",
 	);
 	for (const comment of context.thread) {
-		let who = "Reader";
 		if (comment.author === "claude") {
-			who = "Claude";
+			lines.push(`Claude: ${unfetchable(comment.text)}`);
+		} else {
+			lines.push(`Reader: ${comment.text}`);
 		}
-		lines.push(`${who}: ${comment.text}`);
 	}
 	return lines.join("\n");
 }
