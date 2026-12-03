@@ -112,6 +112,8 @@ const DATE_COMMAND = `TZ=${CONSTANTS.timeZone} date +%F`;
 // single-quoted summary can be written '\''; any other backslash is refused.
 export function shellSyntaxProblem(command: string): string | null {
 	let quote: "none" | "single" | "double" = "none";
+	// The command as the shell reads it: the quote marks are gone and the pieces they separate are joined.
+	let unquoted = "";
 	for (let i = 0; i < command.length; i++) {
 		const char = command[i];
 		// A line break splits a command into two, quoted or not.
@@ -122,6 +124,8 @@ export function shellSyntaxProblem(command: string): string | null {
 		if (quote === "single") {
 			if (char === "'") {
 				quote = "none";
+			} else {
+				unquoted += char;
 			}
 			continue;
 		}
@@ -135,6 +139,8 @@ export function shellSyntaxProblem(command: string): string | null {
 				return "a backquote in quotes";
 			} else if (char === "\\") {
 				return 'a "\\" in quotes';
+			} else {
+				unquoted += char;
 			}
 			continue;
 		}
@@ -156,11 +162,14 @@ export function shellSyntaxProblem(command: string): string | null {
 		} else if (char === "`") {
 			return "a backquote";
 		} else if (char === "\\" && command[i + 1] === "'") {
+			unquoted += "'";
 			i += 1;
 		} else if (char === "\\") {
 			return "a backslash";
 		} else if (char === "{" || char === "}" || char === "(" || char === ")") {
 			return `"${char}"`;
+		} else {
+			unquoted += char;
 		}
 	}
 	// A quote still open at the end would swallow the next line.
@@ -168,7 +177,7 @@ export function shellSyntaxProblem(command: string): string | null {
 		return "an unbalanced quote";
 	}
 	// --ad-hoc marks a paper as one the owner asked for, which "papers today" leaves out.
-	if (AD_HOC_FLAG.test(command)) {
+	if (AD_HOC_FLAG.test(unquoted)) {
 		return '"--ad-hoc"';
 	}
 	// A leading NAME=value sets a variable for the script that follows: NODE_OPTIONS=--require=<file> would load a

@@ -1503,6 +1503,10 @@ test("a scout command carrying --ad-hoc is refused", async () => {
 		"node scripts/scout/arxiv/arxiv.ts --append site/digests.js --ad-hoc -- 2507.11473",
 		"node scripts/scout/proceedings/proceedings.ts --append site/digests.js --crossref '--ad-hoc' -- 10.1/x",
 		'node scripts/scout/web/paper.ts --append site/digests.js "--ad-hoc" claim.json',
+		"node scripts/digests/digests.ts add site/digests.js items.json --ad''-hoc",
+		'node scripts/digests/digests.ts add site/digests.js items.json --ad""-hoc',
+		"node scripts/digests/digests.ts add site/digests.js items.json -'-ad-hoc'",
+		"node scripts/digests/digests.ts add site/digests.js items.json --ad-ho'c'",
 	]) {
 		assert.equal(shellSyntaxProblem(command), '"--ad-hoc"', command);
 	}
