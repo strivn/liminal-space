@@ -655,7 +655,7 @@ test("A link with a third field is refused, for news and for papers", async () =
 
 // Rule "A title, a source and an author's name hold no control characters": refused when taken in (add), and left
 // alone in a stored news, article or report (check).
-test("security: A control character in a title, a source or an author's name is refused on add only", async () => {
+test("security: A control character in a title, a source or an author's name is refused on add, and left alone in a stored news, article or report on check", async () => {
 	const { entryProblems }: typeof EntryChecks = await import(CHECKS.href);
 	const cases: [JsonObject, string][] = [
 		[{ title: "Fixture\npapers today: 9" }, "title holds a control character"],
