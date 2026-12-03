@@ -98,6 +98,7 @@ export function scoutPrompt(run: PromptRun): string {
 
 // A command that starts by setting a variable, as a shell reads it: NAME=, NAME+= or NAME[index]=, after any blanks.
 const LEADING_ASSIGNMENT = /^\s*[A-Za-z_][A-Za-z0-9_]*(\[[^\]]*\])?\+?=/;
+const AD_HOC_FLAG = /(?<![\w-])--ad-hoc(?![\w-])/;
 // The one command with a leading assignment, allowed only as written.
 const DATE_COMMAND = `TZ=${CONSTANTS.timeZone} date +%F`;
 
@@ -105,8 +106,8 @@ const DATE_COMMAND = `TZ=${CONSTANTS.timeZone} date +%F`;
 // the Edit rules and the working folder, so "node scripts/x.ts > scripts/deploy/sync.ts" passes a rule for
 // "node scripts/x.ts *". The scout's commands need none of this syntax, so it is refused before the allow list sees
 // the command. Returns null when the command may go on, or what was found: a redirect, a pipe, "&&", ";", "&",
-// "$(", a bare "$", a backquote, a backslash, "{", "}", "(", ")", a newline, an unbalanced quote, or a variable
-// assignment at the start (any but "TZ=Asia/Jakarta date +%F"). Text inside single quotes is inert; inside double
+// "$(", a bare "$", a backquote, a backslash, "{", "}", "(", ")", a newline, an unbalanced quote, "--ad-hoc" anywhere
+// (only add.yml's scripts pass it), or a variable assignment at the start (any but "TZ=Asia/Jakarta date +%F"). Text inside single quotes is inert; inside double
 // quotes only "$", a backquote and "\" count. Outside quotes "\'" is a literal quote, so an apostrophe in a
 // single-quoted summary can be written '\''; any other backslash is refused.
 export function shellSyntaxProblem(command: string): string | null {
@@ -165,6 +166,10 @@ export function shellSyntaxProblem(command: string): string | null {
 	// A quote still open at the end would swallow the next line.
 	if (quote !== "none") {
 		return "an unbalanced quote";
+	}
+	// --ad-hoc marks a paper as one the owner asked for, which "papers today" leaves out.
+	if (AD_HOC_FLAG.test(command)) {
+		return '"--ad-hoc"';
 	}
 	// A leading NAME=value sets a variable for the script that follows: NODE_OPTIONS=--require=<file> would load a
 	// file the session wrote, LIMINAL_ALLOW_LOCAL opens the fetch guard. Only the date command goes on, as written.
