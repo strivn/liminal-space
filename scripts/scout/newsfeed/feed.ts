@@ -1,4 +1,4 @@
-// The newsfeed's reader for RSS, RDF and Atom feeds.
+// RSS, RDF and Atom reader
 import { XMLParser } from "fast-xml-parser";
 import { isJsonObject } from "../../../shared/narrow.ts";
 import {
@@ -10,7 +10,6 @@ import {
 	usableDescription,
 } from "./item.ts";
 
-// Elements that may repeat, so they always parse as lists.
 const LISTS = new Set([
 	"item",
 	"entry",
@@ -26,7 +25,6 @@ const PARSER = new XMLParser({
 	isArray: (name) => LISTS.has(name),
 });
 
-// An Atom entry's link: the alternate one, or the first.
 function atomLink(links: unknown[]): string {
 	const alternate = links.find(
 		(l) =>
@@ -39,8 +37,6 @@ function atomLink(links: unknown[]): string {
 	return plainText(chosen);
 }
 
-// The items of an RSS or Atom document, relative links resolved against `feedUrl`; items without a title, link or
-// date are left out.
 export function feedItems(body: string, feedUrl: string): Item[] {
 	let document: unknown;
 	try {

@@ -1,5 +1,3 @@
-// Stand-ins on 127.0.0.1 for what scripts/scout/search.ts asks: arXiv's API, Google News's RSS search and the conference lists'
-// pages. A test sets what they answer on the returned object and reads what they were asked.
 import type { IncomingMessage } from "node:http";
 import { serve } from "./local-server.ts";
 
@@ -9,7 +7,6 @@ export type Answer = {
 	headers?: Record<string, string>;
 };
 
-// One request to arXiv's API as the plan makes it.
 export type ArxivRequest = {
 	url: string;
 	query: string | null;
@@ -37,7 +34,6 @@ function xmlText(text: string): string {
 		.replaceAll(">", "&gt;");
 }
 
-// One <entry> of arXiv's Atom feed.
 export function atomEntry(paper: ArxivPaper): string {
 	const category = paper.category ?? "cs.AI";
 	const authors = (paper.authors ?? ["Ada Example"])
@@ -60,7 +56,6 @@ export function atomEntry(paper: ArxivPaper): string {
 	);
 }
 
-// arXiv's Atom feed holding `entries`, with `total` as the number of results the query has.
 export function atomFeed(entries: string[], total = entries.length): string {
 	return (
 		'<?xml version="1.0" encoding="UTF-8"?><feed xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/" ' +
@@ -69,7 +64,6 @@ export function atomFeed(entries: string[], total = entries.length): string {
 	);
 }
 
-// The feed of a page of `papers`: the part of the list `request` asks for, with the list's length as the total.
 export function pageOf(papers: ArxivPaper[], request: ArxivRequest): Answer {
 	const page = papers.slice(request.start, request.start + request.maxResults);
 	return {
@@ -78,7 +72,6 @@ export function pageOf(papers: ArxivPaper[], request: ArxivRequest): Answer {
 	};
 }
 
-// A Google News RSS item.
 export function newsItem(
 	headline: string,
 	source: string,
@@ -105,16 +98,13 @@ export type StandIns = {
 		requests: string[];
 		answer: (query: string, url: string) => Answer;
 	};
-	// Pages by path, such as a conference list; a path not listed answers HTTP 404.
 	pages: Record<string, (incoming: IncomingMessage) => Answer>;
 	pageRequests: { path: string; headers: IncomingMessage["headers"] }[];
-	// Everything asked of any path, in order.
 	all: string[];
 };
 
 const EMPTY: Answer = { status: 200, body: atomFeed([]) };
 
-// Starts the stand-ins on one server: arXiv at <base>/api/query, Google News at <base>/rss, pages at their paths.
 export async function startStandIns(): Promise<StandIns> {
 	const stand: StandIns = {
 		base: "",

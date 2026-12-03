@@ -1,4 +1,3 @@
-// The newsfeed's reader for LessWrong's GraphQL API.
 import { isJsonObject } from "../../../shared/narrow.ts";
 import {
 	authorNames,
@@ -13,7 +12,6 @@ import {
 
 const LESSWRONG_LIMITS = { frontpage: 50, offFrontpage: 200 };
 
-// LessWrong's posts for a source's view, from its GraphQL API.
 export async function lesswrongItems(source: Source): Promise<Item[]> {
 	const view = source.view || "frontpage";
 	const terms = `view:"${view === "frontpage" ? "frontpage" : "new"}", limit:${LESSWRONG_LIMITS[view]}`;

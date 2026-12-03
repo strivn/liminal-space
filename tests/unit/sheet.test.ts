@@ -1,9 +1,8 @@
 // @vitest-environment jsdom
-// What the comment and takeaway panels share (site/page/sheet.ts): closing on a press and release outside, and a phone's sheet standing on the keyboard.
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { createPanel, keyboardFit } from "../../site/page/sheet.ts";
 
-// The panel's dialog stood on the page with a box 300 wide: its left edge at 100, its right edge at 400.
+// Box spans x 100-400
 function openPanel(asSheet = false) {
 	const panel = createPanel({
 		titleId: "t",
@@ -21,7 +20,6 @@ const press = (x: number) =>
 	document.body.dispatchEvent(
 		new PointerEvent("pointerdown", { clientX: x, clientY: 10, bubbles: true }),
 	);
-// A click on `target` that ends at x: the dialog itself for the dimmed page and for its own padding.
 const release = (target: Element, x: number) =>
 	target.dispatchEvent(
 		new MouseEvent("click", { clientX: x, clientY: 10, bubbles: true }),
@@ -93,7 +91,6 @@ describe("closing on a press outside", () => {
 	});
 });
 
-// A visual viewport that keeps its listeners, 616 tall as with the keyboard up.
 function stubViewport(height: number, offsetTop: number) {
 	const listeners = new Map<string, Set<() => void>>();
 	const viewport = {

@@ -1,6 +1,3 @@
-// Tests of scripts/scout/proceedings/proceedings.ts --append --crossref, which adds a journal paper (the surprise) from its DOI's Crossref
-// record: a Crossref stand-in on 127.0.0.1, a digests file in a temp folder, the exit code and what it prints.
-
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -23,11 +20,8 @@ const STORY = "https://www.nature.com/articles/d41586-026-00001-1";
 afterEach(closeServers);
 afterAll(removeTempFolders);
 
-// What Crossref's stand-in answers by DOI: a published day, or a status.
 type Records = Record<string, string | number>;
 
-// A Crossref stand-in: records by DOI, anything else HTTP 404; it keeps each request's DOI and user agent, and the most
-// requests it had open at once.
 async function serveCrossref(records: Records, journal: string[] = ["Nature"]) {
 	const asked: { doi: string; agent: string | undefined }[] = [];
 	const state = { open: 0, mostOpen: 0 };
@@ -69,7 +63,6 @@ async function serveCrossref(records: Records, journal: string[] = ["Nature"]) {
 	return { base: base, asked: asked, state: state };
 }
 
-// The file for a run: holding these lines, in its own folder.
 function digestsWith(lines: string[]): string {
 	const file = join(tempFolder("liminal-unit-crossref-"), "digests.js");
 	writeFileSync(file, lines.length === 0 ? "" : `${lines.join("\n")}\n`);
@@ -198,7 +191,6 @@ test("a Crossref record with no journal, such as an SSRN paper, takes its source
 	);
 	assert.equal(entry?.source, new URL(resolver).hostname);
 
-	// A record with a journal keeps it, and the DOI isn't opened.
 	const named = await serveCrossref({ [DOI]: "2026-10-11" });
 	const other = digestsWith([]);
 	const kept = await runScript(

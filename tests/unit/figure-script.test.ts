@@ -1,6 +1,3 @@
-// Tests of scripts/scout/arxiv/figure.ts run as the scout runs it: a digests file in a temp folder, arXiv's HTML pages on a 127.0.0.1
-// stand-in (ARXIV_HTML_BASE), the day's page store in a temp folder, the exit code and what it prints.
-
 import assert from "node:assert/strict";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -21,7 +18,6 @@ const FIGURE = scriptPath("scout/arxiv/figure.ts");
 afterEach(closeServers);
 afterAll(removeTempFolders);
 
-// A paper entry as arxiv.ts writes it.
 function paper(id: string, extra: Record<string, unknown> = {}) {
 	return {
 		id: `arxiv:${id}`,
@@ -37,7 +33,6 @@ function paper(id: string, extra: Record<string, unknown> = {}) {
 	};
 }
 
-// A page of arXiv's HTML with one figure: its graphic and its caption.
 function pageWith(graphic: string, captionText: string): string {
 	return `<!doctype html><html><body><article><figure class="ltx_figure">${graphic}<figcaption class="ltx_caption"><span class="ltx_tag ltx_tag_figure">Figure 1: </span>${captionText}</figcaption></figure></article></body></html>`;
 }
@@ -47,10 +42,8 @@ const OVERVIEW = pageWith(
 	"Overview of the four stages.",
 );
 
-// What a stand-in saw: each request's path with the time it arrived and ended.
 type Seen = { path: string; arrived: number; ended: number };
 
-// A stand-in for arXiv's HTML pages: pages by path under /html, anything else HTTP 404, and a record of every request.
 async function serveHtml(
 	pages: Record<string, (response: ServerResponse) => void>,
 ) {
@@ -94,7 +87,6 @@ function status(code: number): (response: ServerResponse) => void {
 
 type Setup = { file: string; folder: string; store: string };
 
-// A digests file of one line holding these entries, and an empty store folder, in fresh temp folders.
 function setup(entries: unknown[], more: string[] = []): Setup {
 	const folder = tempFolder("liminal-unit-figure-");
 	const file = join(folder, "digests.js");
@@ -109,7 +101,6 @@ function setup(entries: unknown[], more: string[] = []): Setup {
 	};
 }
 
-// figure.ts for these ids; the delay is 0 unless a test measures it.
 function runFigure(
 	run: Setup,
 	base: string,
@@ -264,7 +255,6 @@ test("limit: The wait between two HTML requests starts when the first one has fi
 	assert.equal(seen.length, 2);
 	const [first, second] = seen;
 	assert.ok(first && second);
-	// A timer may fire a millisecond early.
 	assert.ok(
 		second.arrived - first.ended >= 395,
 		`the second request came ${second.arrived - first.ended} ms after the first ended`,
@@ -327,7 +317,6 @@ test("Missing arguments print the usage line, and a digests file that does not e
 	assert.match(missing.stderr, /doesn't exist/);
 });
 
-// A page as first-page.ts stores it, `agoMs` ago, at the store's file for `id`.
 function storeAt(
 	run: Setup,
 	id: string,

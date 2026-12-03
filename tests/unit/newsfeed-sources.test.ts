@@ -1,4 +1,3 @@
-// Each source the newsfeed reads, run through its reader on a response saved from that source.
 import { execFile } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -17,7 +16,6 @@ const SCRIPT = new URL(
 );
 const run = promisify(execFile);
 
-// A saved response from tests/fixtures/newsfeed/.
 const saved = (name: string) => readFileSync(new URL(name, FIXTURES), "utf8");
 
 afterAll(closeServers);
@@ -110,7 +108,7 @@ describe("Chinese tech news", () => {
 		);
 		expect(published).toHaveLength(4);
 		expect(published[0]).toBe("「北美大豆包」谷歌，终于杀回 AI 牌桌中央");
-		// The saved stories, all dated an hour ago, so the run's two-day window keeps every one.
+		// All dated an hour ago
 		const recent = new Date(Date.now() - 3600 * 1000).toUTCString();
 		const today = xml.replace(
 			/<pubDate>[^<]*<\/pubDate>/g,
@@ -178,7 +176,7 @@ describe("lab blog pages without a feed", () => {
 			url: "https://www.goodfire.com/research/neuron-communities",
 			at: new Date("2026-11-17"),
 		});
-		// The banner above the list links to the featured post with no date; the post is kept once, from its dated card.
+		// Featured post kept once
 		const featured = items.filter((item) =>
 			item.url.endsWith("/research/neurons-as-an-interpretable-basis"),
 		);
@@ -209,7 +207,6 @@ describe("model releases from OpenRouter", () => {
 		"meituan",
 		"inclusionai",
 	];
-	// The models the reader gives when it runs at `moment`.
 	const releasedAt = (moment: string) =>
 		releaseItems(
 			saved("openrouter-models.json"),
@@ -232,14 +229,14 @@ describe("model releases from OpenRouter", () => {
 				url: "https://openrouter.ai/qwen/qwen4-max",
 			}),
 		]);
-		// Listed as the model and its batch variant: one entry.
+		// Listed with batch variant
 		expect(releasedAt("2026-10-24T12:00:00Z")).toEqual([
 			expect.objectContaining({
 				title: "MoonshotAI: Kimi K3.1 Pro",
 				url: "https://openrouter.ai/moonshotai/kimi-k3.1-pro",
 			}),
 		]);
-		// Listed only as its free variant: one entry, under the base id's page.
+		// Only free variant listed
 		expect(releasedAt("2026-11-15T00:00:00Z")).toEqual([
 			expect.objectContaining({
 				title: "inclusionAI: Ling 3.2 Flash",
@@ -249,11 +246,11 @@ describe("model releases from OpenRouter", () => {
 	});
 
 	test("OpenRouter's model list leaves out models from other providers", () => {
-		// Two other labs released models in the same two days as DeepSeek.
+		// Two other labs released
 		expect(releasedAt("2026-10-18T12:00:00Z").map((item) => item.url)).toEqual([
 			"https://openrouter.ai/deepseek/deepseek-v4.1-flash-1017",
 		]);
-		// Moondream's ids start like Moonshot AI's; ~deepseek ids are aliases of models already listed.
+		// Look-alike ids and aliases
 		expect(releasedAt("2026-10-16T12:00:00Z")).toEqual([]);
 		expect(releasedAt("2026-09-15T00:00:00Z")).toEqual([]);
 	});

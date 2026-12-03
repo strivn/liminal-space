@@ -1,5 +1,4 @@
-// A paper's abstract from Semantic Scholar's Academic Graph API, for the DOI papers Crossref gives without one.
-// Environment: SEMANTIC_SCHOLAR_API and SEMANTIC_SCHOLAR_RETRY_MS (stand-ins for tests).
+// Semantic Scholar abstract by DOI
 import { setTimeout as sleep } from "node:timers/promises";
 import {
 	cutAtWord,
@@ -8,21 +7,21 @@ import {
 } from "../../../shared/entry-checks.ts";
 import { isJsonObject } from "../../../shared/narrow.ts";
 import { request } from "../../lib/http.ts";
+import { doiPath } from "./sites.ts";
 
 const SEMANTIC_SCHOLAR_API =
 	process.env.SEMANTIC_SCHOLAR_API ||
 	"https://api.semanticscholar.org/graph/v1";
-// A 429 is asked again this many times, after 5, 10 and 20 seconds: the key's 1 request a second still meets 429s.
+// Backoff: 5, 10, 20 s
 const RETRIES = 3;
 const RETRY_MS = Number(process.env.SEMANTIC_SCHOLAR_RETRY_MS || 5000);
 
-// What Semantic Scholar gave for one DOI, or why it gave nothing; a problem's words finish "Semantic Scholar ...".
 export type AbstractAnswer =
 	| { abstract: string }
 	| { missing: "no key" | "not found" | "no abstract" }
 	| { problem: string };
 
-// One DOI's abstract. The key goes only in the x-api-key header, which request drops on a redirect to another host.
+// Key never follows redirects
 export async function semanticScholarAbstract(
 	doi: string,
 	key: string | undefined,
@@ -30,7 +29,11 @@ export async function semanticScholarAbstract(
 	if (!key) {
 		return { missing: "no key" };
 	}
-	const url = `${SEMANTIC_SCHOLAR_API}/paper/DOI:${doi.split("/").map(encodeURIComponent).join("/")}?fields=abstract`;
+	const path = doiPath(doi);
+	if (path === null) {
+		return { missing: "not found" };
+	}
+	const url = `${SEMANTIC_SCHOLAR_API}/paper/DOI:${path}?fields=abstract`;
 	let response = await request(url, { headers: { "x-api-key": key } });
 	for (let retry = 0; retry < RETRIES; retry++) {
 		if ("problem" in response || response.status !== 429) {

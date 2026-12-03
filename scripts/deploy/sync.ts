@@ -1,35 +1,4 @@
-// Copy digests between this machine and the hosted site.
-// Usage: node scripts/deploy/sync.ts push <digests file>
-//        node scripts/deploy/sync.ts pull [--database] <digests file>
-//        node scripts/deploy/sync.ts log <run id> <YYYY-MM-DD>.md
-//        node scripts/deploy/sync.ts push-study <study file>
-//        node scripts/deploy/sync.ts pull-study [--database] <study file>
-// push sends the entries that are new or changed since the last pull, compared with digests.pulled.js next to the
-// digests file (every entry when there is none), to <LIMINAL_URL>/api/sync/push, in requests the Worker can answer
-// within D1's free limits (MAX_ENTRIES, MAX_BODY_BYTES in shared/push-protocol.ts). After every entry is accepted,
-// digests.pulled.js becomes a copy of the digests file.
-// pull replaces the digests file and digests.pulled.js with what the site holds, whatever the file held: the hosted
-// <LIMINAL_URL>/data/ files, no token needed (entries only, enough to seed another copy of the site), or with
-// --database, D1 through Cloudflare's API (scout.yml, add.yml and deploys start this way). With --database it also
-// writes digests.read.json beside them: the
-// id of every entry with a read mark, for bringing unread papers back later;
-// and feedback.json in the cache folder, the owner's Dislike, OK and Like marks on papers in the last 30 days
-// (scripts/lib/feedback.ts); and digests.standouts.json, the marked papers with their mark day and note, for the build
-// (scripts/lib/standouts.ts). standouts --database <digests file> writes only that last file, for a build whose
-// entries come from the hosted files (staging's).
-// log sends one cloud run's log, .scout-logs/<date>.md, to <LIMINAL_URL>/api/sync/logs, where only the owner's page
-// reads it (shared/log-protocol.ts).
-// push-study sends each study in the study file that study.pulled.jsonl, beside it, does not hold, one request each, to
-// <LIMINAL_URL>/api/sync/study (shared/study-protocol.ts); a refused study is printed and the others still go.
-// pull-study replaces the study file and study.pulled.jsonl with every study the site holds, one per line: from D1
-// with --database (the token and ids of pull --database), else from the words files data/index.json names, which
-// anyone can read.
-// Requests are retried after 1, 2, 4, 8 and 16 s. Messages name lines, entries and ids, never a token or a file's text.
-// Environment: ACCESS_SYNC_ID and ACCESS_SYNC_SECRET (push, push-study and log), Access service token "sync", sent as CF-Access-Client-Id
-// and CF-Access-Client-Secret; CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID and D1_DATABASE_ID (pull --database; the
-// ids are kept out of the repository) and CLOUDFLARE_API_BASE, default https://api.cloudflare.com/client/v4;
-// LIMINAL_URL, default https://ivan.wiryadi.com/liminal-space (tests point it elsewhere); SYNC_RETRY_SECOND_MS as the
-// length of a second between retries, tests only.
+// Sync digests with the site
 import { randomBytes } from "node:crypto";
 import {
 	existsSync,
@@ -80,21 +49,13 @@ import { requestWithRetry, SyncFailure, siteBase } from "./site-requests.ts";
 
 const USAGE =
 	"usage: node scripts/deploy/sync.ts push <digests file> | pull [--database] <digests file> | standouts --database <digests file> | count --database | log <run id> <YYYY-MM-DD>.md | push-study <study file> | pull-study [--database] <study file>";
-// Cloudflare's API, for pull --database; CLOUDFLARE_API_BASE points tests at a stand-in.
 const DEFAULT_API_BASE = "https://api.cloudflare.com/client/v4";
-// The copy of the digests as last pulled or pushed, in the digests file's folder.
 const PULLED_NAME = "digests.pulled.js";
-// The ids of the entries with a read mark, as pull --database last read them, in the digests file's folder too.
 const READ_MARKS_NAME = "digests.read.json";
-// The body with no entries, '{"entries":[]}': every request body is this plus its entries and the commas between.
 const EMPTY_BODY_BYTES = Buffer.byteLength(JSON.stringify({ entries: [] }));
 
-// One entry push may send, with where it sits in the digests file for messages: line number and position in the
-// line, both counting from 1.
 export type Outgoing = { item: PushItem; line: number; position: number };
 
-// Every entry the pulled copy holds, each as its JSON text: an entry written the same way is unchanged.
-// A pulled line that doesn't load is skipped, which only means its entries are sent again.
 function pulledEntries(pulledText: string | null) {
 	const pulled = new Set<string>();
 	if (pulledText === null) {
@@ -111,8 +72,6 @@ function pulledEntries(pulledText: string | null) {
 	return pulled;
 }
 
-// The entries of `text` that `pulledText` (null when there is no pulled copy) doesn't hold as they are now: new ids,
-// and entries whose fields differ. File order. Throws "line <n> doesn't load ..." for a line that doesn't load.
 export function changedEntries(
 	text: string,
 	pulledText: string | null,
@@ -130,8 +89,7 @@ export function changedEntries(
 				"doesn't load (entries must be a list)",
 			);
 		}
-		// The site judges every date and entry with digests.ts check's own words, so each is sent as the file holds
-		// it, even one that isn't what the type says it should be.
+		// Site validates; send entries as-is
 		const date = digest.date as string;
 		const entries: unknown[] = digest.entries;
 		for (let k = 0; k < entries.length; k++) {
@@ -149,19 +107,18 @@ export function changedEntries(
 	return outgoing;
 }
 
-// Split what push sends into requests of at most MAX_ENTRIES (24) entries and a body under MAX_BODY_BYTES, in order.
 export function requestsOf(outgoing: Outgoing[]): Outgoing[][] {
 	const requests: Outgoing[][] = [];
 	let current: Outgoing[] = [];
 	let bodyBytes = EMPTY_BODY_BYTES;
 	for (const one of outgoing) {
 		const itemBytes = Buffer.byteLength(JSON.stringify(one.item));
-		// A comma goes before every entry but the first.
+		// A comma precedes later entries
 		let addedBytes = itemBytes;
 		if (current.length > 0) {
 			addedBytes += 1;
 		}
-		// Start a new request when this one is full. An entry too large for any request still goes, alone.
+		// New request when full
 		const full =
 			current.length === MAX_ENTRIES ||
 			bodyBytes + addedBytes >= MAX_BODY_BYTES;
@@ -180,7 +137,6 @@ export function requestsOf(outgoing: Outgoing[]): Outgoing[][] {
 	return requests;
 }
 
-// The site's answer as one result per entry sent, or null when it isn't that.
 function readResults(answer: unknown, count: number): PushResult[] | null {
 	if (!isJsonObject(answer) || !Array.isArray(answer.results)) {
 		return null;
@@ -205,11 +161,9 @@ function readResults(answer: unknown, count: number): PushResult[] | null {
 		}
 		return null;
 	}
-	// Each result has been checked to be one of the four kinds the protocol names.
 	return results as PushResult[];
 }
 
-// The text of an answer as JSON, or null when it isn't JSON.
 function parseAnswer(text: string): unknown {
 	try {
 		return JSON.parse(text);
@@ -218,7 +172,6 @@ function parseAnswer(text: string): unknown {
 	}
 }
 
-// Send one request's entries. Returns the site's results, one per entry sent.
 async function sendRequest(
 	url: string,
 	headers: Record<string, string>,
@@ -241,10 +194,9 @@ async function sendRequest(
 	return results;
 }
 
-// Replace a file whole: write a temporary file in the same folder, then rename it over the file, so an interrupted
-// run leaves the old file whole.
+// Write temp file, then rename
 function replaceFile(path: string, content: Buffer | string) {
-	// A random name no one can know ahead, opened with "wx": the open fails when anything is already at that path.
+	// wx refuses existing paths
 	const temporary = join(
 		dirname(path),
 		`.${basename(path)}.${randomBytes(8).toString("hex")}.tmp`,
@@ -253,7 +205,7 @@ function replaceFile(path: string, content: Buffer | string) {
 		writeFileSync(temporary, content, { flag: "wx" });
 		renameSync(temporary, path);
 	} catch (error) {
-		// EEXIST: the name was taken, so what is there isn't this run's to remove.
+		// EEXIST means someone else's file
 		if (errorCode(error) !== "EEXIST") {
 			rmSync(temporary, { force: true });
 		}
@@ -261,7 +213,6 @@ function replaceFile(path: string, content: Buffer | string) {
 	}
 }
 
-// How a refused entry is named after its place: " <id>" when it has a text id that keeps the message on one line.
 function refusedIdPart(entry: unknown) {
 	if (isJsonObject(entry) && hasText(entry.id)) {
 		if (!hasControlCharacter(entry.id)) {
@@ -271,8 +222,6 @@ function refusedIdPart(entry: unknown) {
 	return "";
 }
 
-// The digests file's bytes, and its pulled copy's text, null when there is none. A file that can't be read stops the
-// run with "can't read <file> (<error code>)".
 function readWithPulled(file: string, pulledPath: string) {
 	let bytes: Buffer;
 	try {
@@ -291,13 +240,11 @@ function readWithPulled(file: string, pulledPath: string) {
 	return { bytes: bytes, pulledText: pulledText };
 }
 
-// Send what changed since the last pull, print what the site did with each entry, then, when nothing was refused,
-// make the pulled copy a copy of the digests file.
 async function push(file: string, clientId: string, clientSecret: string) {
 	const pulledPath = join(dirname(file), PULLED_NAME);
 	const { bytes, pulledText } = readWithPulled(file, pulledPath);
 
-	// Every line must load before anything is sent.
+	// Every line must load first
 	let outgoing: Outgoing[];
 	try {
 		outgoing = changedEntries(bytes.toString("utf8"), pulledText);
@@ -350,8 +297,7 @@ async function push(file: string, clientId: string, clientSecret: string) {
 		`added ${added}, filled ${filled}, already there ${alreadyThere}, refused ${refused}`,
 	);
 
-	// A refused entry isn't on the site, so the pulled copy, which says what the site holds, stays as it was.
-	// exitCode, not exit(): exit() could cut off output that is still being written.
+	// Refusal keeps the old copy
 	if (refused > 0) {
 		process.exitCode = 1;
 		return;
@@ -359,9 +305,6 @@ async function push(file: string, clientId: string, clientSecret: string) {
 	replaceFile(pulledPath, bytes);
 }
 
-// ---- log ----
-
-// Send one run's log, dated `date` (the log file's name). A log the site would refuse for its size isn't sent.
 async function sendLog(
 	runId: string,
 	date: string,
@@ -397,12 +340,7 @@ async function sendLog(
 	console.log(`sent the log of run ${runId}, dated ${date}`);
 }
 
-// ---- pull ----
-
-// The digests text pull writes for hosted lines: one line per day, oldest day first, each day's entries in the
-// order given. `lines` are month files' lines (or database rows grouped by date), in hosted order.
 function digestsTextOf(lines: MonthLine[]): string {
-	// Each date's lines, in the order the lines give them.
 	const byDate = Map.groupBy(lines, (line) => line.date);
 	const dates = Array.from(byDate.keys()).sort();
 	let text = "";
@@ -413,10 +351,8 @@ function digestsTextOf(lines: MonthLine[]): string {
 	return text;
 }
 
-// A month file name from the index, as build-site.ts writes it: "months/<name>.json", nothing that leaves the folder.
 const MONTH_FILE_NAME = /^months\/[0-9A-Za-z._-]+\.json$/;
 
-// One month file's lines, each a date and a list of entries; null when the file isn't that.
 function monthFileLines(answer: unknown): MonthLine[] | null {
 	if (!isJsonObject(answer) || !Array.isArray(answer.lines)) {
 		return null;
@@ -435,8 +371,6 @@ function monthFileLines(answer: unknown): MonthLine[] | null {
 	return lines;
 }
 
-// Every line the hosted site holds: data/index.json, then each month file it names, oldest month first. The files
-// are what visitors get, so no token is needed.
 async function hostedLines(): Promise<MonthLine[]> {
 	const base = siteBase();
 	const get = { method: "GET", headers: {}, body: null };
@@ -472,10 +406,8 @@ async function hostedLines(): Promise<MonthLine[]> {
 	return lines;
 }
 
-// What pull --database needs from the environment: the API token, and the account and database ids.
 type DatabaseAccess = { token: string; accountId: string; databaseId: string };
 
-// An environment variable's value; an unset or empty one stops the run.
 function requiredEnvironment(name: string) {
 	const value = process.env[name] || "";
 	if (!value) {
@@ -484,7 +416,6 @@ function requiredEnvironment(name: string) {
 	return value;
 }
 
-// "2026-09" -> "2026-10", "2026-12" -> "2027-01".
 function nextMonth(month: string) {
 	const year = Number(month.slice(0, 4));
 	const monthNumber = Number(month.slice(5, 7));
@@ -494,14 +425,10 @@ function nextMonth(month: string) {
 	return `${month.slice(0, 4)}-${String(monthNumber + 1).padStart(2, "0")}`;
 }
 
-// One SQL statement's rows from D1, through Cloudflare's API.
 type DatabaseQuery = (sql: string, params: string[]) => Promise<unknown[]>;
 
-// What pull --database and count --database say when Cloudflare's API answers with something they can't read.
 const DATABASE_UNREADABLE = "Cloudflare's API answer can't be read";
 
-// The query function for D1 through Cloudflare's API with CLOUDFLARE_API_TOKEN: one statement's rows, from the API's
-// {"success": true, "result": [{"results": [...]}]}.
 function databaseQuery(access: DatabaseAccess): DatabaseQuery {
 	const apiBase = (process.env.CLOUDFLARE_API_BASE || DEFAULT_API_BASE).replace(
 		/\/+$/,
@@ -540,11 +467,7 @@ function databaseQuery(access: DatabaseAccess): DatabaseQuery {
 	};
 }
 
-// Every entry D1 holds: the first and last dates (each one row through the entries_date index), then one month at a
-// time through that index, in seq order within the month. Each row becomes a line of one entry; digestsTextOf joins a
-// day's rows.
 async function databaseLines(query: DatabaseQuery): Promise<MonthLine[]> {
-	// The date in a one-row answer such as [{"date": "2026-09-01"}], or null for an empty table.
 	const dateOf = (rows: unknown[]) => {
 		const row = rows[0];
 		if (!isJsonObject(row) || typeof row.date !== "string") {
@@ -594,8 +517,6 @@ async function databaseLines(query: DatabaseQuery): Promise<MonthLine[]> {
 	return lines;
 }
 
-// The owner's Dislike, OK and Like marks from FEEDBACK_DAYS days ago up to today, each with its entry, through the
-// feedback_date index and the entries' primary key.
 export async function databaseFeedback(
 	query: DatabaseQuery,
 ): Promise<FeedbackRow[]> {
@@ -623,7 +544,6 @@ export async function databaseFeedback(
 	return marks;
 }
 
-// The marked papers with their notes.
 export async function databaseStandouts(
 	query: DatabaseQuery,
 ): Promise<StandoutRow[]> {
@@ -651,8 +571,6 @@ export async function databaseStandouts(
 	return marked;
 }
 
-// The id of every entry D1 holds a read mark for, at any depth, sorted, read through `query` as databaseLines reads
-// the entries. pull --database writes them to digests.read.json beside the digests file, for bringing unread papers back later.
 export async function readMarkIds(query: DatabaseQuery): Promise<string[]> {
 	const ids: string[] = [];
 	for (const row of await query("SELECT entry_id FROM read_state", [])) {
@@ -664,10 +582,6 @@ export async function readMarkIds(query: DatabaseQuery): Promise<string[]> {
 	return ids.sort();
 }
 
-// How many of the scout's papers the database holds for `today` (a YYYY-MM-DD date in Asia/Jakarta): the entries dated
-// today whose type is "paper" and that are neither ad hoc nor the surprise pick, counted as digests.ts status counts
-// them, read with one query through the entries_date index. scout.yml runs it before the pull: a day with 10 or more
-// ends there.
 export async function countPapersToday(
 	query: DatabaseQuery,
 	today: string,
@@ -682,8 +596,7 @@ export async function countPapersToday(
 		if (entry === null) {
 			throw new SyncFailure(DATABASE_UNREADABLE);
 		}
-		// The same rule as digests.ts status: a paper added ad hoc is not one of the scout's, and the surprise paper
-		// is one on top of its topic papers.
+		// Ad hoc and surprise excluded
 		if (
 			isJsonObject(entry) &&
 			entry.type === "paper" &&
@@ -696,7 +609,6 @@ export async function countPapersToday(
 	return papers;
 }
 
-// The database's token and ids.
 function databaseAccessFromEnvironment(): DatabaseAccess {
 	return {
 		token: requiredEnvironment("CLOUDFLARE_API_TOKEN"),
@@ -705,14 +617,12 @@ function databaseAccessFromEnvironment(): DatabaseAccess {
 	};
 }
 
-// Print "papers today: <n>" for the database, with the same token and ids as pull --database.
 async function count() {
 	const access = databaseAccessFromEnvironment();
 	const papers = await countPapersToday(databaseQuery(access), jakartaToday());
 	console.log(`papers today: ${papers}`);
 }
 
-// The standouts command.
 async function pullStandouts(file: string) {
 	const access = databaseAccessFromEnvironment();
 	const rows = await databaseStandouts(databaseQuery(access));
@@ -720,10 +630,8 @@ async function pullStandouts(file: string) {
 	console.log(`wrote ${rows.length} marked papers`);
 }
 
-// Replace the digests file with what the site holds (the hosted files, or the database with --database), whatever it
-// held, then make the pulled copy the same.
 async function pull(file: string, fromDatabase: boolean) {
-	// The token and the two ids are checked before anything is read.
+	// Check ids before reading
 	let access: DatabaseAccess | null = null;
 	if (fromDatabase) {
 		access = databaseAccessFromEnvironment();
@@ -746,25 +654,22 @@ async function pull(file: string, fromDatabase: boolean) {
 	const text = digestsTextOf(lines);
 	replaceFile(file, text);
 	replaceFile(pulledPath, text);
-	// Only the database holds read marks; the hosted files never do.
+	// Only D1 holds read marks
 	if (readIds !== null) {
 		replaceFile(
 			join(dirname(file), READ_MARKS_NAME),
 			`${JSON.stringify(readIds)}\n`,
 		);
 	}
-	// The scout and Jev read the recent likes and dislikes from the cache folder; they live only in the database.
 	if (feedbackRows !== null) {
 		const feedback = feedbackFileOf(feedbackRows);
 		mkdirSync(dirname(feedbackPath()), { recursive: true });
 		replaceFile(feedbackPath(), `${JSON.stringify(feedback, null, 2)}\n`);
 	}
-	// The build publishes these.
 	if (standoutRows !== null) {
 		replaceFile(standoutsPath(file), `${JSON.stringify(standoutRows)}\n`);
 	}
 
-	// Count what was written: entries, and days (one line each).
 	let entryCount = 0;
 	const dates = new Set<string>();
 	for (const line of lines) {
@@ -774,15 +679,10 @@ async function pull(file: string, fromDatabase: boolean) {
 	console.log(`pulled ${entryCount} entries over ${dates.size} days`);
 }
 
-// ---- studies ----
-
-// The copy of the study file as last pulled or pushed, in the study file's folder.
 const STUDY_PULLED_NAME = "study.pulled.jsonl";
-// Studies a request to D1 reads at a time, and public study files fetched at a time.
 const STUDY_ROWS_PER_QUERY = 200;
 const STUDY_FETCHES_AT_A_TIME = 8;
 
-// The text of a study file's line as every copy writes it, or null when the line is not a study.
 function studyLineOf(text: string): { id: string; line: string } | null {
 	const study = parseAnswer(text);
 	if (!isJsonObject(study) || typeof study.id !== "string") {
@@ -791,7 +691,6 @@ function studyLineOf(text: string): { id: string; line: string } | null {
 	return { id: study.id, line: JSON.stringify(study) };
 }
 
-// The studies a file holds, in file order; a missing file holds none, a line that is not a study stops the run.
 function studiesOf(file: string): { id: string; line: string }[] {
 	let text: string;
 	try {
@@ -818,9 +717,6 @@ function studiesOf(file: string): { id: string; line: string }[] {
 	return studies;
 }
 
-// Send the studies changed since the last pull-study to <LIMINAL_URL>/api/sync/study, one per request. A study the
-// site refuses, or one over MAX_STUDY_BYTES, is reported and the others still go; the pulled copy becomes the study
-// file only when none was refused.
 export async function pushStudies(
 	studyFile: string,
 	clientId: string,
@@ -884,7 +780,6 @@ export async function pushStudies(
 	replaceFile(pulledPath, readFileSync(studyFile));
 }
 
-// Every study D1 holds, in id order, a page of STUDY_ROWS_PER_QUERY rows at a time through the primary key.
 async function databaseStudies(
 	query: DatabaseQuery,
 ): Promise<{ id: string; line: string }[]> {
@@ -914,8 +809,6 @@ async function databaseStudies(
 	}
 }
 
-// Every study the public site holds: data/index.json, then the words file it names for each studied entry. The files
-// are what visitors get, so no token is needed.
 async function hostedStudies(): Promise<{ id: string; line: string }[]> {
 	const base = siteBase();
 	const get = { method: "GET", headers: {}, body: null };
@@ -974,8 +867,6 @@ async function hostedStudies(): Promise<{ id: string; line: string }[]> {
 	return studies;
 }
 
-// Replace the study file with every study the site holds, one per line, in id order: from D1 with fromDatabase, else
-// from the public study files. The pulled copy becomes the same.
 export async function pullStudies(
 	studyFile: string,
 	fromDatabase: boolean,
@@ -998,10 +889,9 @@ export async function pullStudies(
 	console.log(`pulled ${studies.length} studies`);
 }
 
-// Check the command line, then push or pull. A SyncFailure is printed as one line with exit code 1.
 async function main(args: string[]) {
 	const command = args[0];
-	// count takes no file: it only reads the database.
+	// count takes no file
 	if (command === "count") {
 		if (args.length !== 2 || args[1] !== "--database") {
 			console.error(USAGE);
@@ -1030,7 +920,6 @@ async function main(args: string[]) {
 	const isPullStudy = command === "pull-study" && args.length === 2;
 	const isDatabasePullStudy =
 		command === "pull-study" && args.length === 3 && args[1] === "--database";
-	// log's date is its file's name, YYYY-MM-DD.md.
 	const runId = args[1] || "";
 	const logName = LOG_FILE_NAME.exec(basename(file || ""));
 	let logDate = "";
@@ -1042,7 +931,6 @@ async function main(args: string[]) {
 		args.length === 3 &&
 		RUN_ID.test(runId) &&
 		logDate !== "";
-	// An option where the digests file goes, as in "pull --database" with no file, is a wrong command line.
 	if (
 		file === undefined ||
 		file.startsWith("--") ||
@@ -1072,7 +960,6 @@ async function main(args: string[]) {
 			await pullStandouts(file);
 			return;
 		}
-		// The token is checked before any file is read.
 		const clientId = process.env.ACCESS_SYNC_ID;
 		const clientSecret = process.env.ACCESS_SYNC_SECRET;
 		if (!clientId || !clientSecret) {
@@ -1098,7 +985,6 @@ async function main(args: string[]) {
 	}
 }
 
-// Run only when called as a script, not when imported.
 if (import.meta.main) {
 	await main(process.argv.slice(2));
 }

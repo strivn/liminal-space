@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-// The page's data files: which page this is, where its files are, the index and the month loader (site/page/data.ts).
 import { afterEach, expect, test, vi } from "vitest";
 import { FIELD_CAPS } from "../../shared/entry-checks.ts";
 import { OPENALEX_CAPS } from "../../shared/openalex.ts";

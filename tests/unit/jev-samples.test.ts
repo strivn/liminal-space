@@ -1,14 +1,3 @@
-// Unit tests for scripts/scout/plan/jev-samples.ts's samplesPart: which candidates a topic samples, and the limits that keep the
-// samples well inside the log's size limit. The interests
-// text and today are fixed here, so an edit to the owner's topics or the date the tests run on changes nothing.
-// Rules:
-// - The samples come from the candidate pool as the run leaves it: a topic's candidates are the scored pool records
-//   search.ts offers for that topic (found by its searches, first submitted in the 60 days ending today or on a
-//   conference list), ranked by Jev alone (weighted score, then confidence).
-// - The samples stay well inside the log's size limit: sync.ts log refuses a log over 65,536 bytes, which loses the
-//   whole run's log, and a day can hold two runs. So a title is cut to 90 characters and a topic lists at most 10
-//   doubtful candidates, then says how many more there are.
-
 import assert from "node:assert/strict";
 import { test } from "vitest";
 import { samplesPart } from "../../scripts/scout/plan/jev-samples.ts";
@@ -16,7 +5,6 @@ import type { Pool, PoolRecord } from "../../scripts/scout/plan/pool.ts";
 
 const TODAY = "2026-11-02";
 const YESTERDAY = "2026-11-01";
-// Eight topics with their weights, as many as interests.md has, written as its "Topics" section writes them.
 const INTERESTS = [
 	"## Topics, highest priority first",
 	"1. Risks of AI (weight 1.00): honesty, deception",
@@ -32,7 +20,7 @@ const INTERESTS = [
 	"",
 ].join("\n");
 
-// One scored candidate of topic 1 at `rank` (1 = highest): each next rank 0.05 lower; confidence 0.9 unless given.
+// Each rank scores 0.05 lower
 function candidate(rank: number, fields: Partial<PoolRecord> = {}): PoolRecord {
 	return Object.assign(
 		{
@@ -54,7 +42,6 @@ function candidate(rank: number, fields: Partial<PoolRecord> = {}): PoolRecord {
 	);
 }
 
-// A pool of the given candidates, by id.
 function poolOf(records: PoolRecord[]): Pool {
 	const pool: Pool = {};
 	for (const record of records) {
@@ -63,12 +50,10 @@ function poolOf(records: PoolRecord[]): Pool {
 	return pool;
 }
 
-// Ranks 1 to `count`.
 function ranks(count: number): number[] {
 	return Array.from({ length: count }, (_, index) => index + 1);
 }
 
-// The samples part's lines of one topic, from its "#### <topic>:" heading up to the next topic.
 function topicLines(part: string, topic: string): string[] {
 	const lines = part.split("\n").filter((line) => line.trim() !== "");
 	const start = lines.findIndex((line) => line.startsWith(`#### ${topic}:`));
@@ -83,7 +68,6 @@ function topicLines(part: string, topic: string): string[] {
 	return found;
 }
 
-// The titles of the sample lines under one label ("Highest:", "Lowest:", ...), and any "- and N more" line as it is.
 function under(lines: string[], label: string): string[] {
 	const start = lines.indexOf(label);
 	assert.notEqual(start, -1, `a "${label}" line in:\n${lines.join("\n")}`);
@@ -125,8 +109,7 @@ test("Candidates scored on earlier days still give samples", () => {
 	]);
 });
 
-// Rank 13 scores lowest of all, so "Lowest" would show it if it counted. 2026-09-02 is 61 days before TODAY, past
-// search.ts's 60 days; a paper of that date on a conference list still counts.
+// 61 days before TODAY
 test("A paper submitted more than 60 days ago is left out of the samples, and one of the same date on a conference list stays", () => {
 	const old = candidate(13, {
 		published: "2026-09-02",
@@ -186,7 +169,7 @@ test("A topic with few scored candidates shows each once, with its score, confid
 });
 
 test("A run whose scoring failed says so in place of the samples", () => {
-	// Candidates search.ts found that Jev has not scored: no score, confidence, weighted score or day.
+	// Unscored candidates
 	const unscored = ranks(2).map((rank) => {
 		const record = candidate(rank);
 		delete record.weighted;
@@ -212,7 +195,7 @@ test("A topic with no scored candidate says so", () => {
 	]);
 });
 
-// Ranks 10 to 24 are doubtful: neither among the 3 highest nor the 3 lowest of 40.
+// Ranks 10 to 24 doubtful
 test("A topic with 15 doubtful candidates lists 10 and counts the rest", () => {
 	const pool = poolOf(
 		ranks(40).map((rank) => {
@@ -234,7 +217,7 @@ test("A topic with 15 doubtful candidates lists 10 and counts the rest", () => {
 	);
 });
 
-// The worst day the limits allow for: 200 candidates in each topic, every one doubtful, every title 300 characters.
+// Worst day the limits allow
 test("A full day of long titles keeps the samples under 20,000 bytes, with each title cut to 90 characters", () => {
 	const records: PoolRecord[] = [];
 	for (const topic of [1, 2, 3, 4, 5, 6, 7, 8]) {

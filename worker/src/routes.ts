@@ -1,4 +1,3 @@
-// The Worker's routing: a route table, and the checks every request passes in order before its handler runs.
 import {
 	checkConnectorToken,
 	checkOwnerToken,
@@ -22,8 +21,6 @@ export type Route = {
 	methods: Partial<Record<Method, { handler: Handler }>>;
 };
 
-// The route's token check: null when it passed, else the refusal. A refused connector is 401, which tells it to sign in
-// again; a refusal because Access's keys can't be fetched is 503 "try again" for every route.
 async function refuseAccess(
 	route: Route,
 	request: Request,
@@ -54,9 +51,6 @@ async function refuseAccess(
 	return null;
 }
 
-// Answer a request through its route, checking in order: the exact path (404, so no token is checked for an unknown
-// one), the method (405 with Allow), the route's token, then for every owner POST the header "X-Liminal: 1" and the
-// site's Origin, which a form or script on another site can't both send. The handler runs only after all of them.
 export async function dispatch(
 	routes: Route[],
 	request: Request,

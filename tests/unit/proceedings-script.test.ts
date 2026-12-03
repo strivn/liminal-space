@@ -1,7 +1,3 @@
-// Unit tests for the program scripts/scout/proceedings/proceedings.ts, run as the scout runs it: the papers search.ts kept in the cache's
-// proceedings.json, or Crossref's records from a stand-in on 127.0.0.1, appended to a digests file in a folder of the
-// test's own. Nothing here contacts a conference site or Crossref. The runs are independent, so they all start together
-// before the tests that read their outcomes.
 import { execFile } from "node:child_process";
 import {
 	mkdirSync,
@@ -26,7 +22,6 @@ const WORK = mkdtempSync(join(tmpdir(), "liminal-unit-proceedings-script-"));
 
 type Result = { code: number; stdout: string; stderr: string };
 
-// proceedings.ts with the given arguments in `dir`, its cache folder `dir`/cache, Crossref at `crossref` when given.
 async function proceedings(
 	dir: string,
 	args: string[],
@@ -50,7 +45,6 @@ async function proceedings(
 	}
 }
 
-// A paper as proceedings.json keeps it.
 function kept(n: number) {
 	return {
 		id: `doi:10.56553/popets-2026-000${n}`,
@@ -71,8 +65,6 @@ const OLD_LINE =
 
 let counter = 0;
 
-// A folder for one run, with a digests file holding `content` and proceedings.json holding `papers` (a paper null for
-// a title not found), or `json` as it is.
 function setup(
 	content: string,
 	papers: (ReturnType<typeof kept> | null)[] = [],
@@ -94,7 +86,6 @@ function setup(
 	return { dir: dir, file: file };
 }
 
-// The entries of every line the file holds after its first.
 function appendedLines(file: string) {
 	return readFileSync(file, "utf8")
 		.trimEnd()
@@ -103,7 +94,6 @@ function appendedLines(file: string) {
 		.map((each) => JSON.parse(each.slice("digest(".length, -");".length)));
 }
 
-// A Crossref stand-in answering /works/<doi> with the record `records` holds under the DOI, else 404; 500 for `broken`.
 async function crossrefStandIn(
 	records: Record<string, unknown>,
 	broken = false,
@@ -136,7 +126,6 @@ const record = (title: string, date: number[]) => ({
 	published: { "date-parts": [date] },
 });
 
-// A command line the program refuses: what it is, its arguments (FILE for the digests file) and what it says.
 const REFUSED: [string, string[], string][] = [
 	[
 		"nothing but a file",
@@ -218,8 +207,6 @@ const REFUSED: [string, string[], string][] = [
 		'--crossref takes only "doi:<doi>" ids, got url:https://example.com/p',
 	],
 ];
-
-// ---- The runs ----
 
 const outcomes: {
 	papers?: {

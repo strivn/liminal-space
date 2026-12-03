@@ -1,8 +1,3 @@
-// Prepare the words of Chinese entries for study.
-// Usage: node scripts/scout/study/study.ts <digests file> <study file>                  today's Chinese entries
-//        node scripts/scout/study/study.ts <digests file> <study file> --since <date>   every Chinese entry from <date>
-// The study file holds one Study per line (shared/study-protocol.ts); entries already in it are skipped.
-// Tests set STUDY_SDK (the model's stand-in) and CEDICT_URL (the dictionary's address).
 import { appendFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -43,7 +38,6 @@ const HAN = /\p{Script=Han}/u;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const FIELDS = ["title", "description"] as const;
 
-// At most this many entries go to the model in one run.
 export const MAX_ENTRIES_PER_RUN = 10;
 
 export type StudyRunReport = {
@@ -52,15 +46,12 @@ export type StudyRunReport = {
 	skipped: string[];
 };
 
-// The run's dictionary could not be loaded, so nothing was studied.
 export class DictionaryUnavailable extends Error {}
 
-// An entry is Chinese when its title has a Han character.
 export function isChinese(entry: JsonObject): boolean {
 	return typeof entry.title === "string" && HAN.test(entry.title);
 }
 
-// The ids in a study file; a missing file holds none.
 function studiedIds(studyFile: string): Set<string> {
 	let text = "";
 	try {
@@ -84,7 +75,6 @@ function studiedIds(studyFile: string): Set<string> {
 	return ids;
 }
 
-// The Chinese entries of the digest lines dated since or later, newest line first.
 function chineseEntries(digestsFile: string, since: string): JsonObject[] {
 	const stop = (line: number, problem: string): never => {
 		throw new Error(`${digestsFile} line ${line} ${problem}`);
@@ -115,7 +105,6 @@ type Studied =
 	  }
 	| { problems: string[] };
 
-// Study one entry: ask the model for the words, cut them from the stored text, take pinyin and meanings from the dictionaries.
 async function studyOne(
 	entry: JsonObject,
 	dictionary: Dictionary,
@@ -202,7 +191,6 @@ async function studyOne(
 	};
 }
 
-// Study the Chinese entries dated from since that the study file lacks, and append them to it.
 export async function studyEntries(
 	digestsFile: string,
 	studyFile: string,

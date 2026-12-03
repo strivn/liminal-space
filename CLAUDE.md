@@ -31,17 +31,24 @@ The daily run, in the order `scout.yml` runs it:
 3. `newsfeed.ts` reads `feeds.json`, `digests.ts add` appends its items and `describe.ts` copies the descriptions of
    items that came without one, while `search.ts` fills the candidate pool.
 4. `score.ts` scores the pool.
-5. `scout.ts` runs the scout, which adds papers and items through `arxiv.ts`, `proceedings.ts`, `paper.ts`, `surprise.ts`
-   and `digests.ts`, and enriches them with `first-page.ts`, `figure.ts`, `describe.ts` and `fulltext.sh`.
-6. `abstracts.ts` adds Semantic Scholar's abstract to the day's DOI papers that came without one, and `camera-ready.ts`
+5. The owner's read marks and `feedback.json` are removed, then `scout.ts` runs the scout, which adds papers and items
+   through `arxiv.ts`, `proceedings.ts`, `paper.ts`, `surprise.ts` and `digests.ts`, and enriches them with
+   `first-page.ts`, `figure.ts`, `describe.ts` and `fulltext.sh`. Steps 1-5 are the job `scout`, which holds no secret
+   after the session. It packs `site/digests.js`, `site/study.jsonl`, their pulled copies, `.cache/` and
+   `.scout-logs/` (regular files only) into one tar file, encrypts it for a key only `publish` holds, and uploads it as an
+   artifact.
+6. The job `publish` runs on a fresh checkout and is the only one holding the sync, Semantic Scholar and study secrets.
+   It decrypts the tar file, unpacks it into a temporary folder, refuses it if it holds anything but files and folders, and copies
+   only those paths into place. `study.ts` studies the day's Chinese entries, `abstracts.ts` adds Semantic Scholar's abstract to the day's DOI papers that came without one, and `camera-ready.ts`
    links each of today's papers, venue or not, to its published version in the proceedings files of `interests.md`
    (a match needs the normalised title and the first author's surname; on Mondays every paper with a venue and none
    yet is checked too). `versions.ts` adds the published PDF and the preprint of today's papers (every paper that lacks
    them on Mondays), newest first, and stops starting papers after 30 minutes. `topics.ts` adds OpenAlex's topics and keywords to the papers of the last 30 days (every
-   paper on Mondays). Then `sync.ts push` sends the new lines to D1, `.cache/` is saved without `feedback.json`, and
-   `sync.ts log` sends the scout's log. `add.yml` runs `versions.ts` and `topics.ts` on the papers a connector
+   paper on Mondays). Then `sync.ts push` sends the new lines to D1, `push-study` the studies, `.cache/` is saved
+   (after a session that succeeded), `sync.ts log` sends the scout's log, and the artifact is deleted, since anyone
+   signed in to GitHub can download a public repository's artifacts. `add.yml` runs `versions.ts` and `topics.ts` on the papers a connector
    request added, before its push.
-7. A last job calls `deploy.yml`, which applies the D1 migrations (before the pull, so a table a migration adds can be
+7. After a push was tried, a last job calls `deploy.yml`, which applies the D1 migrations (before the pull, so a table a migration adds can be
    read at once), runs `sync.ts pull` and `build-site.ts`, and deploys the page. The pull also writes the marked papers
    (`digests.standouts.json`, beside `digests.js`), which the build publishes with their notes as `data/selected.json`;
    marks and notes reach the public page with the next deploy.

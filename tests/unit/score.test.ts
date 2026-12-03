@@ -1,13 +1,9 @@
-// Unit tests for the exports of scripts/scout/score.ts: reading each topic's
-// weight from interests.md, and the weighted score. Expected values are worked out by hand in the comments.
-
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "vitest";
 import { topicWeights } from "../../scripts/scout/plan/pool.ts";
 import { weightedScore } from "../../scripts/scout/score.ts";
 
-// The repo's own interests.md, as the owner wrote it on 2026-10-27.
 const INTERESTS = readFileSync(
 	new URL("../../interests.md", import.meta.url),
 	"utf8",
@@ -70,12 +66,10 @@ test("The weighted score is the score times the sum of each topic's probability 
 		],
 		none: 0.75,
 	};
-	// 3 x (0.5 x 1.00 + 0.3 x 0.90 + 0.2 x 0.75) = 3 x 0.92 = 2.76
 	assert.ok(
 		Math.abs(
 			weightedScore(3, { t1: 0.5, t6: 0.3, none: 0.2 }, weights) - 2.76,
 		) < 1e-9,
 	);
-	// A score of 0 is 0 whatever the topic.
 	assert.equal(weightedScore(0, { t1: 1 }, weights), 0);
 });

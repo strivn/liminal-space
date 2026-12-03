@@ -1,5 +1,3 @@
-// How the site stores takeaways: edits, deletes, refusals and the rows each change reads, run against the Worker's own
-// code and a local D1, and its answers over a SQLite stand-in for D1.
 import assert from "node:assert/strict";
 import { afterAll, beforeAll, beforeEach, describe, test } from "vitest";
 import { isJsonObject } from "../../shared/narrow.ts";
@@ -74,7 +72,6 @@ beforeEach(async () => {
 	]);
 });
 
-// A takeaway as the page saves it, apart from what a test changes.
 function pageSave(
 	id: string,
 	text: string,
@@ -90,7 +87,6 @@ function pageSave(
 	};
 }
 
-// A takeaway row the connector saved from claude.ai at CREATED.
 async function storeTakeaway(
 	id: string,
 	entryId: string,
@@ -115,7 +111,6 @@ async function rowsOf(entryId: string) {
 	return answer.results.filter(isJsonObject);
 }
 
-// The refusal the Worker's check throws for `body`, or a failure when it takes the body.
 function refusalOf(body: unknown): BodyProblem {
 	try {
 		checks.takeawayChangeOf(body);
@@ -217,7 +212,7 @@ describe("a delete reaches only its own entry's takeaway", () => {
 });
 
 describe("a takeaway change reads only the rows it touches", () => {
-	// 2,000 takeaways on 2,000 other entries, from one statement.
+	// 2,000 takeaways, one statement
 	async function fillTakeaways() {
 		await worker.db
 			.prepare(
@@ -443,7 +438,7 @@ describe("the owner's takeaways route answers over HTTP", () => {
 });
 
 describe("propose_takeaway saves from a chat, and caps its text as the owner's route does", () => {
-	// One JSON-RPC tools/call to the connector over a SQLite D1 holding the entry arxiv:2610.00001.
+	// One tools/call over SQLite D1
 	async function propose(args: Record<string, unknown>) {
 		const mcp = await workerModule<{
 			answerMcp(

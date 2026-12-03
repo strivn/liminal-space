@@ -1,7 +1,3 @@
-// Unit tests for scripts/deploy/build-site.ts's versioned addresses: a browser keeps app.js, style.css, KaTeX and the fonts for a year, so every
-// address the page and its stylesheets use for them must change when, and only when, the file behind it changes.
-// The script runs on a copy of site/ (LIMINAL_SITE), built twice, the second time after one change.
-
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -30,7 +26,6 @@ afterEach(() => {
 	}
 });
 
-// A copy of site/ without its digests and figures, a digests file with one line, and a build of them.
 function siteCopy() {
 	const folder = fs.mkdtempSync(path.join(os.tmpdir(), "liminal-build-test-"));
 	folders.push(folder);
@@ -44,7 +39,6 @@ function siteCopy() {
 	return { site: site, digests: digests, dist: path.join(folder, "dist") };
 }
 
-// Build the copy and return the addresses its page, its stylesheet and KaTeX's stylesheet use, each file's in order.
 function build(copy: ReturnType<typeof siteCopy>) {
 	execFileSync(process.execPath, [SCRIPT, copy.digests, copy.dist], {
 		env: { ...process.env, LIMINAL_SITE: copy.site },
@@ -64,7 +58,6 @@ function build(copy: ReturnType<typeof siteCopy>) {
 	};
 }
 
-// The addresses that differ between two builds' lists, as "before -> after".
 function changed(before: string[], after: string[]) {
 	assert.equal(before.length, after.length);
 	return before
@@ -101,7 +94,6 @@ test("a changed page font gets a new address, and so does style.css naming it", 
 	);
 	const after = build(copy);
 	assert.equal(changed(before.style, after.style).length, 1);
-	// The page's font preload changes with the font and stays the address style.css asks for, so the preload is used.
 	const page = changed(before.html, after.html);
 	assert.equal(page.length, 2, page.join("\n"));
 	assert.match(page[0] || "", /^fonts\/Manrope-Variable-latin\.woff2\?v=/);
@@ -114,7 +106,6 @@ test("a changed page font gets a new address, and so does style.css naming it", 
 	assert.deepEqual(changed(before.katex, after.katex), []);
 });
 
-// The address app.js's import() asks for the Markdown renderer at, in the built page.
 function rendererAddress(copy: ReturnType<typeof siteCopy>) {
 	build(copy);
 	const script = fs.readFileSync(
@@ -150,8 +141,6 @@ test("the built site holds the Claude icon", () => {
 	);
 });
 
-// The staging strip shows the commit it names, so the option takes a commit id and nothing else
-// that could reach the page's HTML.
 test("security: --staging refuses anything but a commit id, and builds nothing", () => {
 	const copy = siteCopy();
 	for (const commit of ['<b onmouseover="x">', "develop", "5ec760"]) {
@@ -177,7 +166,6 @@ test("security: --staging refuses anything but a commit id, and builds nothing",
 	}
 });
 
-// Build the copy, as staging's when a commit is given; the built folder.
 function builtFolder(copy: ReturnType<typeof siteCopy>, commit?: string) {
 	let staging: string[] = [];
 	if (commit !== undefined) staging = ["--staging", commit];
@@ -189,7 +177,6 @@ function builtFolder(copy: ReturnType<typeof siteCopy>, commit?: string) {
 	return copy.dist;
 }
 
-// The headers Cloudflare gives each file the build serves, by its address, from every _headers rule that matches it.
 function servedHeaders(dist: string) {
 	const rules: { path: RegExp; headers: string[] }[] = [];
 	for (const line of fs
@@ -220,7 +207,6 @@ function servedHeaders(dist: string) {
 	return served;
 }
 
-// Whether robots.txt lets a robot read an address: its own group or else "*", and the longest matching rule wins.
 function robotMayRead(robots: string, agent: string, address: string) {
 	const groups: { agents: string[]; rules: [boolean, string][] }[] = [];
 	let readingAgents = false;
@@ -293,13 +279,10 @@ test("security: every file of a public or a staging build is served with nosniff
 	}
 });
 
-// The key Claude's replies are paid with lives in the Worker alone, so a file the build would
-// publish that holds one stops the build, whatever the file is.
 test("privacy: the build fails when any published file holds an Anthropic API key", () => {
 	const key = "sk-ant-api03-0123456789abcdefABCDEF_-0123456789abcdef";
 	for (const file of ["app.js", "katex/katex.min.css", "fonts/NOTICE.txt"]) {
 		const copy = siteCopy();
-		// The file is one the page's own folders hold, or a new one in them.
 		const planted = path.join(copy.site, file);
 		fs.mkdirSync(path.dirname(planted), { recursive: true });
 		fs.appendFileSync(planted, `\n/* ${key} */\n`);
@@ -320,9 +303,6 @@ test("privacy: the build fails when any published file holds an Anthropic API ke
 	}
 });
 
-// ---- The data the build writes ----
-
-// One digest line, ending in a line break.
 function line(date: string, entries: unknown[]) {
 	return `digest(${JSON.stringify({ date: date, entries: entries })});\n`;
 }
@@ -355,7 +335,6 @@ function newsOn(n: number, date: string, extra: Record<string, unknown> = {}) {
 
 type Copy = ReturnType<typeof siteCopy>;
 
-// A build of `copy` that may fail: its exit code and stderr. Builds run side by side where they are independent.
 async function tryBuild(copy: Copy) {
 	try {
 		await promisify(execFile)(
@@ -374,7 +353,6 @@ async function tryBuild(copy: Copy) {
 
 const dataOf = (copy: Copy) => path.join(copy.dist, "liminal-space", "data");
 
-// Every file under a folder, relative to it, with its text.
 function filesUnder(folder: string): Record<string, string> {
 	const found: Record<string, string> = {};
 	for (const entry of fs.readdirSync(folder, {
@@ -406,12 +384,10 @@ test("the build writes the index, month files and public Markdown, a pull of the
 			october,
 		]);
 	fs.writeFileSync(copy.digests, first);
-	// Files the build must not publish.
 	fs.writeFileSync(path.join(copy.site, "digests.js"), "secret\n");
 	fs.writeFileSync(path.join(copy.site, "digests.pulled.js"), "secret\n");
 	assert.equal((await tryBuild(copy)).code, 0);
 
-	// The index: each day once, newest first, entries in file order, each day naming its month's file.
 	const index = JSON.parse(
 		fs.readFileSync(path.join(dataOf(copy), "index.json"), "utf8"),
 	);
@@ -427,7 +403,6 @@ test("the build writes the index, month files and public Markdown, a pull of the
 	assert.equal(index.days[0].month, "2026-10");
 	assert.deepEqual(Object.keys(index.months).sort(), ["2026-09", "2026-10"]);
 
-	// A month file holds that month's lines with every field of every entry.
 	const before = MONTHS()(copy);
 	assert.equal(before.length, 2);
 	const monthFile = JSON.parse(
@@ -440,7 +415,6 @@ test("the build writes the index, month files and public Markdown, a pull of the
 		},
 	]);
 
-	// Only what the page needs is published.
 	for (const file of Object.keys(filesUnder(copy.dist))) {
 		assert.ok(
 			!/(^|\/)(digests(\.pulled)?\.js|tsconfig[^/]*\.json)$|\.ts$/.test(file),
@@ -453,7 +427,6 @@ test("the build writes the index, month files and public Markdown, a pull of the
 		);
 	}
 
-	// The public Markdown quotes a description split by a lone carriage return, line by line.
 	const markdown = fs.readFileSync(
 		path.join(copy.dist, "liminal-space", "digests", "2026-10-04.md"),
 		"utf8",
@@ -467,7 +440,6 @@ test("the build writes the index, month files and public Markdown, a pull of the
 		"no line of the Markdown starts as the entry's text did",
 	);
 
-	// Pulling the built site gives a digests file that builds the same data.
 	const site = await serve((incoming, out) => {
 		const file = path.join(
 			copy.dist,
@@ -490,7 +462,6 @@ test("the build writes the index, month files and public Markdown, a pull of the
 	assert.equal((await tryBuild(pulled)).code, 0);
 	assert.deepEqual(filesUnder(dataOf(pulled)), filesUnder(dataOf(copy)));
 
-	// A rebuild after a new October line renames October's file only, and leaves no file of the earlier build.
 	fs.writeFileSync(
 		copy.digests,
 		first + line("2026-10-05", [paperOn(4, "2026-10-05")]),
@@ -542,7 +513,6 @@ test("an empty digests file builds an empty index, lines of one date make one da
 	);
 	assert.equal(emptied?.code, 0);
 	assert.equal(merged?.code, 0);
-	// Several lines of one date are one day in the index, its entries in file order.
 	const days = JSON.parse(
 		fs.readFileSync(path.join(dataOf(joined), "index.json"), "utf8"),
 	).days;
@@ -575,13 +545,9 @@ test("an empty digests file builds an empty index, lines of one date make one da
 			what,
 		);
 	});
-	// The earlier build in the first failed copy's dist is as it was.
 	assert.deepEqual(filesUnder((copies[0] as Copy).dist), kept);
 });
 
-// ---- The Markdown digests the build writes for agents ----
-
-// A digests file line for one day.
 function digestLine(date: string, entries: object[]): string {
 	return `digest(${JSON.stringify({ date: date, entries: entries })});`;
 }
@@ -673,7 +639,6 @@ test("security: a line whose date isn't a real day stops the build before any fi
 	}
 });
 
-// Build a copy with `rows` as its marked papers.
 function buildSelected(
 	copy: ReturnType<typeof siteCopy>,
 	rows: unknown,
@@ -725,7 +690,6 @@ test("privacy: the site data holds no comment, takeaway, tag, like or read mark 
 		feedback: "OWNER-LIKE-7f3a",
 		read: "OWNER-READ-7f3a",
 	};
-	// The owner's other files beside the digests file and in the cache folder.
 	const files = {
 		read: "arxiv:OWNER-READ-FILE-7f3a",
 		liked: "arxiv:OWNER-LIKED-FILE-7f3a",

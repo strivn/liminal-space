@@ -1,6 +1,3 @@
-// Tests of scripts/scout/surprise.ts run as the scout runs it: Quanta's API and pages, Nature's feed and pages, arXiv and
-// Crossref as stand-ins on 127.0.0.1, a digests file in a temp folder, the exit code and what it prints.
-
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -16,7 +13,7 @@ import {
 } from "./run-script.ts";
 
 const SURPRISE = scriptPath("scout/surprise.ts");
-// Today in the runs; the last 7 days are 2026-10-06 to 2026-10-12.
+// Window starts 2026-10-06
 const TODAY = "2026-10-12";
 
 afterEach(closeServers);
@@ -24,25 +21,18 @@ afterAll(removeTempFolders);
 
 type Answer = { status?: number; type?: string; body: string };
 
-// A Quanta post: its address is the stand-in's base and `path`, or `absolute` when it names another site.
 type Post = { date: string; path: string; title: string; absolute?: string };
 type NatureItem = { path: string; title: string; date: string };
 
-// What the stand-in serves. Filled in after the server starts, since the stories' addresses hold its port.
 type World = {
 	posts: Post[];
 	nature: NatureItem[];
-	// Story pages by path, under /quanta-site or /nature-site.
 	pages: Record<string, string>;
-	// arXiv's primary category and first day by id.
 	arxiv: Record<string, { category: string; published: string }>;
-	// Crossref's records by DOI: the journal and day, or a status.
 	crossref: Record<string, { journal: string; day: string } | number>;
-	// A status that replaces a whole service's answer.
 	quantaStatus: number | null;
 	natureStatus: number | null;
 	arxivStatus: number | null;
-	// Story page paths that answer a status.
 	pageStatus: Record<string, number>;
 };
 
@@ -60,7 +50,6 @@ function emptyWorld(): World {
 	};
 }
 
-// A page of story text linking these addresses.
 function pageLinking(...links: string[]): string {
 	const paragraphs = links.map((href) => `<p><a href="${href}">link</a></p>`);
 	return `<html><body><article>${paragraphs.join("")}</article></body></html>`;
@@ -91,8 +80,6 @@ type Stand = {
 	state: { mostOpen: number };
 };
 
-// The stand-ins for every service on one server; `seen` holds the request URLs, `state.mostOpen` the most requests open
-// at once.
 async function serveWorld(): Promise<Stand> {
 	const world = emptyWorld();
 	const seen: string[] = [];
@@ -187,7 +174,6 @@ function crossrefAnswer(world: World, doi: string): Answer {
 	};
 }
 
-// surprise.ts against the stand-in, with a digests file holding these lines (null: a file that doesn't exist).
 function runSurprise(
 	stand: Stand,
 	lines: string[] | null,
@@ -209,14 +195,13 @@ function runSurprise(
 		SURPRISE_PAGE_PAUSE_MS: "0",
 		ARXIV_PAUSE_MS: "0",
 		LIMINAL_TODAY: TODAY,
-		// arXiv's pacing record goes in the run's own folder, not in the machine's temp folder.
+		// Pacing record in run folder
 		TMPDIR: folder,
 	});
 }
 
 const RECENT = { category: "astro-ph.CO", published: "2026-09-20" };
 
-// A paper entry for the digests file.
 function paperLine(id: string) {
 	return digestText("2026-10-01", [
 		{
@@ -233,7 +218,6 @@ function paperLine(id: string) {
 	]);
 }
 
-// A channel's printed part: its heading line (heading and "none" are one line) and the lines under it.
 function section(stdout: string, name: string): string[] {
 	const lines = stdout.split("\n");
 	const start = lines.findIndex((line) => line.startsWith(`${name} (`));

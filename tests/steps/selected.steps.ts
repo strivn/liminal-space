@@ -1,4 +1,3 @@
-// The owner's marks on papers that shaped their thinking, their public notes, and the public page's Selected.
 import fs from "node:fs";
 import path from "node:path";
 import { expect } from "@playwright/test";
@@ -12,7 +11,6 @@ import {
 	When,
 } from "./world.ts";
 
-// A save of a mark or a note, as the Worker answers it.
 const SAVED = (response: { url(): string; request(): { method(): string } }) =>
 	response.url().endsWith("/api/owner/standouts") &&
 	response.request().method() === "POST";
@@ -45,8 +43,6 @@ When(
 	},
 );
 
-// The deploy after a night: the day's marks and notes are read from D1, the site is built from them and the Worker
-// serves the new build.
 When(
 	"a visitor opens the public page the next morning",
 	async ({ world, browser }) => {

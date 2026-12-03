@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-// Reading on a phone (site/page/phone.ts): the touch gestures, the strip's ring and the measures they rest on.
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -35,7 +34,6 @@ describe("the measures", () => {
 	);
 });
 
-// A page of one paper, one news item and the parts the gestures act on.
 function phonePage() {
 	const main = document.createElement("main");
 	main.innerHTML = `
@@ -62,7 +60,6 @@ function phonePage() {
 }
 type PhonePage = ReturnType<typeof phonePage>;
 
-// A touch pointer event on `target`; the page's gestures read its type, id and position.
 function touch(target: Element, type: string, x: number, y: number) {
 	const event = new PointerEvent(type, {
 		pointerType: "touch",
@@ -96,7 +93,7 @@ beforeEach(() => {
 		},
 		removeEventListener: () => {},
 	}));
-	// jsdom has no observers that watch layout, and no pointer capture; the gestures here don't need them to report.
+	// jsdom lacks observers, pointer capture
 	vi.stubGlobal(
 		"IntersectionObserver",
 		class {
@@ -407,7 +404,7 @@ describe("the gestures switch on and off with the phone layout", () => {
 		vi.advanceTimersByTime(600);
 		expect(button.classList.contains("rail-button--held")).toBe(false);
 
-		// Back to a phone: attached once, not twice.
+		// Attached once, not twice
 		becomePhone(true);
 		becomePhone(true);
 		expect(page.contents.querySelectorAll(".contents__grip")).toHaveLength(1);
@@ -481,7 +478,7 @@ describe("the gestures switch on and off with the phone layout", () => {
 		expect(ringed()).toEqual(["2026-09-24"]);
 		reaches("2026-09-27");
 		expect(ringed()).toEqual(["2026-09-27"]);
-		// Above every day, at the top of the page, the first day shown has the ring.
+		// At top, first day rings
 		reaches();
 		expect(ringed()).toEqual(["2026-09-27"]);
 

@@ -1,4 +1,3 @@
-// A paper's venue as the Search sentence names it: one label per conference, year and track.
 import { expect, test } from "vitest";
 import { venueOf } from "../../shared/venue.ts";
 

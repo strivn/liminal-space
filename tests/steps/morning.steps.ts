@@ -1,5 +1,3 @@
-// The morning's scripts against a stand-in for arXiv: arxiv.ts appends the paper, sync.ts pushes the day to D1 and
-// pulls it back from D1 as the deploy does, and both pages show what the build made of it.
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
@@ -28,16 +26,13 @@ const ATTENTION_2017 =
 const ATTENTION_2017_PDF =
 	"https://proceedings.neurips.cc/paper_files/paper/2017/file/3f5ee243547dee91fbd053c1c4a845aa-Paper.pdf";
 
-// Each scenario's proceedings stand-in, which also answers as OpenAlex and serves the paper's own page.
 const proceedingsStandIns = new WeakMap<
 	object,
 	{ base: string; interests: string }
 >();
 
-// Each scenario's stand-in for OpenAI's blog.
 const labStandIns = new WeakMap<object, { base: string; title: string }>();
 
-// Listen on a free port until the scenario ends.
 async function listen(world: World, server: http.Server) {
 	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
 	world.closers.push(
@@ -50,7 +45,6 @@ async function listen(world: World, server: http.Server) {
 	return `http://127.0.0.1:${address.port}`;
 }
 
-// The arXiv papers the stand-in knows: title → id and the API answer it gives.
 const PAPERS: Record<string, { id: string; feed: string }> = {
 	"Attention Is All You Need": {
 		id: "1706.03762",
@@ -63,7 +57,6 @@ const PAPERS: Record<string, { id: string; feed: string }> = {
 		},
 };
 
-// Each scenario's stand-in for arXiv's API: its address and the id it knows.
 const standIns = new WeakMap<object, { url: string; id: string }>();
 
 Given("arXiv has the paper {string}", async ({ world }, title: string) => {
@@ -90,7 +83,6 @@ Given("arXiv has the paper {string}", async ({ world }, title: string) => {
 	});
 });
 
-// The scenario's stand-in for arXiv: its address and the id of the paper it knows.
 export function arxivStandIn(world: object): { url: string; id: string } {
 	const arxiv = standIns.get(world);
 	if (arxiv === undefined) {
@@ -147,7 +139,6 @@ When(
 	},
 );
 
-// An interests.md that lists no proceedings, so no site is asked.
 function noProceedings(world: World) {
 	const interests = path.join(world.dir, "no-proceedings.md");
 	fs.writeFileSync(interests, "## Proceedings\n");
@@ -265,7 +256,6 @@ Then("the diagram opens the post", async ({ world }) => {
 	);
 });
 
-// A stand-in for OpenAlex that knows no work.
 function openAlexWithoutWorks() {
 	return http.createServer((_request, response) => {
 		response.writeHead(200, { "Content-Type": "application/json" });
@@ -309,7 +299,6 @@ Given("NeurIPS 2017's proceedings list it, with its PDF", async ({ world }) => {
 	});
 });
 
-// The public page's entry for a title.
 async function titleLink(world: World, browser: Browser, title: string) {
 	const page = await pageOf(world, browser, "visitor");
 	return page.locator("article.entry", { hasText: title }).first();

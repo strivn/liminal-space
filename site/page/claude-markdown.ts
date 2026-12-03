@@ -1,5 +1,4 @@
-// Claude's reply drawn from Markdown: marked turns it into HTML, DOMPurify keeps only
-// the allowed tags, and math is left as written for typeset() to draw.
+// Claude's reply from Markdown
 import DOMPurify from "dompurify";
 import type { TokenizerAndRendererExtension } from "marked";
 import { Marked } from "marked";
@@ -27,8 +26,7 @@ function escapeHtml(text: string): string {
 		.replaceAll('"', "&quot;");
 }
 
-// $$...$$ and $...$ stay as written, so "_" and "*" inside math are not read as emphasis. A single $ opens math only
-// before a non-space and closes it after one, so "costs $5 and $6" stays prose.
+// Math stays as written
 const MATH_PATTERN = /^\$\$[\s\S]+?\$\$|^\$(?!\s)(?:\\.|[^$\\\n])+?(?<!\s)\$/;
 const math: TokenizerAndRendererExtension = {
 	name: "math",
@@ -42,7 +40,7 @@ const math: TokenizerAndRendererExtension = {
 	renderer: (token) => escapeHtml(token.text),
 };
 
-// Raw HTML in a reply is text, and an image is nothing: the page draws no picture a model chose.
+// Drop raw HTML and images
 const markdown = new Marked({
 	extensions: [math],
 	renderer: {
@@ -51,7 +49,6 @@ const markdown = new Marked({
 	},
 });
 
-// The reply as page nodes: paragraphs, bold, italics, code, lists, quotes and http(s) links; nothing else.
 export function renderClaudeMarkdown(text: string): DocumentFragment {
 	const html = markdown.parse(text, { async: false });
 	const fragment = DOMPurify.sanitize(html, {

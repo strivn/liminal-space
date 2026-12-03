@@ -1,5 +1,3 @@
-// What the owner routes accept in a body: each check returns the change the body holds, or throws a BodyProblem (400).
-// Shapes and limits: shared/owner-protocol.ts.
 import { isDay } from "../../../shared/entry-checks.ts";
 import { isJsonObject, type JsonObject } from "../../../shared/narrow.ts";
 import {
@@ -17,10 +15,8 @@ import {
 } from "../../../shared/owner-protocol.ts";
 import { BodyProblem } from "../respond.ts";
 
-// A comment's time as the page writes it, new Date().toISOString(): "2026-09-27T16:20:00.000Z".
 const UTC_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
 
-// An entry, thread or comment id: text of 1 to MAX_ID_LENGTH characters.
 function isId(value: unknown): value is string {
 	return (
 		typeof value === "string" &&
@@ -29,7 +25,6 @@ function isId(value: unknown): value is string {
 	);
 }
 
-// A UTC time a browser can read back.
 function isUtcTime(value: unknown): value is string {
 	return (
 		typeof value === "string" &&
@@ -38,8 +33,6 @@ function isUtcTime(value: unknown): value is string {
 	);
 }
 
-// A JSON object's own field, or undefined: a field named like Object's own ("constructor") isn't read from the
-// prototype.
 function field(object: JsonObject, name: string): unknown {
 	if (Object.hasOwn(object, name)) {
 		return object[name];
@@ -47,7 +40,6 @@ function field(object: JsonObject, name: string): unknown {
 	return undefined;
 }
 
-// The body of POST read: {"id", "depth": a depth or null, "date": YYYY-MM-DD}.
 export function readChangeOf(body: unknown): ReadChange {
 	if (!isJsonObject(body)) {
 		throw new BodyProblem("body is not an object");
@@ -69,7 +61,6 @@ export function readChangeOf(body: unknown): ReadChange {
 	return { id: id, depth: depth, date: date };
 }
 
-// The body of POST tags: {"id", "tag": "toRead" or "learnFirst", "on": true or false}.
 export function tagsChangeOf(body: unknown): TagsChange {
 	if (!isJsonObject(body)) {
 		throw new BodyProblem("body is not an object");
@@ -91,7 +82,6 @@ export function tagsChangeOf(body: unknown): TagsChange {
 	return { id: id, tag: tag, on: on };
 }
 
-// The body of POST feedback: {"id", "mark": "dislike", "ok", "like" or null, "date": YYYY-MM-DD}.
 export function feedbackChangeOf(body: unknown): FeedbackChange {
 	if (!isJsonObject(body)) {
 		throw new BodyProblem("body is not an object");
@@ -113,7 +103,6 @@ export function feedbackChangeOf(body: unknown): FeedbackChange {
 	return { id: id, mark: mark, date: date };
 }
 
-// The body of POST standouts.
 export function standoutChangeOf(body: unknown): StandoutChange {
 	if (!isJsonObject(body)) {
 		throw new BodyProblem("body is not an object");
@@ -150,10 +139,6 @@ export function standoutChangeOf(body: unknown): StandoutChange {
 	return { id: id, marked: marked, date: date };
 }
 
-// The body of POST takeaways: {"entryId", "save": {"id", "text", "question", "created", "edited"}} or {"entryId",
-// "delete": a takeaway id}, never both. The text can't be empty or only spaces, and neither it nor the question may
-// be longer than OWNER_TEXT_CHARS; an empty question is null. The source is the site's to set, so a save that names
-// one is refused.
 export function takeawayChangeOf(body: unknown): TakeawayChange {
 	if (!isJsonObject(body)) {
 		throw new BodyProblem("body is not an object");
@@ -237,8 +222,6 @@ export function takeawayChangeOf(body: unknown): TakeawayChange {
 	};
 }
 
-// One comment: {"id", "text" of at most OWNER_TEXT_CHARS, "created": a UTC time, "edited": a UTC time or null}. It
-// names no author: this route stores the owner's comments, so a body that names one, even "owner", is refused.
 function commentOf(value: unknown): PageComment {
 	if (!isJsonObject(value)) {
 		throw new BodyProblem("a comment is not an object");
@@ -278,8 +261,6 @@ function commentOf(value: unknown): PageComment {
 	return { id: id, text: text, created: created, edited: editedTime };
 }
 
-// A thread's id and place. A thread on a passage names its field, the passage and which occurrence (from 1); a thread
-// on the whole entry has field null, and the page may have left its anchor fields out, which reads as null.
 function threadPlaceOf(value: unknown): ThreadPlace {
 	if (!isJsonObject(value)) {
 		throw new BodyProblem("a thread is not an object");
@@ -316,7 +297,6 @@ function threadPlaceOf(value: unknown): ThreadPlace {
 		thread.passage = passage;
 		thread.occurrence = occurrence;
 	} else if (threadField === null || threadField === undefined) {
-		// A whole-entry thread keeps a passage or occurrence it was saved with, as the page kept them.
 		if (typeof passage === "string") {
 			thread.passage = passage;
 		} else if (passage !== null && passage !== undefined) {
@@ -337,9 +317,6 @@ function threadPlaceOf(value: unknown): ThreadPlace {
 	return thread;
 }
 
-// The body of POST comments: {"entryId", "thread": its id and place, "save": comments, "delete": comment ids, and
-// optionally "highlight": true or false}, saving or deleting at least one comment unless it holds "highlight". Only a
-// thread on a passage can be a highlight.
 export function commentsChangeOf(body: unknown): CommentsChange {
 	if (!isJsonObject(body)) {
 		throw new BodyProblem("body is not an object");

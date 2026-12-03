@@ -1,4 +1,3 @@
-// Unit tests for what scripts/digests/digests-file.ts writes and reads of a digests file, in a temporary folder.
 import {
 	existsSync,
 	mkdirSync,

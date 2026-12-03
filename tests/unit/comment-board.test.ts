@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-// The comment board's shared state (site/page/comment-board.ts): what a redraw keeps of a reply of Claude's.
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
 	type CommentBoard,
@@ -12,7 +11,6 @@ import type { AllComments } from "../../site/page/types.ts";
 
 const ENTRY_ID = "arxiv:2601.00001";
 
-// A thread on the whole entry: a question to Claude, and Claude's reply in Markdown.
 const SAVED = {
 	[ENTRY_ID]: [
 		{
@@ -40,14 +38,12 @@ const SAVED = {
 	],
 };
 
-// A ResizeObserver that never reports a change.
 class StillObserver {
 	observe() {}
 	unobserve() {}
 	disconnect() {}
 }
 
-// The real board on a wide window, with the entry's cards drawn in its column.
 function wideBoard(
 	resizeObserver: new (callback: () => void) => StillObserver = StillObserver,
 ): {
@@ -81,7 +77,6 @@ function wideBoard(
 	return { view, drawAgain };
 }
 
-// The reply's text box and its Show more button, as last drawn.
 function reply(view: CommentView): { text: Element; fold: HTMLButtonElement } {
 	const comments = view.column.querySelectorAll(".comment");
 	const last = comments[comments.length - 1];
@@ -108,7 +103,6 @@ test("a saved reply from Claude shows as plain text first, then as formatted Mar
 
 test("a reply from Claude that the reader expanded with Show more stays expanded when the comments are drawn again", async () => {
 	const { view, drawAgain } = wideBoard();
-	// The renderer's own redraw comes first, so the redraw below is the board's.
 	await vi.waitFor(() => {
 		expect(reply(view).text.querySelector("strong")).not.toBeNull();
 	});
@@ -120,15 +114,12 @@ test("a reply from Claude that the reader expanded with Show more stays expanded
 	expect(drawn.text.classList.contains("comment__text--folded")).toBe(false);
 });
 
-// ---- the comment flows: a real board in a page, with the owner routes stood in by a fetch that records each change ----
-
 type Screen = "wide" | "narrow" | "phone";
 const COLUMN_QUERY = "(min-width: 1386px)";
 const OTHER_ID = "arxiv:2601.00002";
 const ABSTRACT =
 	"We probe the model. Then the model fails, so steering vectors fail.";
 
-// One change the page posted to an owner route.
 type Posted = { url: string; headers: unknown; body: unknown };
 type Page = {
 	board: CommentBoard;
@@ -173,7 +164,6 @@ const highlightOn = (id: string, passage: string, occurrence = 1) => ({
 	highlight: true,
 });
 
-// A page with one article per id, each with a title and an abstract, and the board started on it.
 function openPage(
 	options: { saved?: AllComments; screen?: Screen; ids?: string[] } = {},
 ): Page {
@@ -260,7 +250,6 @@ function openPage(
 	};
 }
 
-// The comment box on show, in the column or in the side panel.
 function box(page: Page, view: CommentView): HTMLTextAreaElement {
 	const found =
 		view.column.querySelector("textarea") ||
@@ -282,17 +271,14 @@ function press(scope: Element, name: string): HTMLButtonElement {
 }
 const saveBox = (textarea: HTMLTextAreaElement) =>
 	textarea.form?.requestSubmit();
-// Everything a card or panel shows as text, one string per comment card.
 const cardTexts = (view: CommentView) =>
 	Array.from(
 		view.column.querySelectorAll(".comment__text"),
 		(node) => node.textContent,
 	);
-// The changes posted so far, as the Worker would read them.
 const changes = (page: Page) =>
 	page.posted.map((one) => one.body as Record<string, unknown>);
 
-// Select the `nth` appearance of `words` in an article's field, as a reader's drag does, and tell the page.
 function select(
 	article: HTMLElement,
 	field: "title" | "abstract",
@@ -327,7 +313,6 @@ beforeEach(() => {
 		this.removeAttribute("open");
 		this.dispatchEvent(new Event("close"));
 	};
-	// jsdom lays nothing out: every selection and highlight gets one empty box to be placed by.
 	const box = { top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0 };
 	Range.prototype.getClientRects = () => [box] as unknown as DOMRectList;
 	HTMLElement.prototype.getClientRects = () => [box] as unknown as DOMRectList;
@@ -502,7 +487,6 @@ describe("a comment on a passage", () => {
 			passage: "the model",
 			occurrence: 2,
 		});
-		// Only the second "the model" is marked, after the draw that follows the save.
 		const marks = Array.from(
 			view.article?.querySelectorAll("mark.comment-mark") || [],
 		);
@@ -541,7 +525,6 @@ describe("a comment on a passage", () => {
 		const view = page.views[0] as CommentView;
 		select(page.articles[0] as HTMLElement, "abstract", "the model");
 		press(floatButtons() as HTMLElement, "Comment");
-		// While the box is open its passage is marked, as "new".
 		expect(
 			view.article?.querySelector('mark[data-thread="new"]'),
 		).not.toBeNull();
@@ -830,7 +813,6 @@ describe("a comment being written is not lost", () => {
 	});
 });
 
-// The first highlight drawn in an entry.
 function markIn(view: CommentView): HTMLElement {
 	const found = view.article?.querySelector<HTMLElement>("mark");
 	if (found === null || found === undefined) throw new Error("no highlight");
@@ -966,7 +948,6 @@ describe("highlights", () => {
 		);
 		expect(menu.hidden).toBe(true);
 		expect(document.activeElement).toBe(mark);
-		// The mark takes focus only from the script: it gives its tab stop up when focus leaves.
 		expect(mark.getAttribute("tabindex")).toBe("-1");
 		mark.blur();
 		expect(mark.hasAttribute("tabindex")).toBe(false);
@@ -1258,7 +1239,6 @@ describe("the buttons beside a selection", () => {
 		);
 		document.getSelection()?.removeAllRanges();
 		document.dispatchEvent(new Event("selectionchange"));
-		// The bar stays while the finger is down.
 		expect(floatButtons()?.hidden).toBe(false);
 		highlight.click();
 		expect(
@@ -1329,10 +1309,8 @@ test("places the cards again when a card's height changes", async () => {
 			}
 		},
 	);
-	// The card as drawn last: the Markdown renderer draws it again.
 	const card = () => view.column.querySelector<HTMLElement>(".comment-thread");
 	await vi.waitFor(() => expect(card()?.style.top).toBe("0px"));
-	// The title moves down, as when a card above it grows.
 	const title = view.fields.title;
 	title.getBoundingClientRect = () => new DOMRect(0, 40, 100, 26);
 	for (const callback of resized) callback();
@@ -1355,7 +1333,6 @@ describe("folded threads", () => {
 		expect(inComments).not.toContain("Reply");
 	});
 
-	// A question, Claude's answer, a follow-up and Claude's second answer: the middle two fold.
 	const ASKED = {
 		[ENTRY_ID]: [
 			wholeThread(
@@ -1391,7 +1368,6 @@ describe("folded threads", () => {
 						: child.querySelector(".comment__text")?.textContent,
 			),
 		).toEqual([FOLDED[0], "2 more replies", FOLDED[1]]);
-		// Three comments or fewer hide nothing.
 		const short = openPage({
 			saved: {
 				[ENTRY_ID]: [
@@ -1459,7 +1435,6 @@ describe("folded threads", () => {
 		const id = view.column.querySelector<HTMLElement>(".comment-thread")
 			?.dataset.thread as string;
 		await vi.waitFor(() => expect(page.posted.length).toBeGreaterThan(0));
-		// The thread grows long with the site's state read again, once the save is done.
 		const grown = structuredClone(ASKED);
 		const thread = grown[ENTRY_ID]?.[0];
 		if (thread) thread.id = id;

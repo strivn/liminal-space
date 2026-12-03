@@ -1,4 +1,3 @@
-// What the owner saves on a paper: read marks, feedback, comments and highlights, and what the pages show of them.
 import { expect, type Locator, type Page } from "@playwright/test";
 import {
 	dateOf,
@@ -14,7 +13,6 @@ import {
 	type World,
 } from "./world.ts";
 
-// The paper "it" refers to: the one the last step acted on.
 function currentPaper(world: World): Paper {
 	if (world.paper === null) {
 		throw new Error("no step has named a paper yet");
@@ -22,19 +20,17 @@ function currentPaper(world: World): Paper {
 	return world.paper;
 }
 
-// A paper's entry on a page.
 export function entryOf(page: Page, paper: Paper): Locator {
 	return page.locator(`article.entry[id="${paper.id}"]`);
 }
 
-// Where the comments show: the open side panel, or on wide windows the comment column of any paper with comments.
+// Side panel or comment column
 export function commentPanel(page: Page): Locator {
 	return page.locator(
 		"dialog[open], .entry__comments:has(.comment-thread, .comment-editor)",
 	);
 }
 
-// Select one sentence of a paper's abstract, as a reader's drag would.
 async function selectSentence(
 	page: Page,
 	paper: Paper,
@@ -59,7 +55,6 @@ async function selectSentence(
 		}, sentence);
 }
 
-// The site's answer to the next change the page posts to an owner route.
 function answerTo(page: Page, route: string) {
 	return page.waitForResponse(
 		(response) =>
@@ -68,8 +63,6 @@ function answerTo(page: Page, route: string) {
 	);
 }
 
-// Type a comment into the open comment box and save it, then close the panel once the site has answered; a phone's
-// sheet closes by itself.
 export async function saveComment(page: Page, text: string): Promise<void> {
 	const panel = commentPanel(page);
 	const sheet = await isPhone(page);
@@ -86,13 +79,11 @@ export async function saveComment(page: Page, text: string): Promise<void> {
 	await expect(commentPanel(page)).toHaveCount(0);
 }
 
-// The Highlight and Comment buttons for a selection: a bar along the bottom on a phone, else beside the selection.
 async function selectionButtons(page: Page): Promise<Locator> {
 	if (await isPhone(page)) return page.locator(".selection-float--bar");
 	return page.locator(".selection-float:not(.selection-float--bar)");
 }
 
-// Open a paper's comment box with its Comment button.
 export async function openCommentBox(page: Page, paper: Paper): Promise<void> {
 	await entryOf(page, paper)
 		.getByRole("button", { name: "Comment", exact: true })
@@ -111,7 +102,6 @@ When(
 			name: depth,
 			exact: true,
 		});
-		// A press is done once the site has answered it, whether it saved it or refused.
 		const answered = answerTo(page, "read");
 		await button.click();
 		await answered;
@@ -185,7 +175,7 @@ When(
 		const body = entryOf(page, paper).locator(".entry__body");
 		const box = await body.boundingBox();
 		if (box === null) throw new Error(`${paper.id} shows no text`);
-		// A finger moving 200px left across the text, as the touch pointer events the page listens to.
+		// Swipe 200px left
 		const y = box.y + box.height / 2;
 		const right = box.x + box.width - 20;
 		const answered = answerTo(page, "read");
@@ -198,7 +188,6 @@ When(
 	},
 );
 
-// One touch pointer's event at a point in the window.
 function finger(x: number, y: number) {
 	return {
 		pointerId: 7,
@@ -248,7 +237,6 @@ Then(
 	},
 );
 
-// Open the paper's comments, check one thread, and close the panel again.
 async function expectThread(
 	page: Page,
 	paper: Paper,
@@ -300,7 +288,6 @@ Then(
 
 Then("the public page shows none of it", async ({ world, browser }) => {
 	const page = await openPage(world, browser, "visitor");
-	// Yesterday is folded on the public page; what matters is that its entry holds none of the owner's reading.
 	const entry = entryOf(page, currentPaper(world));
 	await expect.soft(entry).toBeAttached();
 	await expect.soft(entry.locator("mark")).toHaveCount(0);
@@ -310,7 +297,6 @@ Then("the public page shows none of it", async ({ world, browser }) => {
 	await expect.soft(entry.locator(".comment-count")).toHaveCount(0);
 });
 
-// A paper's height before the owner commented on it.
 const heightBefore = new WeakMap<World, number>();
 
 When(
@@ -333,7 +319,7 @@ Then(
 	async ({ world, browser }) => {
 		const page = await pageOf(world, browser, "owner");
 		const entry = entryOf(page, currentPaper(world));
-		// Placed while scrolled into the paper, measured with its title unstuck.
+		// Measured with title unstuck
 		await entry.evaluate(async (node) => {
 			const box = node.getBoundingClientRect();
 			window.scrollTo(0, window.scrollY + box.top + box.height / 2);
@@ -347,7 +333,6 @@ Then(
 		const titleTop =
 			(await entry.locator(".entry__title").boundingBox())?.y ?? Number.NaN;
 		expect.soft(Math.abs(cardTop - titleTop)).toBeLessThanOrEqual(1);
-		// As tall as before it had comments.
 		const height = (await entry.boundingBox())?.height ?? Number.NaN;
 		expect.soft(height).toBeCloseTo(heightBefore.get(world) ?? 0, 0);
 	},

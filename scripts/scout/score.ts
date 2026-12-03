@@ -1,17 +1,4 @@
-// Score the candidates of the pool (pool.json in the cache folder, written by scripts/scout/search.ts) that have no score yet,
-// with Jev, TypeSafe's System One model: one request per paper, 4 at a time, from its title and abstract against
-// interests.md. Each record keeps Jev's score (0 to 4), its confidence, the topic probabilities and the weighted score:
-// the score times the sum of each topic's probability times its weight in interests.md. search.ts prints the candidates
-// best first.
-// Jev's state also holds the papers the owner liked and disliked lately, from feedback.json (scripts/lib/feedback.ts), which
-// sync.ts pull --database writes before this step; without it both lists are empty. Each liked paper says whether it
-// is an "acceptable" (OK) or a "strong interest" (Like).
-// Usage: node scripts/scout/score.ts
-// A failed request leaves its paper unscored for the next run; a refused key (HTTP 401 or 403) stops the run after
-// that batch. Papers scored earlier are re-weighed with the weights as they are now, without asking Jev again.
-// Environment: TYPESAFE_AI_KEY (the key, never printed); TYPESAFE_API, INTERESTS_FILE and LIMINAL_CACHE (stand-ins and
-// temp folders for tests); LIMINAL_TODAY (tests only).
-// API: https://docs.typesafe.ai/primitives/score.md and https://docs.typesafe.ai/primitives/choice.md
+// Score pool candidates with Jev
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -29,11 +16,8 @@ const fail: Fail = failer("score.ts");
 const API = process.env.TYPESAFE_API || "https://api.typesafe.ai/v1/systemone";
 const INTERESTS_FILE = process.env.INTERESTS_FILE || join(REPO, "interests.md");
 const MODEL = "jev-latest";
-// Requests in flight at once; each batch waits for the one before.
 const AT_ONCE = 4;
 
-// The relevance question: a Score over five levels, low to high, that split the on-topic papers (with three levels,
-// 12 of 20 test papers scored 9.3 to 9.9 of 10).
 const RELEVANCE = {
 	type: "score",
 	instructions:
@@ -49,8 +33,6 @@ const RELEVANCE = {
 const TOPIC_INSTRUCTIONS =
 	"Which topic in `state.interests` is `state.paper` mainly about?";
 
-// Jev's score (0 to 4) times the sum of each topic's probability times its weight; "none" weighs weights.none, and an
-// option interests.md doesn't name weighs nothing.
 export function weightedScore(
 	score: number,
 	probabilities: Record<string, number>,
@@ -70,15 +52,12 @@ export function weightedScore(
 	return score * sum;
 }
 
-// What Jev said about one paper, as the record keeps it.
 type JevScore = {
 	score: number;
 	confidence: number;
 	topicProbabilities: Record<string, number>;
 };
 
-// Jev's answer as the API documents it (answers.relevance: score, confidence; answers.topic: probabilities); null when
-// the body isn't that.
 function jevScoreOf(body: unknown): JevScore | null {
 	if (!isJsonObject(body) || !isJsonObject(body.answers)) {
 		return null;
@@ -108,8 +87,6 @@ function jevScoreOf(body: unknown): JevScore | null {
 	};
 }
 
-// What Jev is told about one paper: the owner's interests, the paper, and the papers they liked (each with how strongly) and
-// disliked lately.
 export function jevState(
 	interests: string,
 	feedback: FeedbackFile,
@@ -130,8 +107,6 @@ export function jevState(
 	};
 }
 
-// Ask Jev about one paper. Returns its score, or what went wrong in words that finish "TypeSafe API ...". The key goes
-// only in the Authorization header, and nothing the API answers is quoted, since an error body may repeat the key.
 async function askJev(
 	key: string,
 	interests: string,
@@ -175,7 +150,7 @@ async function askJev(
 	try {
 		body = JSON.parse(response.text());
 	} catch {
-		// named below, like a body that parses but isn't an answer
+		// Reported below
 	}
 	const scored = jevScoreOf(body);
 	if (scored === null) {
@@ -184,8 +159,6 @@ async function askJev(
 	return scored;
 }
 
-// A pool record's id as the digests write it: "arxiv:" before an arXiv id; a proceedings paper's "doi:" or "url:" id
-// as it is.
 function paperName(id: string) {
 	if (id.startsWith("doi:") || id.startsWith("url:")) {
 		return id;
@@ -193,7 +166,6 @@ function paperName(id: string) {
 	return `arxiv:${id}`;
 }
 
-// interests.md's text and the topic weights it gives; stops when the file can't be read or a weight is missing.
 function readInterestsWeights() {
 	let interests: string;
 	try {
@@ -210,7 +182,6 @@ function readInterestsWeights() {
 	return { interests: interests, weights: weights };
 }
 
-// Papers scored on an earlier run take interests.md's weights as they are now, without asking Jev again.
 function reweighScored(pool: Pool, weights: Weights) {
 	for (const record of Object.values(pool)) {
 		if (record.score !== undefined && record.topicProbabilities !== undefined) {
@@ -230,7 +201,6 @@ async function main(): Promise<void> {
 	}
 	const { interests, weights } = readInterestsWeights();
 	const today = jakartaToday();
-	// Liked and disliked papers, as the pull wrote them.
 	const feedback = readFeedback();
 	const pool = readPool();
 	reweighScored(pool, weights);
@@ -251,7 +221,7 @@ async function main(): Promise<void> {
 				continue;
 			}
 			if (typeof answer === "string") {
-				// A refused key refuses every later request too.
+				// Refused key stops the run
 				if (answer === "answered HTTP 401" || answer === "answered HTTP 403") {
 					refused = true;
 				}
@@ -271,7 +241,7 @@ async function main(): Promise<void> {
 			record.scoredOn = today;
 			scored += 1;
 		}
-		// After each batch, so a run that is stopped keeps what it scored.
+		// Save after each batch
 		writePool(pool);
 	}
 	writePool(pool);
@@ -289,7 +259,6 @@ async function main(): Promise<void> {
 	}
 }
 
-// Run only when called as a script, not when imported.
 if (import.meta.main) {
 	await main();
 }

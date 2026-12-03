@@ -1,5 +1,3 @@
-// The published-version script, scripts/scout/proceedings/camera-ready.ts: reading proceedings files, matching papers
-// to them, and filling each paper's camera_ready field.
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, describe, expect, test } from "vitest";
@@ -74,7 +72,6 @@ function paperEntry(n: number, title: string, author: string, venue: string) {
 	};
 }
 
-// A proceedings stand-in, its requests counted.
 async function proceedingsStandIn(
 	answers: Record<string, { status: number; body: string }>,
 ) {
@@ -89,7 +86,6 @@ async function proceedingsStandIn(
 	return { base, requests };
 }
 
-// Interests, digests and a run.
 async function fill(
 	lines: unknown[][],
 	answers: Record<string, { status: number; body: string }>,

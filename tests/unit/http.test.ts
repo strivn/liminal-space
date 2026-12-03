@@ -1,4 +1,3 @@
-// Unit tests for scripts/lib/http.ts, against servers on 127.0.0.1 only.
 import assert from "node:assert/strict";
 import { afterEach, expect, test, vi } from "vitest";
 import CONSTANTS from "../../scripts/lib/constants.json" with { type: "json" };
@@ -7,7 +6,6 @@ import { closeServers, serve, serveUnlisted } from "./local-server.ts";
 
 afterEach(closeServers);
 
-// What `request` gave, as an answer; fails the test when it was a failure.
 function answerOf(result: Awaited<ReturnType<typeof request>>) {
 	if ("problem" in result) {
 		throw new Error(`expected an answer, got: ${result.problem}`);
@@ -65,9 +63,7 @@ test("finalUrl is the address after redirects", async () => {
 });
 
 test("limit: no answer within timeoutMs is a failure that gives the wait in seconds", async () => {
-	const base = await serve(() => {
-		// never answers
-	});
+	const base = await serve(() => {});
 	const result = await request(base, { timeoutMs: 100 });
 	assert.ok("problem" in result);
 	expect(result.url).toBe(base);
