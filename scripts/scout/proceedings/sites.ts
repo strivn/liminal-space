@@ -463,9 +463,23 @@ export function siteOf(url: string): string | null {
 	return host.replace(/^www\./, "");
 }
 
+// A DOI as a path: each part escaped, so "#" and "?" never end it. null when a part is "." or "..", which a request
+// would read as another path.
+export function doiPath(doi: string): string | null {
+	const parts = doi.split("/");
+	if (parts.some((part) => part === "." || part === "..")) {
+		return null;
+	}
+	return parts.map(encodeURIComponent).join("/");
+}
+
 // The site a DOI opens, after the resolver's redirects; null when the resolver doesn't send the DOI anywhere.
 async function doiSite(doi: string): Promise<string | null> {
-	const resolver = `${doiBase()}/${doi.split("/").map(encodeURIComponent).join("/")}`;
+	const path = doiPath(doi);
+	if (path === null) {
+		return null;
+	}
+	const resolver = `${doiBase()}/${path}`;
 	const response = await request(resolver);
 	if ("problem" in response || new URL(response.finalUrl).href === resolver) {
 		return null;
@@ -480,11 +494,11 @@ export async function crossrefPaper(
 	doi: string,
 	withSite = true,
 ): Promise<CrossrefAnswer> {
-	const parts = doi.split("/");
-	if (parts.some((part) => part === "." || part === "..")) {
+	const path = doiPath(doi);
+	if (path === null) {
 		return { missing: "not found" };
 	}
-	const url = `${crossrefApi()}/works/${parts.map(encodeURIComponent).join("/")}`;
+	const url = `${crossrefApi()}/works/${path}`;
 	const response = await request(url);
 	if ("problem" in response) {
 		return { problem: `${response.problem} (${url})` };
