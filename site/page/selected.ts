@@ -11,6 +11,7 @@ export const SELECTED_TEXT = {
 	noTopic: "No topic yet",
 	note: "Note",
 	addNote: "Add a note",
+	noteHint: "Shown on the public Selected page.",
 };
 
 export function openingView(hash: string, owner: boolean): View {
