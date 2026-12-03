@@ -51,6 +51,22 @@ type Judgement = {
 	json: string;
 };
 
+const MAX_ENTRY_BYTES = 256 * 1024;
+
+// Whether a stored entry may become `merged`: the same type, passing the entry checks, within MAX_ENTRY_BYTES.
+function isStorable(
+	merged: JsonObject,
+	storedType: unknown,
+	fillType: unknown,
+) {
+	return (
+		storedType === fillType &&
+		entryProblems(merged, "check").length === 0 &&
+		new TextEncoder().encode(JSON.stringify(merged)).byteLength <=
+			MAX_ENTRY_BYTES
+	);
+}
+
 // Judge one id's items in order against its stored JSON (null when it isn't stored): the first item of a new id is
 // added, and every later item fills the fields absent so far. A stored field is never changed.
 function judge(group: IdGroup, storedJson: string | null): Judgement {
@@ -72,17 +88,20 @@ function judge(group: IdGroup, storedJson: string | null): Judgement {
 			continue;
 		}
 		// Only fields absent from the entry as it stands; a field present with any value, null included, stays.
-		const fields: string[] = [];
-		for (const key of Object.keys(entry)) {
-			if (!Object.hasOwn(current, key)) {
-				fields.push(key);
-				current[key] = entry[key];
-			}
+		const base: JsonObject = current;
+		const fields = Object.keys(entry).filter(
+			(key) => !Object.hasOwn(base, key),
+		);
+		const merged: JsonObject = Object.assign(Object.create(null), base);
+		for (const key of fields) {
+			merged[key] = entry[key];
 		}
-		if (fields.length === 0) {
+		// A fill that would break the entry is left out and answered like a fill with nothing to add.
+		if (fields.length === 0 || !isStorable(merged, base.type, entry.type)) {
 			outcomes.push({ id: group.id, outcome: "already there" });
 		} else {
 			outcomes.push({ id: group.id, outcome: "filled", fields: fields });
+			current = merged;
 			filledAny = true;
 		}
 	}
