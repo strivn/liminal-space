@@ -133,6 +133,8 @@ jobs:
       - name: Collect the newsfeed and fill the candidate pool
         if: steps.status.outputs.skip == 'false'
         continue-on-error: true
+        # Recent fills took 1 to 7 minutes; a busy arXiv adds up to 15.
+        timeout-minutes: 30
         run: |
           ( node scripts/scout/newsfeed/newsfeed.ts feeds.json site/digests.js "$RUNNER_TEMP/newsfeed.json" "$RUNNER_TEMP/describe.txt" || echo "::warning::a newsfeed source was not read; see this step's log"
             if [ -f "$RUNNER_TEMP/newsfeed.json" ]; then
