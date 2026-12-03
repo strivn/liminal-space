@@ -1,5 +1,3 @@
-// What add.yml reads and reports through the Worker's sync routes for add requests (worker/src/requests.ts), on the real
-// code over a SQLite database with the real migrations.
 import assert from "node:assert/strict";
 import type { DatabaseSync } from "node:sqlite";
 import { afterAll, beforeAll, test } from "vitest";
@@ -86,7 +84,6 @@ function insert(
 		.run(id, JSON.stringify({ papers: ["2507.11473"] }), status, created);
 }
 
-// What add.yml's report to the route does: the answer's status and text.
 async function report(env: unknown, body: unknown) {
 	const log = emptyLog();
 	const answer = await requests.answerRequestUpdate(

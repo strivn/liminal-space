@@ -1,4 +1,3 @@
-// Each lab's figure addresses, by post host.
 export const LAB_FIGURE_ADDRESSES: Readonly<Record<string, readonly string[]>> =
 	{
 		"openai.com": [

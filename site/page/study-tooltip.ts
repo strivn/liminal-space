@@ -1,29 +1,24 @@
-// The tooltip of one word: the word and its pinyin, its meaning a second later, and each character's strokes and parts.
 import type { CharFile } from "../../shared/site-data-shape.ts";
 import type { StudyWord } from "../../shared/study-protocol.ts";
 import { el } from "./dom.ts";
 import type { StrokeDrawing } from "./study-strokes.ts";
 
-// The pause before the meaning shows, so the reader can guess it first.
 const MEANING_DELAY_MS = 1000;
-// Between the tooltip and the word it explains.
 const GAP_PX = 8;
 const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
 const HAN = /\p{Script=Han}/u;
 
 export type TooltipEnv = {
-	// A character's file once, shared by every word that uses it; null when it didn't load.
 	charFile: (character: string) => Promise<CharFile | null>;
 };
 
 export type Tooltip = {
 	element: HTMLElement;
-	// Put the tooltip under or over the word's box (viewport coordinates), inside the column.
 	place: (word: DOMRect, column: DOMRect) => void;
 	close: () => void;
 };
 
-// Hanzi Writer comes in its own file, fetched the first time a tooltip needs it; a failed fetch is tried again.
+// Fetched on first use
 let strokesFile: Promise<typeof import("./study-strokes.ts")> | null = null;
 function loadStrokes() {
 	if (strokesFile === null) {
@@ -35,7 +30,6 @@ function loadStrokes() {
 	return strokesFile;
 }
 
-// The pinyin of a word as written: its syllables joined, a name with a capital.
 export function pinyinOf(word: StudyWord): string {
 	const pinyin = word.syllables.join("");
 	if (!word.name) return pinyin;
@@ -54,7 +48,6 @@ function marksOf(word: StudyWord): HTMLElement | null {
 	);
 }
 
-// The lines under a character: its definition, its parts with what each gives it, and Make Me a Hanzi's note.
 function bodyOf(character: string, file: CharFile): HTMLElement {
 	const body = el(
 		"div",
@@ -89,7 +82,6 @@ function bodyOf(character: string, file: CharFile): HTMLElement {
 	return body;
 }
 
-// Open the tooltip of `word`, not yet in the page: append `element` where the caller wants it.
 export function createTooltip(word: StudyWord, env: TooltipEnv): Tooltip {
 	const animate = !matchMedia?.(REDUCED_MOTION).matches;
 	const meaning = el("span", {
@@ -123,7 +115,6 @@ export function createTooltip(word: StudyWord, env: TooltipEnv): Tooltip {
 		),
 	);
 
-	// One block per Han character, in order, each filled once its file is here.
 	let place: () => void = () => undefined;
 	if (!word.name) {
 		[...word.text].forEach((character, index) => {
@@ -186,7 +177,6 @@ export function createTooltip(word: StudyWord, env: TooltipEnv): Tooltip {
 	return {
 		element: element,
 		place: (anchor, column) => {
-			// The roomier side, never switched.
 			const above = anchor.top > window.innerHeight - anchor.bottom;
 			const put = () => {
 				const scrollX = window.scrollX;

@@ -1,6 +1,3 @@
-// Unit tests for lookUpProceedings and addProceedingsToPool in scripts/scout/proceedings/lookup.ts, against a stand-in for
-// PoPETs and AAAI's journal site on 127.0.0.1 that serves the pages saved in tests/fixtures/proceedings. Nothing here
-// contacts a conference site.
 import { readFileSync } from "node:fs";
 import {
 	afterAll,
@@ -40,7 +37,6 @@ const PETS_TITLE =
 const AIES_TITLE =
 	"Frictionless validation: AI sycophancy and developmental risks";
 
-// What the stand-in has been asked, and the status it answers a path with in place of its page.
 const requested: string[] = [];
 const failing = new Map<string, number>();
 let base = "";
@@ -73,7 +69,7 @@ beforeAll(async () => {
 			out.end();
 			return;
 		}
-		// The saved pages name the real hosts; the stand-in's own address stands in for them.
+		// Point hosts at the stand-in
 		out.end(body.replaceAll("https://ojs.aaai.org", base));
 	});
 	process.env.POPETS_BASE = base;
@@ -90,7 +86,6 @@ beforeEach(() => {
 	failing.clear();
 });
 
-// A list of PETS or AIES holding the title, as search.ts read it.
 function listOf(venue: string, title: string): ReadList {
 	return {
 		venue: venue,
@@ -103,7 +98,6 @@ function listOf(venue: string, title: string): ReadList {
 	};
 }
 
-// The title is known not to be on arXiv.
 const notOnArxiv = (title: string): Record<string, Lookup> => ({
 	[title
 		.toLowerCase()

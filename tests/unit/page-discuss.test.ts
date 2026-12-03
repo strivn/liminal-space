@@ -1,4 +1,3 @@
-// What Discuss and Talk about it type into a new chat for each kind of entry (site/page/text.ts).
 import { expect, test } from "vitest";
 import {
 	discussLink,

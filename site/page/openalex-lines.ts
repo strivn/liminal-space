@@ -1,4 +1,3 @@
-// A paper's OpenAlex lines under its abstract.
 import { isJsonObject } from "../../shared/narrow.ts";
 import { OPENALEX_CAPS } from "../../shared/openalex.ts";
 import { isCapped } from "./data.ts";
@@ -10,7 +9,6 @@ const KEYWORDS_SHOWN = 5;
 const isText = (value: unknown): value is string =>
 	isCapped(value, OPENALEX_CAPS.text);
 
-// The main topic (null when none yet) and the keywords.
 function openAlexOf(value: unknown): {
 	topic: string | null;
 	keywords: string[];
@@ -22,7 +20,6 @@ function openAlexOf(value: unknown): {
 	return { topic: topic, keywords: listed.filter(isText) };
 }
 
-// A button; `subject` is "t:<topic>" or "k:<keyword>".
 function subjectButton(subject: string, name: string) {
 	return el(
 		"button",
@@ -36,7 +33,6 @@ function subjectButton(subject: string, name: string) {
 	);
 }
 
-// Topic and keyword lines; null for non-papers.
 export function openAlexLines(entry: Entry): HTMLElement | null {
 	if (entry.type !== "paper") return null;
 	const { topic, keywords } = openAlexOf(entry.openalex);
@@ -60,7 +56,6 @@ export function openAlexLines(entry: Entry): HTMLElement | null {
 	return el("div", { class: "entry__about" }, ...lines);
 }
 
-// Press the buttons the subject holds.
 export function showSubjects(root: ParentNode, subjects: readonly string[]) {
 	for (const button of root.querySelectorAll<HTMLElement>("[data-subject]")) {
 		button.setAttribute(

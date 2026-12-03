@@ -1,7 +1,3 @@
-// Unit tests for the exports of scripts/scout/proceedings/sites.ts: which proceedings a list has, reading each site's index and paper pages, the ids, and the digests entry.
-// The pages are short excerpts of the real ones in tests/fixtures/proceedings. Expected values are
-// written out by hand. Nothing here contacts a conference site.
-
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "vitest";
@@ -293,7 +289,6 @@ test("The doi: and url: ids of a digests text are found as written; arXiv ids ar
 	);
 });
 
-// A proceedings paper as proceedings.json keeps it.
 const KEPT = {
 	id: "doi:10.56553/popets-2026-0038",
 	title: "Clicking into Exposure",
@@ -338,10 +333,6 @@ test("A proceedings entry keeps a whole date, and has no links when the page nam
 	assert.equal(entry.links, undefined);
 });
 
-// ---- --crossref: a journal paper from its DOI's Crossref record ----
-
-// A Crossref record's "message" as https://api.crossref.org/works/<doi> gives it, cut to the fields the entry reads
-// (shape measured 2026-11-02 on 10.1038/s41586-020-2649-2).
 const RECORD = {
 	DOI: "10.1038/s41586-026-01234-5",
 	type: "journal-article",

@@ -1,4 +1,4 @@
-// The comment box: the typed text over a layer that colours @Claude and draws the mention suggestion.
+// The comment box
 
 import type { CommentView } from "../comment-board.ts";
 import { el } from "../dom.ts";
@@ -10,7 +10,6 @@ import {
 	suggestionChip,
 } from "../mention.ts";
 
-// What the comment box needs from the board.
 export type EditorNeeds = {
 	touchQuery: MediaQueryList;
 	phoneQuery: MediaQueryList;
@@ -26,10 +25,8 @@ export function createEditor(needs: EditorNeeds): {
 	const saveDraft = needs.saveDraft;
 	const closeDraft = needs.closeDraft;
 
-	// A comment box: Save (only with some text) and Cancel; Cmd or Ctrl+Enter saves, Escape cancels.
 	function editor(view: CommentView) {
 		const draft = view.draft;
-		// A box is drawn only for an open draft.
 		if (draft === null) throw new Error("No comment box to draw");
 		const textarea = el("textarea", { rows: "3", "aria-label": "Comment" });
 		textarea.value = draft.text;
@@ -41,12 +38,12 @@ export function createEditor(needs: EditorNeeds): {
 			el("button", { type: "button", class: "comment-editor__cancel" }),
 			"Cancel",
 		);
-		// The layer behind the textarea draws the suggestion after the caret; the textarea's own text stays on top.
+		// Layer shows the suggestion
 		const layer = el("div", {
 			class: "comment-editor__layer",
 			"aria-hidden": "true",
 		});
-		// On a touch screen a chip under the box takes the suggestion, where Tab and arrows cannot.
+		// Chip accepts on touch screens
 		const chipSlot = el("div", { class: "comment-editor__chip-slot" });
 		const form = el(
 			"form",
@@ -55,7 +52,7 @@ export function createEditor(needs: EditorNeeds): {
 			chipSlot,
 			el("div", { class: "comment-editor__buttons" }, save, cancel),
 		);
-		// Draw the text with each "@Claude" in orange, and the suggestion in grey where the caret is.
+		// Colour @Claude, show suggestion
 		const drawLayer = () => {
 			const text = textarea.value;
 			const caret = textarea.selectionStart;
@@ -69,28 +66,26 @@ export function createEditor(needs: EditorNeeds): {
 				layer.append(
 					...mentionNodes(text.slice(0, caret)),
 					el("span", { class: "comment-editor__suggestion" }, suggestion),
-					// The text after the caret keeps the lines wrapping where the textarea wraps them.
+					// Keep line wrapping equal
 					...mentionNodes(text.slice(caret)),
 				);
 			} else {
 				layer.append(...mentionNodes(text));
 			}
-			// A last empty line takes room in the textarea, and needs a character to take room here.
+			// Trailing newline needs a space
 			if (text.endsWith("\n")) layer.append(" ");
 			layer.scrollTop = textarea.scrollTop;
-			// The chip stays through a blur, so the tap that blurs the box still lands on it.
+			// Chip survives a blur
 			const chip =
 				touchQuery.matches && caret === textarea.selectionEnd
 					? suggestionChip(suggestion, acceptSuggestion)
 					: null;
 			chipSlot.replaceChildren(...(chip ? [chip] : []));
 		};
-		// Fill in the suggestion and keep focus in the box.
 		const acceptSuggestion = () => {
 			textarea.focus({ preventScroll: phoneQuery.matches });
 			acceptMention(textarea);
 		};
-		// Save stays off while the comment is empty.
 		const updateSave = () => {
 			save.disabled = textarea.value.trim() === "";
 		};
@@ -99,11 +94,11 @@ export function createEditor(needs: EditorNeeds): {
 			updateSave();
 			drawLayer();
 		});
-		// The caret moves without an input: arrows, a click, focus.
+		// Caret moves without input
 		for (const name of ["keyup", "click", "focus", "blur", "scroll"])
 			textarea.addEventListener(name, drawLayer);
 		textarea.addEventListener("keydown", (event) => {
-			// Tab, or → at the end of the text, accepts the suggestion; without one they keep their usual job.
+			// Tab or right arrow accepts
 			const atEnd =
 				textarea.selectionStart === textarea.value.length &&
 				textarea.selectionEnd === textarea.value.length;
@@ -129,7 +124,7 @@ export function createEditor(needs: EditorNeeds): {
 				event.preventDefault();
 				form.requestSubmit();
 			}
-			// Escape cancels the comment only; preventDefault keeps the side panel open.
+			// Keep the side panel open
 			if (event.key === "Escape") {
 				event.preventDefault();
 				event.stopPropagation();

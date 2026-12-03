@@ -1,6 +1,4 @@
-// Unit tests for resurfacing unread papers: the scores search.ts keeps, the read
-// marks pull reads, and which papers the shelf lists.
-// Run the process in a zone far from Jakarta so date logic that leans on the machine's zone fails.
+// Zone far from Jakarta
 process.env.TZ = "America/Los_Angeles";
 
 import assert from "node:assert/strict";
@@ -16,7 +14,7 @@ import type { ReadState } from "../../site/page/types.ts";
 const POOL = new URL("../../scripts/scout/plan/pool.ts", import.meta.url);
 const SYNC = new URL("../../scripts/deploy/sync.ts", import.meta.url);
 
-// The pool module sets up its cache folder on import: point it at a fresh folder, deleted when the tests end.
+// Fresh cache before import
 const TEST_TMPDIR = mkdtempSync(join(tmpdir(), "liminal-unit-resurface-"));
 process.env.TMPDIR = TEST_TMPDIR;
 process.env.LIMINAL_CACHE = join(TEST_TMPDIR, "cache");
@@ -25,8 +23,6 @@ afterAll(() => {
 });
 
 const TODAY = "2026-10-27";
-
-// ---- The scores search.ts keeps ----
 
 test("A scored paper from the pool that is now in the digests has its weighted score saved, and scores saved earlier stay", async () => {
 	const { keepScores }: typeof PoolModule = await import(POOL.href);
@@ -51,11 +47,8 @@ test("A scored paper from the pool that is now in the digests has its weighted s
 	};
 	const kept: Record<string, unknown> = { "2609.00009": 2.0 };
 	keepScores(pool, new Set(["2610.00001", "2610.00002"]), kept);
-	// Only the scored paper now in the digests; the earlier one stays.
 	assert.deepEqual(kept, { "2609.00009": 2.0, "2610.00001": 3.5 });
 });
-
-// ---- The read marks pull reads ----
 
 test("A pull from the database lists every entry with a read mark, sorted by id", async () => {
 	const { readMarkIds }: typeof Sync = await import(SYNC.href);
@@ -68,9 +61,6 @@ test("A pull from the database lists every entry with a read mark, sorted by id"
 	assert.deepEqual(asked, ["SELECT entry_id FROM read_state"]);
 });
 
-// ---- The page ----
-
-// A paper the shelf may list.
 function shelfPaper(n: number, date: string): ShelfPaper {
 	return { id: `p${n}`, date: date, month: date.slice(0, 7), title: null };
 }

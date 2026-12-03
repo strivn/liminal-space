@@ -1,5 +1,3 @@
-// The owner's saved state as the page reads it (site/page/state.ts): what is kept, what is dropped, and keys that are
-// also names on every object.
 import { expect, test } from "vitest";
 import {
 	feedbackOf,

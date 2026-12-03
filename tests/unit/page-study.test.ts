@@ -1,12 +1,8 @@
 // @vitest-environment jsdom
-// Word tooltips on Chinese entries (site/page/study.ts), run on the files scripts/deploy/build-site.ts builds. jsdom lays
-// nothing out, so a stand-in gives every character a 10px box (the title's line at y 0, the description's at y 100) and
-// answers the browser's caret and range questions from it.
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 
-// Hanzi Writer keeps the window's requestAnimationFrame as it is when it loads. This one steps by setTimeout, looked up
-// at each call, so the test's clock moves the frames.
+// rAF steps by setTimeout
 vi.hoisted(() => {
 	globalThis.requestAnimationFrame = (callback) =>
 		setTimeout(() => callback(performance.now()), 16) as unknown as number;
@@ -64,7 +60,6 @@ const STUDY: Study = {
 	],
 };
 
-// The files the site builds for STUDY, by path under the page's folder.
 let files: Map<string, string>;
 let wordsFile: string;
 beforeAll(() => {
@@ -81,14 +76,10 @@ beforeAll(() => {
 	wordsFile = words;
 });
 
-// What the page asked the site for, in order.
 let asked: string[];
-// The media queries that hold.
 let media: Set<string>;
-// The page's highlights by name.
 let highlights: Map<string, { ranges: Range[] }>;
 
-// The files the site doesn't answer for.
 let missing: Set<string>;
 
 async function fetchFile(path: string): Promise<unknown> {
@@ -99,7 +90,6 @@ async function fetchFile(path: string): Promise<unknown> {
 	return JSON.parse(text);
 }
 
-// The index of a point of a field's text, counted over all its text nodes (comment marks split them).
 function indexIn(field: Element, node: Node, offset: number): number {
 	const walker = document.createTreeWalker(field, NodeFilter.SHOW_TEXT);
 	let count = 0;
@@ -132,7 +122,6 @@ beforeEach(() => {
 			}
 		},
 	);
-	// The caret the browser puts at a point: the nearest gap between two characters.
 	document.caretPositionFromPoint = (x: number, y: number) => {
 		const field = document.querySelector(
 			y < DESCRIPTION_TOP ? ".entry__title" : ".entry__description",
@@ -148,7 +137,6 @@ beforeEach(() => {
 		}
 		return null;
 	};
-	// The boxes of a range: one, from its first character to its last.
 	Range.prototype.getClientRects = function (this: Range) {
 		const field = (
 			this.commonAncestorContainer instanceof Element
@@ -177,7 +165,6 @@ afterEach(() => {
 	window.history.replaceState(null, "", "/");
 });
 
-// The page's entries: a studied one and a paper, and startStudy over them.
 function mount(root = document.createElement("main")) {
 	root.innerHTML = `
 		<article class="entry" id="${ENTRY}"><div class="entry__body">
@@ -200,8 +187,6 @@ function mount(root = document.createElement("main")) {
 	return { root, article, title, description, paperTitle };
 }
 
-// Move the mouse onto character `character` of a field, on its left half (the caret falls before it) or its right half
-// (the caret falls after it); wait for what the move starts.
 async function hover(
 	field: HTMLElement,
 	character: number,
@@ -216,15 +201,12 @@ async function hover(
 	await settle();
 }
 
-// The page's timers and animation frames on a clock the test moves; the rest of the event loop stays real, so a file
-// is fetched and imported as in the page.
 function useClock() {
 	vi.useFakeTimers({
 		toFake: ["setTimeout", "clearTimeout", "performance"],
 	});
 }
 
-// Let everything that is waiting on a file, an import or a zero-length timer run.
 async function settle() {
 	for (let round = 0; round < 6; round += 1) {
 		await new Promise((resolve) => setImmediate(resolve));
@@ -239,7 +221,6 @@ const boxes = () => [
 	...document.querySelectorAll<HTMLElement>(".study-strokes"),
 ];
 
-// Each Hanzi Writer's drawings: when each started and finished, on the test's clock.
 function watchDrawings() {
 	const drawings = new Map<object, { started: number[]; finished: number[] }>();
 	const animate = HanziWriter.prototype.animateCharacter;
@@ -307,7 +288,7 @@ test("numbers and Latin words get no tooltip", async () => {
 	const { title } = mount();
 	await hover(title, 0);
 	expect(tip()).not.toBeNull();
-	// "410" is characters 3 to 5 of the title and "OpenAI" 7 to 12.
+	// Word-edge characters
 	for (const character of [3, 5, 7, 12]) {
 		await hover(title, character);
 		expect(tip(), `character ${character}`).toBeNull();
@@ -332,7 +313,7 @@ test("a word's pinyin shows at once and its meaning one second after the hover",
 
 test("a tooltip stays on the side of the word it opened on while its characters load", async () => {
 	useClock();
-	// Tooltip grows per shown character.
+	// Tooltip grows per character
 	vi.stubGlobal("innerHeight", 180);
 	vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(
 		function (this: HTMLElement) {
@@ -377,7 +358,7 @@ test("each character's strokes are drawn three times, two seconds apart", async 
 	const { title } = mount();
 	await hover(title, 0);
 	await vi.advanceTimersByTimeAsync(60_000);
-	// 估 and 值, each in its own box with its pinyin under it.
+	// Two boxes with pinyin
 	expect(boxes()).toHaveLength(2);
 	expect(
 		[...document.querySelectorAll(".study-char__pinyin")].map(
@@ -418,14 +399,14 @@ test("a word not in the dictionary is marked in its tooltip, and a meaning from 
 		[...document.querySelectorAll(".study-tip__mark")].map(
 			(mark) => mark.textContent,
 		);
-	// 忍住: not in the dictionary, its meaning from the model.
+	// 忍住: meaning from the model
 	await hover(description, 3);
 	expect(marks()).toEqual(["Not in the dictionary"]);
 	expect(meaning()?.querySelector(".study-tip__by")?.textContent).toBe(
 		"by Claude",
 	);
 	expect(document.querySelectorAll(".study-char")).toHaveLength(2);
-	// 贝佐斯: a name, kept whole, with no characters drawn.
+	// 贝佐斯: name kept whole
 	await hover(description, 0);
 	expect(marks()).toEqual(["Name, written for its sound"]);
 	expect(tip()?.querySelector(".study-tip__pinyin")?.textContent).toBe(
@@ -433,7 +414,7 @@ test("a word not in the dictionary is marked in its tooltip, and a meaning from 
 	);
 	expect(meaning()?.querySelector(".study-tip__by")).not.toBeNull();
 	expect(document.querySelectorAll(".study-char")).toHaveLength(0);
-	// 估: in the dictionary, its meaning the dictionary's.
+	// 估: meaning from dictionary
 	await hover(description, 5);
 	expect(marks()).toEqual([]);
 	expect(meaning()?.querySelector(".study-tip__by")).toBeNull();
@@ -504,7 +485,7 @@ test("the page credits CC-CEDICT, Make Me a Hanzi and Arphic with links to their
 test("security: closing a tooltip removes its drawings without Hanzi Writer's destroy, which writes HTML", async () => {
 	useClock();
 	const { title } = mount();
-	// destroy ends in an innerHTML write, which the page's Trusted Types refuse.
+	// destroy writes innerHTML (refused)
 	const written = vi.spyOn(Element.prototype, "innerHTML", "set");
 	await hover(title, 0);
 	await vi.advanceTimersByTimeAsync(500);
@@ -518,7 +499,7 @@ test("security: closing a tooltip removes its drawings without Hanzi Writer's de
 test("a character's file is fetched once and shared by every word that uses the character", async () => {
 	useClock();
 	const { title, description } = mount();
-	// 估值 draws 估, then the description's 估 is a word of its own.
+	// 估 is its own word
 	await hover(title, 0);
 	await hover(description, 5);
 	await hover(title, 0);
@@ -532,7 +513,7 @@ test("a closed tooltip leaves no stroke animation or timer running", async () =>
 	const drawings = watchDrawings();
 	const { title } = mount();
 	await hover(title, 0);
-	// Between two rounds: a drawing finished and the next one waits on its timer.
+	// Next drawing waits on timer
 	await vi.advanceTimersByTimeAsync(3000);
 	expect(vi.getTimerCount()).toBeGreaterThan(0);
 	const started = drawings().map((seen) => seen.started.length);

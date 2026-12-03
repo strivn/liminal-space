@@ -1,4 +1,4 @@
-// Each topic's headlines from Google News for the search plan.
+// Google News headlines per topic
 import { decodeXML } from "entities";
 import CONSTANTS from "../../lib/constants.json" with { type: "json" };
 import { daysBefore } from "../../lib/run-date.ts";
@@ -13,10 +13,8 @@ const JAKARTA_DATE = new Intl.DateTimeFormat("en-CA", {
 	timeZone: CONSTANTS.timeZone,
 });
 const NEWS_LINES = 5;
-// Google News doesn't always hold to when:2d, so older headlines are left out here.
 const NEWS_HOURS = 48;
 
-// The text of an RSS item's first <tag>: XML entities decoded once, whitespace collapsed; '' when the item has none.
 function itemText(item: string, tag: string) {
 	const match = item.match(
 		new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)</${tag}>`),
@@ -29,13 +27,6 @@ function itemText(item: string, tag: string) {
 		.trim();
 }
 
-// One topic's headlines from Google News over the last 2 days, newest first, at most 5, as "<date> <source>:
-// <headline>". The search is the topic's line in "News phrases" (`news`); a topic without one (`news` undefined) is
-// searched with its search phrases, and its header says so. A headline published more than 48 hours before the run
-// started (`runStart`, in ms), or with no readable date, is left out and counted. The feed's links are Google
-// redirects, so none are printed. Returns the lines to print, header first.
-// `date` is the day given with --date, null without: Google News is then asked for after:<3 days before> and
-// before:<the day after> instead of when:2d, and a headline published after the run moment is left out too.
 export async function searchNews(
 	topic: Topic,
 	news: Topic | undefined,
@@ -55,18 +46,17 @@ export async function searchNews(
 		label +=
 			"no news phrases in interests.md, searched with its search phrases; ";
 	}
-	// Every item the topic's searches found, once each by its title (headline and source), in the order found.
 	const byTitle = new Map<string, string>();
 	for (const query of newsQueries(phrases)) {
 		const url = `${NEWS_RSS}?q=${encodeURIComponent(`${query} ${window}`)}&hl=en-US&gl=US&ceid=US:en`;
 		// biome-ignore lint/performance/noAwaitInLoops: one request at a time to Google News
 		const answer = await download(url, {});
 		let problem = null;
-		let body = ""; // the feed, once it is known to be one
+		let body = "";
 		if (!answer.ok) {
 			problem = downloadProblem(answer);
 		} else if (!answer.body.includes("<channel")) {
-			// A consent or login page answered with 200 would otherwise read as no news.
+			// Consent pages answer 200
 			problem = "answered with something that isn't an RSS feed";
 		} else {
 			body = answer.body;
@@ -88,11 +78,10 @@ export async function searchNews(
 	}
 
 	let found = 0;
-	let old = 0; // published more than 48 hours before the run, after it (with --date), or undated
+	let old = 0;
 	const items = [];
 	for (const item of byTitle.values()) {
 		found += 1;
-		// pubDate is RFC 822, "Mon, 05 Oct 2026 07:00:00 GMT"; NaN when it can't be read.
 		const time = Date.parse(itemText(item, "pubDate"));
 		const tooOld = runStart - time > NEWS_HOURS * HOUR_MS;
 		const tooNew = date !== null && time > runStart;
@@ -102,14 +91,12 @@ export async function searchNews(
 		}
 		const source = itemText(item, "source");
 		let headline = itemText(item, "title");
-		// Google News ends each headline with " - <source>", which the line already shows.
 		const suffix = ` - ${source}`;
 		if (source !== "" && headline.endsWith(suffix)) {
 			headline = headline.slice(0, headline.length - suffix.length);
 		}
 		items.push({ time: time, source: source, headline: headline });
 	}
-	// Newest first.
 	items.sort((a, b) => b.time - a.time);
 	const printed = items.slice(0, NEWS_LINES);
 	const leftOut = items.length - printed.length;

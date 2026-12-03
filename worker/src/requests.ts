@@ -1,7 +1,3 @@
-// The add_requests table: queued by the connector's tools, read and reported by add.yml through the sync routes
-// GET and POST /liminal-space/api/sync/requests, and retried by the 15-minute cron. Shapes: shared/connector-protocol.ts.
-// A finished request keeps its result, the one record of what each add did, for a look in the D1 console, for 30 days.
-// Every lookup goes through an index: the primary key or add_requests_status.
 import {
 	type AddItemResult,
 	type AddKind,
@@ -24,50 +20,30 @@ import {
 } from "./respond.ts";
 import { dispatchWorkflow } from "./schedule.ts";
 
-// A request, saved only while fewer than MAX_QUEUED_REQUESTS wait: one statement, so two calls at once can't both
-// take the last place. The count reads the queued rows through add_requests_status.
 const INSERT_IF_ROOM =
 	"INSERT INTO add_requests (id, kind, payload, status, created) " +
 	"SELECT ?1, ?2, ?3, 'queued', ?4 " +
 	"WHERE (SELECT COUNT(*) FROM add_requests WHERE status = 'queued') < ?5";
-// The requests add.yml handles, oldest first, through add_requests_status: the queued ones, and the ones still marked
-// running. add.yml runs one at a time, so when it reads this list no run is handling a request: one marked running was
-// left so by a run that died (cancelled, timed out, or its report failed), and is handled again.
 const SELECT_QUEUED =
 	"SELECT id, kind, payload FROM add_requests WHERE status IN ('queued', 'running') ORDER BY created, rowid";
-// Whether any request waits: at most one row read, through add_requests_status.
 const SELECT_ANY_QUEUED =
 	"SELECT id FROM add_requests WHERE status = 'queued' LIMIT 1";
-// Whether a request has been marked running for longer than any add run lasts, through add_requests_status: it reads
-// only the running rows, which are none or the one or two of the current run. The table keeps no start time, so the
-// request's creation stands in for it: a request created over STUCK_AFTER_MS ago and still running is either stuck or
-// in a run that started late, and a dispatch in the second case only adds a run that waits for this one and finds
-// nothing left to do.
 const SELECT_ANY_STUCK =
 	"SELECT id FROM add_requests WHERE status = 'running' AND created < ?1 LIMIT 1";
-// A request add.yml has started, through the primary key; a finished one stays finished.
 const MARK_RUNNING =
 	"UPDATE add_requests SET status = ?2 WHERE id = ?1 AND status IN ('queued', 'running')";
-// The finished requests older than ?1, through add_requests_status.
 const DELETE_OLD_FINISHED =
 	"DELETE FROM add_requests WHERE status IN ('done', 'failed') AND finished < ?1";
-// A request add.yml has finished, with its result, through the primary key.
 const MARK_FINISHED =
 	"UPDATE add_requests SET status = ?2, finished = ?3, result = ?4 WHERE id = ?1";
 
-// How long a request may stay running before the cron starts add.yml again for it: add.yml's job times out after 20
-// minutes, so after 30 no run is handling it.
 const STUCK_AFTER_MS = 30 * 60 * 1000;
-// How long a finished request is kept before the next queued one deletes it.
 const KEEP_FINISHED_MS = 30 * 24 * 60 * 60 * 1000;
 
-// The queue already holds MAX_QUEUED_REQUESTS requests: nothing was saved.
 export class QueueFull extends Error {}
 
-// The outcomes a request's item can have.
 const OUTCOMES: unknown[] = ["added", "already there", "failed"];
 
-// One item of a result: {"id", "outcome", "reason": text, given for "failed"}.
 function itemResultOf(value: unknown): AddItemResult {
 	if (!isJsonObject(value)) {
 		throw new BodyProblem("a result item is not an object");
@@ -93,8 +69,6 @@ function itemResultOf(value: unknown): AddItemResult {
 	return item;
 }
 
-// The body of POST requests: {"id", "status": "running", "done" or "failed", "result": {"items"}}, the result
-// given when the request is done or failed. Only these fields are kept.
 export function requestUpdateOf(body: unknown): RequestUpdate {
 	if (!isJsonObject(body)) {
 		throw new BodyProblem("body is not an object");
@@ -123,7 +97,6 @@ export function requestUpdateOf(body: unknown): RequestUpdate {
 	return change;
 }
 
-// A column holding JSON text, read back; null for a NULL column.
 function parsedColumn(value: unknown): unknown {
 	if (typeof value !== "string") {
 		return null;
@@ -131,7 +104,6 @@ function parsedColumn(value: unknown): unknown {
 	return JSON.parse(value);
 }
 
-// Queue a request (refused when MAX_QUEUED_REQUESTS already wait) and return it.
 export async function enqueue(
 	db: D1Database,
 	kind: AddKind,
@@ -170,7 +142,6 @@ export async function enqueue(
 	return request;
 }
 
-// The requests add.yml handles, queued or left running, oldest first, through the add_requests_status index.
 export async function queued(
 	db: D1Database,
 	count: (cost: QueryCost) => void,
@@ -187,8 +158,6 @@ export async function queued(
 	return { requests: list };
 }
 
-// True when a request waits for add.yml: one is queued, or one has stayed running past STUCK_AFTER_MS. The second
-// lookup runs only when nothing is queued.
 async function anyWaiting(
 	db: D1Database,
 	count: (cost: QueryCost) => void,
@@ -205,7 +174,6 @@ async function anyWaiting(
 	return stuck.results.length > 0;
 }
 
-// Record a request's new status and result. False when no request has that id.
 export async function update(
 	db: D1Database,
 	change: RequestUpdate,
@@ -227,8 +195,6 @@ export async function update(
 	return answer.meta.changes > 0;
 }
 
-// The one log line the 15-minute cron writes, with console.log as JSON: the cron, whether a request was waiting (queued,
-// or left running), GitHub's status (0 when GitHub wasn't asked or couldn't be reached), why it failed, and what D1 read.
 type RetryLog = {
 	cron: string;
 	queued: boolean;
@@ -238,8 +204,6 @@ type RetryLog = {
 	rowsRead: number;
 };
 
-// The 15-minute cron: start add.yml again when a request waits (its first dispatch may have failed, or the run that
-// marked it running died), and ask GitHub nothing when none does.
 export async function retryAdds(cron: string, env: Env): Promise<void> {
 	const log: RetryLog = {
 		cron: cron,
@@ -270,7 +234,6 @@ export async function retryAdds(cron: string, env: Env): Promise<void> {
 	console.log(JSON.stringify(log));
 }
 
-// GET /liminal-space/api/sync/requests: the requests add.yml handles next.
 export async function answerQueued(
 	_request: Request,
 	env: Env,
@@ -284,7 +247,6 @@ export async function answerQueued(
 	}
 }
 
-// POST /liminal-space/api/sync/requests: add.yml reports one request's new status and result.
 export async function answerRequestUpdate(
 	request: Request,
 	env: Env,

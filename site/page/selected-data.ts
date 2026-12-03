@@ -1,4 +1,3 @@
-// The marked papers Selected lists: the public page's from data/selected.json, the owner's from their saved marks.
 import { isDay } from "../../shared/entry-checks.ts";
 import { isJsonObject } from "../../shared/narrow.ts";
 import { SELECTED_PATH, type SiteIndex } from "../../shared/site-data-shape.ts";
@@ -8,8 +7,6 @@ import { mergeDays } from "./days.ts";
 import type { MarkedPaper } from "./selected-view.ts";
 import type { Entry, Standouts } from "./types.ts";
 
-// The public page's marked papers, newest mark first as the file holds them. A paper with no usable entry, day or note
-// is left out and logged; a file that can't be read holds none.
 export async function fetchMarkedPapers(): Promise<MarkedPaper[]> {
 	const answer = await fetchJson(siteFile(SELECTED_PATH));
 	const json = answer.json;
@@ -31,7 +28,6 @@ export async function fetchMarkedPapers(): Promise<MarkedPaper[]> {
 			console.warn("A marked paper can't be shown:", paper);
 			continue;
 		}
-		// entryProblems found nothing: the entry has every field Entry promises.
 		papers.push({
 			entry: paper.entry as Entry,
 			date: paper.date,
@@ -41,8 +37,6 @@ export async function fetchMarkedPapers(): Promise<MarkedPaper[]> {
 	return papers;
 }
 
-// The owner's marked papers: each id's entry read from its month, which the index names, so a paper from a month the
-// page hasn't loaded is loaded now. A paper whose month can't be read, or that no digest holds, is left out.
 export async function ownerMarkedPapers(
 	marks: Standouts,
 	index: SiteIndex,

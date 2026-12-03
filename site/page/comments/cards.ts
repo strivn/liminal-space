@@ -1,4 +1,4 @@
-// A thread's card: its comments with their buttons, the fold of a long reply of Claude's, and the answer being written.
+// A thread's card
 
 import type { CommentAuthor } from "../../../shared/owner-protocol.ts";
 import type {
@@ -15,13 +15,11 @@ import { colourMentions } from "../mention.ts";
 import type { SavedComment, Thread } from "../types.ts";
 import { linkAddresses, typeset } from "../typeset.ts";
 
-// A comment's author as its meta line names them; a comment with no author is the owner's.
 const AUTHOR_NAMES: Record<CommentAuthor, string> = {
 	owner: "You",
 	claude: "Claude",
 };
 
-// What the cards need from the board. `replyBox` draws Claude's reply with the board's Markdown renderer.
 export type CardsNeeds = {
 	store: CommentStore;
 	editor: (view: CommentView) => HTMLFormElement;
@@ -42,9 +40,6 @@ export type CardsNeeds = {
 	) => HTMLParagraphElement | HTMLDivElement;
 };
 
-// "Show more" under a comment, which shows its first 3 lines (style.css) until it is opened, by `key` in `unfolded`.
-// The button stays hidden while the comment fits; it is measured whenever its box changes size, because the panel's
-// width sets its lines.
 export function foldButton(
 	unfolded: Set<string>,
 	text: HTMLElement,
@@ -98,7 +93,6 @@ export function createCards(needs: CardsNeeds): {
 	const drawView = needs.drawView;
 	const replyBox = needs.replyBox;
 
-	// A small button with its icon before its word: Reply, Edit or Delete.
 	function actionButton(text: ActionName, onClick: () => void) {
 		const button = withIcon(
 			el("button", { type: "button", class: "comment-action" }),
@@ -108,8 +102,6 @@ export function createCards(needs: CardsNeeds): {
 		return button;
 	}
 
-	// One comment: "<owner> · 27 Sep, 23:20" ("Claude · ..." for Claude's reply), its text, and Edit and Delete; or the
-	// comment box while it is edited.
 	function commentNode(
 		view: CommentView,
 		thread: Thread,
@@ -120,7 +112,7 @@ export function createCards(needs: CardsNeeds): {
 		let when = ` · ${commentTime(comment.created, new Date())}`;
 		if (comment.edited) when += " · edited";
 		const meta = el("p", { class: "comment__meta" });
-		// Claude's name is in its orange, after Anthropic's Sonnet icon on an orange tile.
+		// Claude's name in orange
 		if (comment.author === "claude") {
 			meta.append(
 				el(
@@ -145,14 +137,14 @@ export function createCards(needs: CardsNeeds): {
 			node.append(editor(view));
 			return node;
 		}
-		// Claude's replies are drawn from Markdown and typeset like an abstract; the owner's comments stay as written.
+		// Claude's replies use Markdown
 		let text = el("p", { class: "comment__text" }, comment.text);
 		if (comment.author === "claude") {
 			text = replyBox("comment__text", comment.text);
 			typeset(text);
 		}
 		linkAddresses(text);
-		// Only the owner's comments ask Claude, so only theirs show the mention in orange.
+		// Colour only the owner's mentions
 		if (comment.author !== "claude") colourMentions(text);
 		node.append(text);
 		const commentWarning = store.warnings.get(comment.id);
@@ -163,11 +155,11 @@ export function createCards(needs: CardsNeeds): {
 		}
 		const actions = el("div", { class: "comment__actions" });
 		const isLast = index === thread.comments.length - 1;
-		// A reply opened while it streamed stays open once saved.
+		// Streamed reply stays open
 		if (comment.author === "claude" && isLast && store.unfolded.has(thread.id))
 			store.unfolded.add(comment.id);
 		actions.append(foldButton(store.unfolded, text, comment.id));
-		// Claude's replies can be deleted but not edited.
+		// Claude's replies can't be edited
 		if (comment.author !== "claude")
 			actions.append(
 				actionButton("Edit", () =>
@@ -186,7 +178,6 @@ export function createCards(needs: CardsNeeds): {
 		return node;
 	}
 
-	// Open or fold a thread, keeping focus on its toggle. Open, it is the fold icon alone.
 	function threadToggle(
 		view: CommentView,
 		thread: Thread,
@@ -218,7 +209,6 @@ export function createCards(needs: CardsNeeds): {
 		return button;
 	}
 
-	// Marks of one thread, for the card's hover.
 	function setActive(view: CommentView, threadId: string, active: boolean) {
 		const marks = articleOf(view).querySelectorAll(
 			`mark.comment-mark[data-thread="${CSS.escape(threadId)}"]`,
@@ -227,7 +217,6 @@ export function createCards(needs: CardsNeeds): {
 			mark.classList.toggle("comment-mark--active", active);
 	}
 
-	// A thread's card. The quote shows in the side panel, and in the column only when the passage is gone.
 	function threadCard(
 		view: CommentView,
 		thread: Thread,
@@ -251,7 +240,7 @@ export function createCards(needs: CardsNeeds): {
 					String(thread.passage),
 				),
 			);
-		// A long thread shows its first and latest comments.
+		// Long threads fold the middle
 		const folded = showsFolded(thread, store.openThreads);
 		const last = thread.comments.length - 1;
 		if (!folded && thread.comments.length >= 4)
@@ -264,7 +253,7 @@ export function createCards(needs: CardsNeeds): {
 			if (folded && index > 0 && index < last) return;
 			card.append(commentNode(view, thread, comment, index));
 		});
-		// Claude's answer being written, or why it can't be, under the thread's last comment.
+		// Claude's answer note
 		const ask = askOf(thread);
 		if (ask !== null) {
 			const note = el("div", {
@@ -275,7 +264,7 @@ export function createCards(needs: CardsNeeds): {
 			card.append(note);
 		}
 		const draft = view.draft;
-		// Reply, or the reply being written, is the card's last row.
+		// Reply row comes last
 		if (draft && draft.kind === "reply" && draft.threadId === thread.id)
 			card.append(editor(view));
 		else
@@ -297,7 +286,6 @@ export function createCards(needs: CardsNeeds): {
 		return card;
 	}
 
-	// A reply or an edit whose thread or comment another device deleted keeps its text as a new comment on the entry.
 	function keepOrphanedText(view: CommentView, threads: Thread[]) {
 		const draft = view.draft;
 		if (!draft || draft.kind === "new") return;
@@ -306,7 +294,7 @@ export function createCards(needs: CardsNeeds): {
 			if (thread.id !== draft.threadId) continue;
 			if (draft.kind === "reply") found = true;
 			for (const comment of thread.comments) {
-				// Only an edit has a comment id.
+				// Only edits carry an id
 				if (draft.kind === "edit" && comment.id === draft.commentId)
 					found = true;
 			}

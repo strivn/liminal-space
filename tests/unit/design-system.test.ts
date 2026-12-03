@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-// Salience's parts as the page builds them: icons drawn from Lucide's markup.
 import { describe, expect, test } from "vitest";
 import { status, svgIcon } from "../../site/page/dom.ts";
 import {
@@ -38,7 +37,6 @@ describe("icons", () => {
 		expect(button.firstElementChild?.tagName).toBe("svg");
 		expect(button.lastElementChild?.textContent).toBe("Save");
 		expect(button.textContent).toBe("Save");
-		// A second call replaces what the first drew.
 		withIcon(button, "Cancel");
 		expect(button.children).toHaveLength(2);
 		expect(button.textContent).toBe("Cancel");

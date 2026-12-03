@@ -1,9 +1,7 @@
 // @vitest-environment jsdom
-// The comment sheet on a phone (site/page/comment-board.ts): where focus goes after a comment is saved.
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { focusAfterSave } from "../../site/page/comment-board.ts";
 
-// An open sheet holding a comment box in focus, drawn as the board draws it.
 let sheet: HTMLDialogElement;
 let box: HTMLTextAreaElement;
 
@@ -23,7 +21,6 @@ afterEach(() => {
 	sheet.remove();
 });
 
-// A save redraws the thread, which removes the focused comment box: focus falls back to the page.
 function redrawWithoutTheBox() {
 	box.remove();
 	expect(document.activeElement).toBe(document.body);

@@ -1,4 +1,3 @@
-// Store an entry's Chinese study pushed by sync.ts push-study.
 import { isJsonObject } from "../../shared/narrow.ts";
 import {
 	MAX_STUDY_BYTES,
@@ -21,7 +20,6 @@ const REPLACE_SQL =
 	"INSERT INTO study (id, json, updated) VALUES (?1, ?2, ?3) " +
 	"ON CONFLICT(id) DO UPDATE SET json = excluded.json, updated = excluded.updated";
 
-// POST /liminal-space/api/sync/study: a StudyPush in, a StudyAnswer out (shared/study-protocol.ts).
 export async function answerStudyPush(
 	request: Request,
 	env: Env,

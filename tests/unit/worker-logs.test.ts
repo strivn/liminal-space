@@ -1,5 +1,3 @@
-// How the Worker stores and lists the scout's run logs (worker/src/logs.ts), on the real code over a SQLite database with
-// the real migrations.
 import assert from "node:assert/strict";
 import { afterAll, afterEach, beforeAll, beforeEach, test, vi } from "vitest";
 import {
@@ -47,7 +45,6 @@ afterAll(async () => {
 	await access.close();
 });
 
-// The Worker's clock reads 12:00 in Jakarta on `date`.
 function today(date: string) {
 	vi.setSystemTime(`${date}T05:00:00Z`);
 }
@@ -66,7 +63,6 @@ function site() {
 	return { sqlite: sqlite, env: workerEnv(access, sqlite) };
 }
 
-// POST one body to the logs route as the sync step does.
 async function post(env: unknown, body: unknown) {
 	const log: Log = {
 		method: "POST",
@@ -117,7 +113,7 @@ test("security: a log of 65,536 bytes is stored and one of 65,537 bytes is refus
 
 test("security: the log's size is counted in bytes, not characters", async () => {
 	const { env } = site();
-	// 21,846 three-byte characters are 65,538 bytes.
+	// 21,846 chars = 65,538 bytes
 	const answer = await post(env, { ...RUN, log: "€".repeat(21_846) });
 	assert.equal(answer.status, 413);
 });
@@ -184,7 +180,7 @@ test("a log dated more than a day from today in Jakarta is refused and deletes n
 			"INSERT INTO scout_logs (id, date, log, updated) VALUES ('older', '2026-09-29', 'x', '2026-09-29')",
 		)
 		.run();
-	// 17:00 UTC on the 27th is already the 28th in Jakarta
+	// 17:00 UTC is 00:00 Jakarta
 	vi.setSystemTime("2026-10-27T17:00:00Z");
 	for (const date of ["9999-12-31", "2026-10-30", "2026-10-26"]) {
 		const answer = await post(env, { ...RUN, id: "far", date });

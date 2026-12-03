@@ -1,4 +1,3 @@
-// A stand-in site for the page's whole start(): index.html's body, data files answered from memory, jsdom's gaps filled.
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { vi } from "vitest";
@@ -10,8 +9,6 @@ const INDEX_HTML = readFileSync(
 	"utf8",
 );
 
-// What the stand-in site holds: the index, files by path under the page's folder, the owner's state, the text a path
-// answers with instead of JSON, the status a path answers with instead of 200, and every path asked for.
 export type FakeSite = {
 	index: unknown;
 	files: Record<string, unknown>;
@@ -35,7 +32,6 @@ export function newsEntry(id: string, title: string, extra = {}): Entry {
 	return { id: `news:${id}`, type: "news", title: title, ...extra };
 }
 
-// A site from lines of [date, entries]: the index lists each day's entries, and each month has one file with its lines.
 export function siteOf(lines: { date: string; entries: Entry[] }[]): FakeSite {
 	const days: IndexDay[] = [];
 	const months: Record<string, string> = {};
@@ -61,7 +57,6 @@ export function siteOf(lines: { date: string; entries: Entry[] }[]): FakeSite {
 			files[`data/months/${month}.json`] = { lines: [line] };
 		else file.lines.push(line);
 	}
-	// The search file, from the entries' own fields.
 	files["data/search.json"] = {
 		entries: lines.flatMap((line) =>
 			line.entries.map((entry) => {
@@ -89,7 +84,6 @@ export function siteOf(lines: { date: string; entries: Entry[] }[]): FakeSite {
 	};
 }
 
-// Answer every fetch from the site: the index, month files, the owner's state, and a 200 to every change.
 function serve(site: FakeSite) {
 	vi.stubGlobal(
 		"fetch",
@@ -120,7 +114,7 @@ function serve(site: FakeSite) {
 	);
 }
 
-// jsdom has no layout, scrolling or media queries; these answer as a window with a mouse.
+// Stubs layout, mouse window
 export function stubBrowser(wide = false) {
 	vi.stubGlobal("matchMedia", (query: string) => ({
 		matches: wide && query.includes("min-width"),
@@ -151,7 +145,6 @@ export function stubBrowser(wide = false) {
 	};
 }
 
-// The page's own copy of KaTeX and its auto-render, as index.html loads them, so math is typeset as in the browser.
 export function loadKatex() {
 	for (const file of ["katex.min.js", "auto-render.min.js"]) {
 		const code = readFileSync(
@@ -162,13 +155,11 @@ export function loadKatex() {
 	}
 }
 
-// Take KaTeX out again, so a later test sees a page whose math script failed to load.
 export function unloadKatex() {
 	Reflect.deleteProperty(globalThis, "katex");
 	Reflect.deleteProperty(globalThis, "renderMathInElement");
 }
 
-// The listeners a drawn page put on the document and the window, which outlive its elements.
 const pageListeners: [
 	EventTarget,
 	string,
@@ -176,10 +167,8 @@ const pageListeners: [
 	boolean | AddEventListenerOptions | undefined,
 ][] = [];
 
-// The document's and the window's own addEventListener, kept before the first spy replaces it.
 const realAdd = new Map<EventTarget, EventTarget["addEventListener"]>();
 
-// Remove the listeners the page added, so a page from an earlier test no longer answers keys, scrolls and hash changes.
 export function releasePage() {
 	for (const [target, type, listener, options] of pageListeners.splice(0))
 		target.removeEventListener(type, listener, options);
@@ -203,7 +192,6 @@ function recordListeners() {
 	}
 }
 
-// index.html's body in the document, the address of the public page or the owner's, then the page's start().
 export async function openPage(
 	site: FakeSite,
 	options: { owner?: boolean; hash?: string; narrow?: boolean } = {},
@@ -221,14 +209,12 @@ export async function openPage(
 	await start();
 }
 
-// The text of the elements `selector` matches.
 export function texts(selector: string) {
 	return [...document.querySelectorAll(selector)].map((node) =>
 		(node.textContent ?? "").trim(),
 	);
 }
 
-// Titles of entries shown now.
 export function shownTitles() {
 	return [...document.querySelectorAll<HTMLElement>("main article")]
 		.filter(
@@ -237,7 +223,6 @@ export function shownTitles() {
 		.map((one) => one.querySelector(".entry__title")?.textContent);
 }
 
-// Titles the contents list now.
 export function listedTitles() {
 	return [...document.querySelectorAll<HTMLElement>(".contents li:not([role])")]
 		.filter((one) => !one.closest("[hidden]"))

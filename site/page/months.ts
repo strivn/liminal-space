@@ -1,4 +1,3 @@
-// Older months: loading a month and drawing its days when one is opened, selected, or named by a link.
 import type { IndexDay } from "../../shared/site-data-shape.ts";
 import { checkDigests } from "./check.ts";
 import { contentsTitles } from "./contents.ts";
@@ -10,9 +9,6 @@ import type { OlderDay } from "./older-day.ts";
 import type { PageModel } from "./page-model.ts";
 import type { Day, Entry, Skipped } from "./types.ts";
 
-// The header's warning for what checkDigests left out: "2 entries couldn't be shown", which unfolds to each entry or
-// line and why. It links nowhere: an id is whatever the data holds. The console gets one
-// line per item too. The count adds up what each item stands for, so it agrees with the list it unfolds to.
 export function skippedWarning(skipped: Skipped[]) {
 	const list = el("ul");
 	let count = 0;
@@ -23,7 +19,6 @@ export function skippedWarning(skipped: Skipped[]) {
 	}
 	let text = `${count} entries couldn't be shown`;
 	if (count === 1) text = "1 entry couldn't be shown";
-	// The fold arrow is an element of its own, not the browser's marker, so it can line up with the warning sign.
 	const arrow = el("span", { class: "skipped__arrow", "aria-hidden": "true" });
 	return el(
 		"details",
@@ -33,8 +28,6 @@ export function skippedWarning(skipped: Skipped[]) {
 	);
 }
 
-// An older day's folded row: its date as a heading at the newest day's level, so a screen reader lists every day,
-// then its item count. Its text reads as before, "Saturday 26 September · 3 items".
 function dayRow(date: string, count: number) {
 	return el(
 		"summary",
@@ -44,8 +37,6 @@ function dayRow(date: string, count: number) {
 	);
 }
 
-// What the months need from the rest of the page: the loader, how a day's entries are drawn, and what to redraw after
-// a month has been drawn.
 export type MonthsDeps = {
 	loadMonth: MonthLoader;
 	dayEntries: (day: Day, typesetting: Typesetting) => HTMLElement[];
@@ -68,10 +59,6 @@ export type Months = {
 };
 
 export function createMonths(model: PageModel, deps: MonthsDeps): Months {
-	// The newest day is open; every other day of its month is folded but stays in the DOM, so Cmd+F still finds it. A
-	// folded day's math is typeset when it first unfolds, and its highlights are found again in the typeset text.
-	// An older month's day is a folded row with its date and item count from the index. Its entries are drawn when its
-	// month loads, the first time one of its days is needed.
 	function drawDays(
 		main: HTMLElement,
 		days: Day[],
@@ -124,9 +111,6 @@ export function createMonths(model: PageModel, deps: MonthsDeps): Months {
 		}
 	}
 
-	// Draw an older day's entries once its month has loaded: the row and the contents take the loaded count, which
-	// leaves out entries the page can't draw. A day left with none goes from the page and the contents. The entries
-	// are drawn before the day changes, so a day whose entries can't be drawn stays as it was, still waiting.
 	function fillDay(pair: OlderDay, loaded: Day | undefined) {
 		let entries: Entry[] = [];
 		if (loaded !== undefined) entries = loaded.entries;
@@ -154,8 +138,6 @@ export function createMonths(model: PageModel, deps: MonthsDeps): Months {
 		deps.drawComments(pair.details);
 	}
 
-	// Draw every day of a month that just loaded, then filter them as the Search sentence says. A month loads once;
-	// this runs again only for a day that couldn't be drawn, when it is opened again.
 	function fillMonth(month: string, monthLines: unknown[]) {
 		const waiting = model.olderPairs.filter(
 			(pair) => pair.month === month && pair.ids !== null,
@@ -164,7 +146,6 @@ export function createMonths(model: PageModel, deps: MonthsDeps): Months {
 		const checkedMonth = checkDigests(monthLines);
 		const byDate = new Map<string, Day>();
 		for (const day of mergeDays(checkedMonth.lines)) byDate.set(day.date, day);
-		// A day that can't be drawn says so under its row; the month's other days are still drawn.
 		for (const pair of waiting) {
 			try {
 				fillDay(pair, byDate.get(pair.day.date));
@@ -173,7 +154,6 @@ export function createMonths(model: PageModel, deps: MonthsDeps): Months {
 				showDayError(pair);
 			}
 		}
-		// What this month left out joins the header's warning.
 		if (checkedMonth.skipped.length > 0) {
 			for (const item of checkedMonth.skipped) model.skipped.push(item);
 			const updated = skippedWarning(model.skipped);
@@ -186,7 +166,6 @@ export function createMonths(model: PageModel, deps: MonthsDeps): Months {
 		deps.refilter();
 	}
 
-	// "Couldn't load this day" under the day's row, until it is opened again.
 	function showDayError(pair: OlderDay) {
 		if (pair.ids === null || pair.error !== null) return;
 		const error = status("danger", "Couldn't load this day");
@@ -196,8 +175,6 @@ export function createMonths(model: PageModel, deps: MonthsDeps): Months {
 		pair.error = error;
 	}
 
-	// An older day was opened: load its month, or try again after a failure. A month that can't be loaded or drawn
-	// says so under the day's row.
 	function openOlderDay(pair: OlderDay) {
 		if (pair.ids === null) return;
 		if (pair.error !== null) {
@@ -213,14 +190,12 @@ export function createMonths(model: PageModel, deps: MonthsDeps): Months {
 			});
 	}
 
-	// Load and draw `months`.
 	function loadMonths(months: string[]) {
 		const waiting = new Set<string>();
 		for (const pair of model.olderPairs) {
 			if (pair.ids !== null && months.includes(pair.month))
 				waiting.add(pair.month);
 		}
-		// A month that fails to load is left to its days, which say so when opened; one that fails to draw is logged.
 		const loads = Array.from(waiting).map((month) =>
 			deps
 				.loadMonth(month)

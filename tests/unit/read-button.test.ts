@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-// An entry's read button against the read board, as render.ts wires them. jsdom lays nothing out; only the press is tested.
 import { afterEach, expect, test, vi } from "vitest";
 import { createCommentBoard } from "../../site/page/comment-board.ts";
 import { renderEntry } from "../../site/page/entry.ts";
@@ -17,7 +16,6 @@ const PAPER: Entry = {
 	title: "A paper",
 };
 
-// The real boards and entry over one read state, with the site answering 200 to every change.
 function pageWithPaper() {
 	vi.stubGlobal("matchMedia", (query: string) => ({
 		matches: false,
@@ -68,7 +66,6 @@ test("pressing an entry's Abstract button marks it read to the abstract, and a s
 	);
 	if (abstract === null) throw new Error("the paper has no Abstract button");
 	abstract.click();
-	// A second toggle would clear the mark again.
 	expect(readState[PAPER.id]).toMatchObject({ depth: "abstract" });
 	expect(abstract.getAttribute("aria-pressed")).toBe("true");
 	abstract.click();

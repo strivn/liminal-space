@@ -1,7 +1,3 @@
-// Unit tests for the owner's service worker: showing a pushed notification,
-// setting the badge, and opening the page on a tap (site/sw.ts). The worker's real code runs against a stand-in for
-// the worker's global scope, which records what it was asked to show, to badge and to open. The module is loaded by
-// its path at run time: it is typed for a worker, which the tests' type check doesn't load.
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -17,12 +13,10 @@ type OpenWindow = { url: string; focused: boolean };
 
 let listeners: Map<string, Listener>;
 let shown: Shown[];
-// Every call to the badge: the number set, or null for a clear.
 let badge: (number | null)[];
 let windows: OpenWindow[];
 let opened: string[];
 
-// The worker's scope as the service worker's code uses it, installed as `self` before the worker's module loads.
 beforeEach(async () => {
 	listeners = new Map();
 	shown = [];
@@ -66,8 +60,6 @@ afterEach(() => {
 	vi.unstubAllGlobals();
 });
 
-// Deliver a push whose data is `data` (a function, so one can throw as a body that isn't JSON does) and wait for what
-// the worker asked to wait on.
 async function push(data: (() => unknown) | null): Promise<void> {
 	let waiting: Promise<void> = Promise.resolve();
 	const listener = listeners.get("push");
@@ -119,7 +111,6 @@ test("a push whose payload can't be read still shows a notification, so iOS keep
 	assert.deepEqual(badge, []);
 });
 
-// Deliver a tap on a notification and wait for what the worker asked to wait on; returns whether it closed.
 async function tap(): Promise<boolean> {
 	let closed = false;
 	let waiting: Promise<void> = Promise.resolve();
@@ -154,7 +145,6 @@ test("tapping a notification focuses the owner's page if one is open, and otherw
 	);
 	assert.deepEqual(opened, []);
 
-	// With only the public page open, the owner's page opens in a new window.
 	windows = [
 		{ url: "https://ivan.wiryadi.com/liminal-space/", focused: false },
 	];

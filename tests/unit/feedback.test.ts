@@ -1,5 +1,3 @@
-// Dislike, OK and Like tests.
-
 import assert from "node:assert/strict";
 import {
 	mkdtempSync,
@@ -19,7 +17,6 @@ import { feedbackFileOf, readFeedback } from "../../scripts/lib/feedback.ts";
 import type { PoolRecord } from "../../scripts/scout/plan/pool.ts";
 import { jevState } from "../../scripts/scout/score.ts";
 
-// A paper's entry as the database stores it.
 function paperEntry(n: number) {
 	return {
 		id: `arxiv:2609.0000${n}`,
@@ -30,7 +27,7 @@ function paperEntry(n: number) {
 	};
 }
 
-// ---- feedbackFileOf ----
+// FeedbackFileOf
 
 test("feedback.json keeps only papers, with liked and disliked papers in separate lists, newest first", () => {
 	const rows: FeedbackRow[] = [
@@ -100,7 +97,7 @@ test("feedback.json leaves out a paper without an abstract and an entry that is 
 	assert.deepEqual(feedbackFileOf(rows), { liked: [], disliked: [] });
 });
 
-// ---- readFeedback ----
+// ReadFeedback
 
 let cache = "";
 beforeEach(() => {
@@ -137,7 +134,7 @@ test("feedback.json is read as pull wrote it", () => {
 	assert.deepEqual(readFeedback(), file);
 });
 
-// ---- jevState ----
+// JevState
 
 test("Jev is told each disliked paper's title and abstract, and each liked paper's with how strongly", () => {
 	const candidate: PoolRecord = {
@@ -185,11 +182,7 @@ test("Jev is told each disliked paper's title and abstract, and each liked paper
 	]);
 });
 
-// ---- the site's marks: worker/src/owner/ and migration 0007, on a real SQLite database ----
-
 const ROOT = join(import.meta.dirname, "..", "..");
-// The Worker's modules, loaded by their paths at run time: a static import would make the tests' type check read the
-// Worker's files, which use Cloudflare's runtime types (as worker-routes.test.ts loads index.ts).
 const OWNER_CHECKS = pathToFileURL(
 	join(ROOT, "worker", "src", "owner", "checks.ts"),
 ).href;
@@ -213,7 +206,6 @@ async function ownerModule(): Promise<OwnerModule> {
 	return { ...checks, ...store };
 }
 
-// An empty database that has run these migration files in order, as `wrangler d1 migrations apply` does.
 function databaseAfter(migrations: string[]): DatabaseSync {
 	const db = new DatabaseSync(":memory:");
 	for (const name of migrations) {
@@ -222,7 +214,6 @@ function databaseAfter(migrations: string[]): DatabaseSync {
 	return db;
 }
 
-// The feedback table's rows as {entry id: mark}.
 function marksIn(db: DatabaseSync): Record<string, string> {
 	const marks: Record<string, string> = {};
 	for (const row of db.prepare("SELECT entry_id, mark FROM feedback").all()) {
@@ -231,7 +222,6 @@ function marksIn(db: DatabaseSync): Record<string, string> {
 	return marks;
 }
 
-// The part of D1's binding saveFeedback uses (prepare, bind, run), over a SQLite database that runs the real statements.
 function d1Over(db: DatabaseSync) {
 	return {
 		prepare(sql: string) {
@@ -317,7 +307,6 @@ test("migration 0007 turns every saved like into ok and keeps every dislike and 
 		"arxiv:2609.00002": "dislike",
 		"arxiv:2609.00003": "ok",
 	});
-	// The days the marks were pressed are kept.
 	const dates = db
 		.prepare("SELECT date FROM feedback ORDER BY entry_id")
 		.all()
@@ -356,9 +345,6 @@ test("pull --database reads an OK mark and passes it on as liked", async () => {
 	}
 });
 
-// ---- what pull and score pass on ----
-
-// A database with every migration applied, holding these entries (JSON as a digests line holds it) and these marks.
 function databaseWith(
 	entries: { id: string; type: string; title: string }[],
 	marks: { id: string; mark: string; date: string }[],
@@ -388,7 +374,6 @@ function databaseWith(
 	return db;
 }
 
-// pull --database's read of the marks, from a database of the real tables, as of `today`.
 async function pulledFeedback(db: DatabaseSync, today: string) {
 	process.env.LIMINAL_TODAY = today;
 	try {
@@ -462,7 +447,6 @@ test("feedback.json lists OK papers as acceptable and Like papers as a strong in
 
 test("feedback.json keeps the 10 newest liked papers, OK and Like together, and the 10 newest disliked papers", () => {
 	const rows: FeedbackRow[] = [];
-	// 6 Likes and 6 OKs, one a day, and 12 dislikes, one a day.
 	for (let n = 1; n <= 12; n++) {
 		const day = `2026-09-${String(n).padStart(2, "0")}`;
 		const liked = n % 2 === 0 ? "like" : "ok";

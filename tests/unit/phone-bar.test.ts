@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-// The phone's bar (site/page/entry.ts, site/page/progress.ts): the strip's crowned days and the progress line.
 import { describe, expect, test } from "vitest";
 import { drawHeatmap, drawHeatStrip } from "../../site/page/entry.ts";
 import {
@@ -12,7 +11,6 @@ import type { Entry, ReadState } from "../../site/page/types.ts";
 const TODAY = "2026-09-27";
 const SATURDAY = "2026-09-26";
 
-// The strip drawn for today and Saturday, each with two papers: `read` says which marks each has.
 function stripWith(state: ReadState) {
 	const strip = document.createElement("aside");
 	const days = [
@@ -52,7 +50,7 @@ describe("the strip", () => {
 	});
 
 	test("a day in the strip with no paper read in depth shows its date", () => {
-		// Saturday's paper is read only as an abstract, so it earns no crown.
+		// Abstract-only earns no crown
 		const strip = stripWith({
 			"arxiv:1": read("paper"),
 			"arxiv:3": read("abstract"),
@@ -161,7 +159,7 @@ const entryOf = (id: string, type: string): Entry => ({
 
 describe("the progress line", () => {
 	test("the progress lines in the phone bar and the header fill to the share of papers read, and news does not count", () => {
-		// Three of six papers read, and a news item that counts nowhere.
+		// News item counts nowhere
 		const entries = [1, 2, 3, 4, 5, 6].map((n) =>
 			entryOf(`arxiv:${n}`, "paper"),
 		);
@@ -176,7 +174,7 @@ describe("the progress line", () => {
 		const line = document.createElement("div");
 		drawBarProgress(line, entries, state);
 		expect(line.querySelector("i")?.style.width).toBe("50%");
-		// The header's bar is filled to the same share.
+		// Header bar fills same share
 		const header = document.createElement("div");
 		drawProgress(header, entries, state);
 		expect(header.querySelector("i")?.style.width).toBe("50%");
@@ -186,7 +184,7 @@ describe("the progress line", () => {
 		const entries = [entryOf("url:news", "news")];
 		expect(progressShare(entries, {})).toBeNull();
 		const line = document.createElement("div");
-		// A line drawn for an earlier day is cleared.
+		// Earlier day's line is cleared
 		drawBarProgress(line, [entryOf("arxiv:1", "paper")], {});
 		drawBarProgress(line, entries, {});
 		expect(line.childElementCount).toBe(0);

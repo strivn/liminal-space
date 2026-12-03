@@ -1,6 +1,3 @@
-// What the Worker's study route stores (worker/src/study.ts): a study replaces the entry's earlier one, a study that
-// doesn't fit its stored entry is refused, and the route's token and size checks, run on the real code over a SQLite
-// database with the real migrations.
 import assert from "node:assert/strict";
 import type { DatabaseSync } from "node:sqlite";
 import { afterAll, beforeAll, test } from "vitest";
@@ -73,7 +70,6 @@ const ENTRY: JsonObject = {
 	description: "了解更多。",
 };
 
-// A study of ENTRY whose first title word has this meaning.
 function studyOf(firstMeaning = "apple"): Study {
 	return {
 		id: ENTRY_ID,
@@ -91,7 +87,6 @@ function studyOf(firstMeaning = "apple"): Study {
 	};
 }
 
-// A migrated database holding ENTRY, and the Worker's D1 over it.
 function site() {
 	const sqlite = migratedDatabase();
 	sqlite

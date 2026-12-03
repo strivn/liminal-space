@@ -1,5 +1,3 @@
-// Takeaways on the owner's page: the Takeaway button in each entry's icon rail, and the
-// panel where the owner reads, adds, edits and deletes an entry's takeaways.
 import type {
 	PageTakeaway,
 	Takeaway,
@@ -15,44 +13,34 @@ import { createPanel } from "./sheet.ts";
 import { newestFirst } from "./state.ts";
 import type { AllTakeaways, Entry } from "./types.ts";
 
-// What createTakeawayBoard hands the rest of the page: an entry's Takeaway button, and replace(fresh), which takes the
-// site's takeaways when the page reads its state again.
 export type TakeawayBoard = {
 	button: (entry: Entry) => HTMLElement;
 	replace: (fresh: AllTakeaways) => void;
 };
 
-// The takeaway box open on an entry: a new takeaway (id null) or an edit of one, with what is typed so far.
 type Draft = { id: string | null; text: string; question: string };
 
-// Where a takeaway came from, as its card names it.
 const SOURCE_NAMES: Record<TakeawaySource, string> = {
 	"claude.ai": "claude.ai",
 	ChatGPT: "ChatGPT",
 	page: "on the page",
 };
 
-// A takeaway's new id: random, so two devices never pick the same one.
 function newId() {
 	return crypto.randomUUID();
 }
 
-// The takeaways of every entry: `saved` is what the site holds; each change goes to the site through `sender`. A
-// change the site doesn't save stays on the page with a warning under its card; a delete it doesn't make puts the card
-// back. replace(fresh) takes the site's takeaways, except an entry's with a change still on its way.
 export function createTakeawayBoard(
 	saved: AllTakeaways,
 	sender: Sender,
 ): TakeawayBoard {
 	const phoneQuery = window.matchMedia(PHONE_QUERY);
 	let memory: AllTakeaways = saved;
-	const warnings = new Map<string, string>(); // takeaway id -> why it wasn't saved or deleted
-	const drafts = new Map<string, Draft>(); // entry id -> its open box
-	const counts: (() => void)[] = []; // each Takeaway button's count redraw
-	let shown: Entry | null = null; // the entry the panel shows
+	const warnings = new Map<string, string>();
+	const drafts = new Map<string, Draft>();
+	const counts: (() => void)[] = [];
+	let shown: Entry | null = null;
 
-	// The panel: a modal <dialog> as the comments' side panel is, so the browser dims the page behind it and Escape
-	// closes it; on a phone it is a sheet along the bottom (style.css).
 	const panel = createPanel({
 		titleId: "takeaway-panel-title",
 		title: "Takeaways",
@@ -74,14 +62,12 @@ export function createTakeawayBoard(
 
 	function open(entry: Entry) {
 		shown = entry;
-		// An entry without takeaways opens with its box ready.
 		if (takeawaysOn(entry.id).length === 0 && !drafts.has(entry.id))
 			drafts.set(entry.id, { id: null, text: "", question: "" });
 		panel.open(phoneQuery.matches);
 		draw();
 	}
 
-	// Draw the shown entry's panel: Add takeaway, the box when one is open for a new takeaway, then each card.
 	function draw() {
 		const entry = shown;
 		if (entry === null) return;
@@ -95,7 +81,6 @@ export function createTakeawayBoard(
 			{ type: "button", class: "takeaway-add" },
 			"Add takeaway",
 		);
-		// A box already open for a new takeaway keeps what it holds; an edit's box gives way to a new one.
 		add.addEventListener("click", () => {
 			const current = drafts.get(entry.id);
 			if (current === undefined || current.id !== null)
@@ -120,7 +105,6 @@ export function createTakeawayBoard(
 		if (box instanceof HTMLTextAreaElement) box.focus();
 	}
 
-	// The box: the takeaway, its question under it, Save (only with a takeaway) and Cancel.
 	function editor(entry: Entry, draft: Draft) {
 		const text = el("textarea", { rows: "3", "aria-label": "Takeaway" });
 		text.value = draft.text;
@@ -164,8 +148,6 @@ export function createTakeawayBoard(
 		return form;
 	}
 
-	// A card: the takeaway, "Q: <question>" when it has one, "27 Sep, 23:20 · claude.ai", and Edit and Delete; or the
-	// box while it is edited.
 	function card(entry: Entry, takeaway: Takeaway) {
 		const node = el("section", {
 			class: "takeaway-card",
@@ -216,8 +198,6 @@ export function createTakeawayBoard(
 		return node;
 	}
 
-	// Save the box as a new takeaway or an edit: shown at once, then sent; one the site doesn't save keeps its card and
-	// says so under it.
 	function saveDraft(entry: Entry, draft: Draft) {
 		const now = new Date().toISOString();
 		const question = draft.question.trim();
@@ -283,7 +263,6 @@ export function createTakeawayBoard(
 		draw();
 	}
 
-	// Send one change; when the site doesn't take it, undo what `undo` undoes and warn on the takeaway's card.
 	function send(
 		entry: Entry,
 		change: TakeawayChange,
@@ -325,8 +304,6 @@ export function createTakeawayBoard(
 		return takeaway;
 	}
 
-	// The site's takeaways, except an entry's with a change still on its way, and the page's own version of a takeaway
-	// whose save the site refused, which keeps its warning.
 	function replace(fresh: AllTakeaways) {
 		const next: AllTakeaways = Object.create(null);
 		for (const entryId of Object.keys(fresh)) {

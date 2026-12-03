@@ -1,5 +1,3 @@
-// The ask route and Claude's request: what holds that the reader can't see. Every test
-// talks to a stand-in for Anthropic's API; none reaches api.anthropic.com.
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import path from "node:path";
@@ -55,7 +53,6 @@ const PAPER: JsonObject = {
 	links: [{ label: "PDF", url: "https://arxiv.org/pdf/2601.00001" }],
 	abstract: `We show that ${PASSAGE} when a concept is spread over many directions.`,
 };
-// A paper from proceedings: no arXiv id, its own PDF link.
 const PROCEEDINGS_ENTRY = "url:https://aclanthology.org/2026.acl-long.99/";
 const PROCEEDINGS_PAPER: JsonObject = {
 	id: PROCEEDINGS_ENTRY,
@@ -74,7 +71,6 @@ const QUESTION = "@Claude what does this mean?";
 
 let worker: OwnerWorker;
 
-// The comments a test seeds: who wrote each, in the order they were saved.
 type Seed = {
 	id: string;
 	text: string;
@@ -82,7 +78,6 @@ type Seed = {
 	created?: string;
 };
 
-// Put an entry into the site's entries table.
 async function seedEntry(
 	db: D1,
 	entry: JsonObject,
@@ -96,7 +91,6 @@ async function seedEntry(
 		.run();
 }
 
-// Put a thread and its comments into the database as they would be after the owner commented and Claude answered.
 async function seedThread(
 	db: D1,
 	threadId: string,
@@ -132,7 +126,6 @@ async function seedThread(
 	await db.batch(statements);
 }
 
-// A thread whose last comment is the owner's question to Claude.
 async function seedQuestion(threadId: string): Promise<void> {
 	await seedThread(worker.db, threadId, [
 		{ id: `${threadId}-q`, text: QUESTION, author: "owner" },
@@ -141,7 +134,6 @@ async function seedQuestion(threadId: string): Promise<void> {
 
 type Stored = { id: string; text: string; author: string; created: string };
 
-// The comments of a thread, in the order they were saved.
 async function storedComments(
 	threadId: string,
 	db: D1 = worker.db,
@@ -163,7 +155,6 @@ async function storedComments(
 	});
 }
 
-// A value that must be a JSON object.
 function object(value: unknown): JsonObject {
 	if (!isJsonObject(value)) {
 		throw new Error(`not an object: ${JSON.stringify(value)}`);
@@ -171,7 +162,6 @@ function object(value: unknown): JsonObject {
 	return value;
 }
 
-// Ask Claude about a thread through the route, with the page's headers; `extra` is whatever else a page might send.
 function ask(
 	threadId: string,
 	extra: JsonObject = {},
@@ -184,17 +174,14 @@ function ask(
 	});
 }
 
-// Set what the stand-in for Anthropic's API answers next.
 function standIn(answer: AnthropicAnswer): void {
 	worker.cloud.anthropicAnswer = answer;
 }
 
-// The JSON bodies the Worker sent the stand-in for Anthropic's API since the test began.
 function sentBodies(): JsonObject[] {
 	return worker.cloud.anthropicRequests.map((sent) => object(sent.body));
 }
 
-// The one request Claude was sent, which fails when there were none or several.
 function sentBody(): JsonObject {
 	const [only, ...more] = sentBodies();
 	assert.ok(only !== undefined, "Claude was not asked");
@@ -202,7 +189,6 @@ function sentBody(): JsonObject {
 	return only;
 }
 
-// The question's text: the one user message the request holds.
 function questionText(body: JsonObject): string {
 	assert.ok(Array.isArray(body.messages));
 	const message = object(body.messages[0]);
@@ -211,7 +197,6 @@ function questionText(body: JsonObject): string {
 	return String(message.content);
 }
 
-// The tool of that name the request gives Claude; the request gives exactly web search and web fetch.
 function toolNamed(
 	body: JsonObject,
 	name: "web_search" | "web_fetch",
@@ -226,7 +211,6 @@ function toolNamed(
 	return found;
 }
 
-// The text of a streamed answer, read to its end.
 async function readAll(response: Response): Promise<string> {
 	return response.text();
 }
@@ -240,14 +224,12 @@ beforeAll(async () => {
 afterAll(async () => {
 	await worker.stop();
 });
-// One Worker and its D1 for the file; each test starts from an empty site and a stand-in that answers one reply.
 beforeEach(async () => {
 	await emptyComments(worker.db);
 	worker.cloud.anthropicRequests.length = 0;
 	standIn({ kind: "text", pieces: ["The stand-in's reply."], gate: null });
 });
 
-// A comment as the page sends it.
 function commentBody(id: string): PageComment {
 	return { id: id, text: `text of ${id}`, created: CREATED, edited: null };
 }
@@ -357,7 +339,6 @@ describe("who can ask", () => {
 	});
 
 	test("a question Claude already answered is not sent again", async () => {
-		// Claude's reply names @Claude too (it quotes the question), so only its author keeps it from being asked again.
 		const quoting = "You asked @Claude what this means: the probe transfers.";
 		await seedThread(worker.db, "answered", [
 			{ id: "a1", text: QUESTION, author: "owner" },
@@ -403,7 +384,6 @@ describe("who can ask", () => {
 			[["owner"]],
 		);
 	});
-	// The site stored a thread with a comment before migration 0007; the migration then runs, as a deploy does.
 	test("comments stored before authors existed read as the owner's", async () => {
 		const before = await startWorkerBefore("0007_comment_author.sql");
 		try {
@@ -465,7 +445,6 @@ describe("limits", () => {
 		}
 	});
 
-	// A dropped comments table makes the ask route's one read batch fail, as a D1 outage does.
 	test("a database failure while asking is refused with 502 and Claude is not asked", async () => {
 		const started = await startCloud();
 		try {
@@ -535,7 +514,6 @@ describe("what Claude is sent", () => {
 		const question = questionText(body);
 		assert.ok(question.includes("https://arxiv.org/html/2601.00001"));
 		assert.ok(question.includes("https://arxiv.org/pdf/2601.00001"));
-		// Every address anywhere in the request is one of the paper's two.
 		const everything = `${JSON.stringify(body.system)}\n${question}`;
 		const addresses = everything.match(/https?:\/\/[^\s"\\]+/g) || [];
 		assert.deepEqual(
@@ -578,7 +556,6 @@ describe("what Claude is sent", () => {
 		await seedQuestion("t1");
 		assert.equal((await ask("t1")).status, 200);
 		const sources = object(toolNamed(sentBody(), "web_fetch").url_sources);
-		// Addresses in a page web fetch read, or in any other tool's output, are never opened.
 		assert.deepEqual(sources.client_tool_results, { type: "none" });
 		assert.deepEqual(sources.server_tool_results, {
 			type: "only",
@@ -604,7 +581,6 @@ describe("what Claude is sent", () => {
 	});
 });
 
-// The pieces of a reply sent in three, as the stand-in streams them.
 const PIECES = ["First part. ", "Second part. ", "Third part."];
 
 describe("the answer", () => {
@@ -651,7 +627,6 @@ describe("the answer", () => {
 			stopReason: "end_turn",
 		};
 
-		// Paused twice, then finished: three requests, each carrying what the one before wrote.
 		standIn({
 			kind: "turns",
 			turns: [paused("Reading. "), paused("Still reading. "), finished],
@@ -681,7 +656,6 @@ describe("the answer", () => {
 		assert.equal(call?.type, "server_tool_use");
 		assert.equal(call?.name, "web_fetch");
 
-		// Paused a third time: no fourth request, and the answer fails.
 		worker.cloud.anthropicRequests.length = 0;
 		await seedQuestion("t2");
 		standIn({ kind: "turns", turns: [paused("Reading. ")] });
@@ -707,7 +681,6 @@ describe("the answer", () => {
 		assert.ok(response.body !== null);
 		const reader = response.body.getReader();
 		const decoder = new TextDecoder();
-		// The stand-in holds back everything after the first piece, so this piece reached the page before the answer ended.
 		const first = await reader.read();
 		assert.equal(decoder.decode(first.value), PIECES[0]);
 		gate.release();
@@ -738,7 +711,6 @@ describe("the answer", () => {
 		assert.equal(reply?.text, PIECES.join(""));
 		assert.match(String(reply?.id), /^[0-9a-f-]{36}$/);
 		assert.notEqual(reply?.id, question?.id);
-		// Saved as UTC time, a moment ago.
 		const created = String(reply?.created);
 		assert.equal(new Date(created).toISOString(), created);
 		assert.ok(Date.now() - Date.parse(created) < 60_000);
@@ -811,7 +783,6 @@ describe("the answer", () => {
 			assert.equal((await storedComments(threadId)).length, 1, what);
 		}
 
-		// An answer that breaks after some text ends the page's stream in an error and saves nothing.
 		await seedQuestion("t-cut");
 		const gate = makeGate(1);
 		standIn({ kind: "cut", pieces: ["Half an ans"], gate: gate });
@@ -822,7 +793,6 @@ describe("the answer", () => {
 		assert.equal(response.status, 200);
 		assert.ok(response.body !== null);
 		const reader = response.body.getReader();
-		// The page has the half answer before the API fails.
 		assert.equal(
 			new TextDecoder().decode((await reader.read()).value),
 			"Half an ans",
@@ -868,7 +838,6 @@ describe("the answer", () => {
 				code: "enforced_spend_limit_reached",
 			},
 		];
-		// Other refusals of a request are a failed answer, not a used-up budget.
 		const failed: AnthropicAnswer[] = [
 			{
 				kind: "error",
@@ -911,7 +880,6 @@ describe("the API key", () => {
 	test("privacy: the API key never appears in a log line, an answer to the page or an error message", async () => {
 		const key = worker.cloud.anthropicKey;
 		assert.ok(key !== null);
-		// Anthropic's refusals can quote the key they were sent; the stand-in does.
 		const echoing = (status: number, type: string): AnthropicAnswer => ({
 			kind: "error",
 			status: status,
@@ -937,7 +905,6 @@ describe("the API key", () => {
 			try {
 				seen.push(await readAll(response));
 			} catch (error) {
-				// A broken stream is the page's error; what it says is part of what the page sees.
 				seen.push(String(error), String((error as Error).cause));
 			}
 		}
@@ -954,7 +921,6 @@ describe("the API key", () => {
 	});
 
 	test("privacy: no test request reaches api.anthropic.com", async () => {
-		// The Worker is given the stand-in's address as Anthropic's API, and Claude is asked through it.
 		const env = await worker.cloud.harness?.getWorker().getEnv();
 		assert.equal(env?.ANTHROPIC_API, worker.cloud.accessUrl);
 		assert.match(worker.cloud.accessUrl, /^http:\/\/127\.0\.0\.1:\d+$/);
@@ -962,7 +928,6 @@ describe("the API key", () => {
 		assert.equal((await ask("t1")).status, 200);
 		assert.equal(worker.cloud.anthropicRequests.length, 1);
 
-		// Code asked to reach Anthropic's real address in a test is stopped by the network guard.
 		const guarded = await run(
 			process.execPath,
 			[

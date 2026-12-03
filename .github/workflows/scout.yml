@@ -1,11 +1,3 @@
-# The cloud scout: count today's papers in the database, and on a day that still needs the scout pull every entry,
-# run scripts/scout/scout.ts on the owner's subscription, push what it added, and deploy the site. The Worker's cron dispatches it
-# at 05:00 and 06:00 in Jakarta; it also runs by hand. The count comes first, so a skipped day installs and pulls
-# nothing. After the scout, the Chinese entries of the day are studied (scripts/scout/study/study.ts) and their studies
-# pushed. A hand run with `since` runs no scout and studies the Chinese entries stored from that day on.
-# The scout session reads untrusted pages and can write to its checkout, so it runs in its own job (scout) with no
-# secret besides its own token, and every step that holds the sync, Semantic Scholar or study secrets runs in a second
-# job (publish) on a fresh checkout. publish takes only the scout's data files from the first job, as one tar file.
 name: scout
 
 on:
@@ -17,7 +9,6 @@ on:
         default: ""
         type: string
 
-# One scout at a time. A newer run waits for the running one instead of cancelling it halfway through.
 concurrency:
   group: scout
   cancel-in-progress: false
@@ -30,19 +21,15 @@ jobs:
     if: inputs.since == ''
     runs-on: ubuntu-latest
     environment: production
-    # A whole run takes 9 minutes. A busy arXiv can add 15 minutes of retry waits twice, in the fill step and in the
-    # scout's own search.
+    # Run takes 9 minutes
     timeout-minutes: 90
     outputs:
-      # publish runs only when skip is "false": empty when the count failed, "true" on a day that has its papers.
+      # Empty when the count failed
       skip: ${{ steps.status.outputs.skip }}
       study_pulled: ${{ steps.pull_study.outcome }}
       scout: ${{ steps.scout.outcome }}
       handover: ${{ steps.upload.outputs.artifact-id }}
     steps:
-      # Production's workflows run only on main: a run started by hand on develop, the
-      # default branch, would write develop's unreleased code to production. GITHUB_REF is the ref the runner gives
-      # (the caller's, when another workflow calls this one), never an input.
       - name: Run only on main
         run: |
           if [ "$GITHUB_REF" != refs/heads/main ]; then
@@ -50,17 +37,15 @@ jobs:
             exit 1
           fi
 
-      # No token left in .git/config for the steps after this one.
+      # Drop token from .git/config
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      # The count needs the locked dependencies (the HTTP helper imports undici). No dependency cache: this job holds
-      # the subscription token, and a cache another run wrote could reach it.
+      # No cache: job holds token
       - uses: ./.github/actions/setup
 
-      # A day's second dispatch costs no Claude session: with 10 papers today the scout has done today's run, and the
-      # job ends here with nothing pulled. One query against the database, through the same ids as the pull.
+      # Skip when 10 papers exist
       - name: Count today's papers
         id: status
         run: |
@@ -82,19 +67,12 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           D1_DATABASE_ID: ${{ secrets.D1_DATABASE_ID }}
 
-      # From here on, only a day the scout runs. pdftotext reads PDFs and w3m reads web pages for scripts/scout/web/fulltext.sh;
-      # Linux has no textutil. socat and bubblewrap run Claude Code's sandbox, which CLAUDE_CODE_SUBPROCESS_ENV_SCRUB
-      # turns on (scripts/scout/scout.ts); scout.ts refuses to start when either is missing. Only the scout uses them, so a skipped
-      # day doesn't install them.
       - name: Install the scout's system packages
         if: steps.status.outputs.skip == 'false'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends poppler-utils w3m socat bubblewrap
 
-      # search.ts's kept arXiv lookups, list copies and candidate pool (pool.json): without them the lookup backlog
-      # never shrinks and the pool holds only today's papers.
-      # Each run saves under its own key; the newest saved one is restored.
       - name: Restore .cache/
         if: steps.status.outputs.skip == 'false'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -103,7 +81,6 @@ jobs:
           key: scout-cache-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: scout-cache-
 
-      # Every entry, including those added ad hoc since the last run.
       - name: Pull the database
         if: steps.status.outputs.skip == 'false'
         run: node scripts/deploy/sync.ts pull --database site/digests.js
@@ -112,9 +89,6 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           D1_DATABASE_ID: ${{ secrets.D1_DATABASE_ID }}
 
-      # The studies the site holds, so the study step below makes only the missing ones and push-study sends only
-      # what it made. Without them the study step must not run: it would study every Chinese entry again. A failure
-      # here (the study table before its migration) never stops the scout.
       - name: Pull the studies
         id: pull_study
         if: steps.status.outputs.skip == 'false'
@@ -125,27 +99,16 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           D1_DATABASE_ID: ${{ secrets.D1_DATABASE_ID }}
 
-      # Two jobs at once, both before the scout, which then looks only for news it missed and finds a pool to pick from.
-      # The newsfeed (in the background): every new item from feeds.json's sources, copied as published, no model; a
-      # source that can't be read is a warning, not a failed run. The fill (in the foreground): search.ts can wait out
-      # a busy arXiv here, outside the 30-minute limit of the scout's Bash commands, and the lookups and lists it keeps
-      # make the scout's own search shorter; a source that fails still leaves a usable pool.
-      # They can't corrupt each other: search.ts only reads site/digests.js at its start and never writes it, and
-      # digests.ts add writes it by rename; the newsfeed's items don't affect the paper search.
-      # The shell runs with -e, so a search that fails must not end the step before the wait: the newsfeed would go on
-      # into the scoring and the scout, adding its items while the scout writes the same file. The step keeps the
-      # search's exit code and leaves with it once both are done.
+      # Newsfeed in background, fill foreground
       - name: Collect the newsfeed and fill the candidate pool
         if: steps.status.outputs.skip == 'false'
         continue-on-error: true
-        # Recent fills took 1 to 7 minutes; a busy arXiv adds up to 15.
+        # Fills took 1-7 minutes
         timeout-minutes: 30
         run: |
           ( node scripts/scout/newsfeed/newsfeed.ts feeds.json site/digests.js "$RUNNER_TEMP/newsfeed.json" "$RUNNER_TEMP/describe.txt" || echo "::warning::a newsfeed source was not read; see this step's log"
             if [ -f "$RUNNER_TEMP/newsfeed.json" ]; then
               node scripts/digests/digests.ts add site/digests.js "$RUNNER_TEMP/newsfeed.json"
-              # An item that came without a description (a blog page's post, a feed's empty one): describe.ts copies
-              # its page's own. Pages that refuse scripts, as FT's and NYT's do, stay title only.
               if [ -s "$RUNNER_TEMP/describe.txt" ]; then
                 xargs -d "\n" node scripts/scout/web/describe.ts site/digests.js < "$RUNNER_TEMP/describe.txt" || echo "::warning::an item's description was not copied; see this step's log"
               fi
@@ -156,8 +119,6 @@ jobs:
           wait "$newsfeed" || status=$?
           exit "$status"
 
-      # Jev scores each new candidate once, so the scout's search prints them best first. Only this step holds the
-      # TypeSafe key; a scoring that fails leaves those papers unscored, and the scout still runs.
       - name: Score the candidate pool
         if: steps.status.outputs.skip == 'false'
         continue-on-error: true
@@ -165,7 +126,6 @@ jobs:
         env:
           TYPESAFE_AI_KEY: ${{ secrets.TYPESAFE_AI_KEY }}
 
-      # Claude Code ignores the project's allow list in a folder never trusted, and a fresh runner trusts none.
       - name: Trust the checkout
         if: steps.status.outputs.skip == 'false'
         run: |
@@ -176,15 +136,11 @@ jobs:
           jq --arg repo "$(pwd -P)" '.projects[$repo].hasTrustDialogAccepted = true' "$config" > "$config.new"
           mv "$config.new" "$config"
 
-      # The owner's read marks and likes and dislikes (titles and abstracts): only the pull writes them and only the
-      # scoring above reads them, so the session starts without them, and the saved cache never holds feedback.json.
-      # The next run's pull writes them again.
       - name: Remove the owner's marks before the session
         if: steps.status.outputs.skip == 'false'
         run: rm -f site/digests.read.json .cache/feedback.json
 
-      # The session's final message goes to stdout, which is dropped: the job log is public once the repo is, so the
-      # message reaches the owner only in .scout-logs/<date>.md, sent to the owner's page below. What failed stays on stderr.
+      # Stdout dropped: log is public
       - name: Run the scout
         id: scout
         if: steps.status.outputs.skip == 'false'
@@ -192,10 +148,6 @@ jobs:
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
 
-      # What publish reads, as regular files only, so a link the session made can't carry another file along: the
-      # digests and studies with their pulled copies (push sends only what changed since them), the cache, and the
-      # day's log. Also after a session that failed or ran out of time, as the push always was. tar keeps the files'
-      # times, which tell the study step how old its dictionary is. Only runner tools run here, nothing from the checkout.
       - name: Pack the scout's files for publish
         if: always() && steps.status.outputs.skip == 'false'
         run: |
@@ -212,8 +164,7 @@ jobs:
           done
           find "${paths[@]}" -type f -print0 | tar --null --no-recursion --files-from=- -cf "$RUNNER_TEMP/scout-handover.tar"
 
-      # The repository is public: any signed-in GitHub user can download a run's artifacts, so publish deletes this one
-      # when it ends, and it expires after a day if publish never runs.
+      # Publish deletes this artifact
       - name: Hand the files to publish
         id: upload
         if: always() && steps.status.outputs.skip == 'false'
@@ -223,10 +174,9 @@ jobs:
           archive: false
           if-no-files-found: error
           retention-days: 1
-          # A second attempt replaces a first attempt's file that publish didn't delete.
           overwrite: true
 
-      # publish writes the summary on a day the scout runs.
+      # Skipped or uncounted days only
       - name: Write the job summary
         if: always() && steps.status.outputs.skip != 'false'
         run: |
@@ -239,23 +189,19 @@ jobs:
           SKIP: ${{ steps.status.outputs.skip }}
           PAPERS: ${{ steps.status.outputs.papers }}
 
-  # Everything after the session that holds a secret, on a fresh checkout that the session never touched. The scout's
-  # files are data here: they are unpacked into a temporary folder, and only the named files are copied into place.
-  # Also after a scout job that failed or ran out of time, as long as it counted a day that needed the scout.
   publish:
     needs: scout
     if: always() && needs.scout.outputs.skip == 'false'
     runs-on: ubuntu-latest
     environment: production
-    # Recent runs took 1 to 18 minutes here (every paper on Mondays); the versions step alone may take 40.
+    # Runs took 1-18 minutes
     timeout-minutes: 60
     permissions:
       contents: read
-      # Only to delete the hand-over artifact.
+      # To delete the artifact
       actions: write
     outputs:
-      # "true" once a push was tried: a push that refused one entry still stored the others, and a rebuild from the
-      # database is always safe, so the deploy job shows whatever got in.
+      # True after a push attempt
       pushed: ${{ steps.push.outcome == 'success' || steps.push.outcome == 'failure' }}
     steps:
       - name: Run only on main
@@ -277,9 +223,6 @@ jobs:
           name: scout-handover.tar
           path: ${{ runner.temp }}/handover-download
 
-      # A member that isn't a file or folder (the first column of tar -tv), or whose stored name (tar -tP keeps it as
-      # stored) is absolute or holds "..", stops the run before anything is extracted. The check after extracting
-      # catches the same in case tar lists a member differently than it writes it.
       - name: Unpack the scout's files
         id: unpack
         run: |
@@ -314,9 +257,6 @@ jobs:
           done
           rm -f .cache/feedback.json
 
-      # The words, pinyin and meanings of today's Chinese entries, by the same subscription as the scout but a model call
-      # with no tools and none of the runner's setup. Also after a scout that failed; a study that fails leaves the
-      # entry plain.
       - name: Study the Chinese entries
         id: study
         if: always() && steps.unpack.outcome == 'success' && needs.scout.outputs.study_pulled == 'success'
@@ -325,9 +265,6 @@ jobs:
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
 
-      # Crossref has no abstract for Elsevier's and Springer Nature's papers. The scout's job never holds this key, so
-      # the day's DOI papers get Semantic Scholar's abstract here, before the push; one that fails is a warning, and the
-      # push still runs.
       - name: Fill in the DOI papers' abstracts
         if: always() && steps.unpack.outcome == 'success'
         continue-on-error: true
@@ -335,7 +272,6 @@ jobs:
         env:
           SEMANTIC_SCHOLAR_API_KEY: ${{ secrets.SEMANTIC_SCHOLAR_API_KEY }}
 
-      # Published versions; every paper on Mondays.
       - name: Link papers to their published versions
         if: always() && steps.unpack.outcome == 'success'
         continue-on-error: true
@@ -346,11 +282,9 @@ jobs:
             node scripts/scout/proceedings/camera-ready.ts site/digests.js
           fi
 
-      # Published PDFs and preprints, after the published versions they may be read from; every paper on Mondays.
       - name: Find papers' published and preprint versions
         if: always() && steps.unpack.outcome == 'success'
         continue-on-error: true
-        # versions.ts starts no paper after 30 minutes and finishes the one it is on.
         timeout-minutes: 40
         run: |
           if [ "$(TZ=Asia/Jakarta date +%u)" = 1 ]; then
@@ -359,7 +293,6 @@ jobs:
             node scripts/scout/web/versions.ts site/digests.js
           fi
 
-      # OpenAlex topics; every paper on Mondays.
       - name: Add OpenAlex topics to papers
         if: always() && steps.unpack.outcome == 'success'
         continue-on-error: true
@@ -370,9 +303,7 @@ jobs:
             node scripts/scout/openalex/topics.ts site/digests.js
           fi
 
-      # Also after a session that failed or ran out of time: every line it wrote loads (the scripts write by rename),
-      # push checks each before sending, and the site only adds and fills, so nothing the session added is lost.
-      # Nothing is pushed when the scout's files didn't arrive.
+      # Runs even after session failure
       - name: Push the scout's entries
         id: push
         if: always() && steps.unpack.outcome == 'success'
@@ -381,8 +312,7 @@ jobs:
           ACCESS_SYNC_ID: ${{ secrets.ACCESS_SYNC_ID }}
           ACCESS_SYNC_SECRET: ${{ secrets.ACCESS_SYNC_SECRET }}
 
-      # After the entries: the site refuses a study whose entry it doesn't hold. A study it refuses is printed and the
-      # others still go; a failure here never fails the run, and the deploy shows whatever got in.
+      # After entries: site needs them
       - name: Push the studies
         if: always() && steps.unpack.outcome == 'success' && steps.study.outcome != 'skipped'
         continue-on-error: true
@@ -391,10 +321,7 @@ jobs:
           ACCESS_SYNC_ID: ${{ secrets.ACCESS_SYNC_ID }}
           ACCESS_SYNC_SECRET: ${{ secrets.ACCESS_SYNC_SECRET }}
 
-      # Only after a scout step that succeeded, whatever the push and log steps did after it: the next run, which holds
-      # the token, reads the saved cache, so only a clean run's cache is kept, not a failed session's leftovers, and
-      # nothing from a day that skipped the scout, which changed nothing. The scout job restored it under this key, and
-      # it holds no feedback.json, which every branch and pull request of the repository could otherwise restore.
+      # Keep only clean runs' caches
       - name: Save .cache/
         if: always() && needs.scout.outputs.scout == 'success' && steps.unpack.outcome == 'success'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -402,8 +329,6 @@ jobs:
           path: .cache/
           key: scout-cache-${{ github.run_id }}-${{ github.run_attempt }}
 
-      # The day's log (the final message, cost, turns and refused tool calls) goes to the site, where only the owner's
-      # page reads it; the run's own id names it, so a second run the same day is a second log.
       - name: Send the scout's log to the owner's page
         id: log
         if: always() && steps.unpack.outcome == 'success'
@@ -412,7 +337,6 @@ jobs:
           ACCESS_SYNC_ID: ${{ secrets.ACCESS_SYNC_ID }}
           ACCESS_SYNC_SECRET: ${{ secrets.ACCESS_SYNC_SECRET }}
 
-      # The summary says only where the log went, never what it holds.
       - name: Write the job summary
         if: always()
         run: |
@@ -424,7 +348,7 @@ jobs:
         env:
           LOG: ${{ steps.log.outcome }}
 
-      # Last, whatever failed before: the day's log in it must not stay downloadable.
+      # Last, even after failure
       - name: Delete the scout's files from the run
         if: always() && needs.scout.outputs.handover != ''
         run: gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$HANDOVER"
@@ -432,15 +356,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           HANDOVER: ${{ needs.scout.outputs.handover }}
 
-  # A hand run with a day studies the Chinese entries stored from that day on and runs no scout. The study program
-  # studies at most 10 entries a run, so it runs again until none are left, at most 20 times.
   backfill:
     if: inputs.since != ''
     runs-on: ubuntu-latest
     environment: production
     timeout-minutes: 60
     outputs:
-      # "true" once a push was tried, as the scout's: the site is rebuilt with whatever got in.
+      # True after a push attempt
       pushed: ${{ steps.push_study.outcome == 'success' || steps.push_study.outcome == 'failure' }}
     steps:
       - name: Run only on main
@@ -470,10 +392,6 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           D1_DATABASE_ID: ${{ secrets.D1_DATABASE_ID }}
 
-      # The day reaches the program as an argument, and the program refuses anything but a real YYYY-MM-DD. A round
-      # that refuses an entry still counts: the next round studies the ones after it. bash with pipefail keeps the
-      # program's exit code through tee; a round that prints no "left for the next run" count (the dictionary could not
-      # be loaded) ends the loop.
       - name: Study the Chinese entries
         id: study
         shell: bash
@@ -498,12 +416,10 @@ jobs:
           ACCESS_SYNC_ID: ${{ secrets.ACCESS_SYNC_ID }}
           ACCESS_SYNC_SECRET: ${{ secrets.ACCESS_SYNC_SECRET }}
 
-  # The site shows the new entries once deploy.yml has built it from the database again.
   deploy:
     needs: [publish, backfill]
     if: always() && (needs.publish.outputs.pushed == 'true' || needs.backfill.outputs.pushed == 'true')
     uses: ./.github/workflows/deploy.yml
-    # Values come from production.
     secrets:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

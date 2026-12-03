@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-// The Feed and Selected views: the menu under the date, the topic labels, the marked papers and their notes.
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -14,7 +13,7 @@ import {
 
 beforeEach(() => {
 	vi.useFakeTimers({ toFake: ["Date"] });
-	// 12:00 on Sunday 27 September 2026 in Jakarta.
+	// Sunday noon in Jakarta
 	vi.setSystemTime(new Date("2026-09-27T05:00:00Z"));
 });
 
@@ -32,7 +31,6 @@ const settle = () => new Promise((done) => setTimeout(done, 0));
 
 type Entry = ReturnType<typeof paperEntry>;
 
-// A paper whose main OpenAlex topic is `topic`.
 const aboutTopic = (entry: Entry, topic: string): Entry => ({
 	...entry,
 	openalex: {
@@ -41,7 +39,6 @@ const aboutTopic = (entry: Entry, topic: string): Entry => ({
 	},
 });
 
-// The public page's data/selected.json for these marks, as build-site.ts writes it: the newest mark first.
 function publicMarks(
 	site: FakeSite,
 	marks: { entry: Entry; date: string; note?: string }[],
@@ -55,7 +52,6 @@ function publicMarks(
 	};
 }
 
-// The owner's saved state with these marks.
 function ownerMarks(
 	site: FakeSite,
 	marks: Record<string, { date: string | null; note?: string }>,
@@ -83,7 +79,6 @@ const feedView = () => {
 	if (found === null) throw new Error("no Feed");
 	return found;
 };
-// The topic labels as "name count".
 const labels = () =>
 	[...selectedView().querySelectorAll(".label")].map(
 		(label) =>
@@ -148,7 +143,7 @@ test("A link to #feed or #selected opens that view on either page", async () => 
 	expect(selectedView().hidden).toBe(true);
 });
 
-// Marked papers: two about alignment, one about interpretability, one with no topic.
+// Four marked papers, one topicless
 const alignmentA = aboutTopic(
 	paperEntry("2609.00001", "Alignment A"),
 	"Alignment",
@@ -226,7 +221,7 @@ test("A marked paper's abstract shows its first 5 lines", async () => {
 	publicMarks(site, [{ entry: paper, date: "2026-09-22" }]);
 	await openPage(site);
 	await settle();
-	// The whole abstract is in the page; the stylesheet shows 5 lines of it (jsdom lays nothing out).
+	// Stylesheet shows 5 lines
 	const shown = selectedView().querySelector(".standout__abstract");
 	expect(shown?.textContent).toBe(abstract);
 	const css = readFileSync(

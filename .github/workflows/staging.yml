@@ -1,14 +1,11 @@
-# Deploy develop to staging on every push: production's entries, read from its public files, then develop's page and
-# Worker on staging's own database. Staging's host is the secret SITE_HOST.
 name: staging
 
 on:
   push:
     branches: [develop]
-  # Started by hand to publish staging's marks.
+  # Manual run publishes marks
   workflow_dispatch:
 
-# One staging deploy at a time; a newer one waits. Its own group, so it never waits on production's.
 concurrency:
   group: staging
   cancel-in-progress: false
@@ -22,25 +19,20 @@ jobs:
     environment: staging
     timeout-minutes: 15
     steps:
-      # No token left in .git/config for the steps after this one.
+      # Drop token from .git/config
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - uses: ./.github/actions/setup
 
-      # Production's entries as any visitor reads them, from its public files: entries only, never the owner's marks, tags,
-      # likes, highlights or comments, which live in production's database alone.
       - name: Pull production's entries
         run: node scripts/deploy/sync.ts pull site/digests.js
 
-      # The studies production's public files hold, so staging shows the Chinese entries as production does. Production
-      # with no studies yet leaves the file empty.
       - name: Pull production's studies
         run: node scripts/deploy/sync.ts pull-study site/study.jsonl
 
-      # As production's deploy does (deploy.yml), on staging's database: pending migrations before the Worker that
-      # needs them, the id pinned in env.staging. No Time Travel bookmark: staging's entries come back on every deploy.
+      # Mirrors deploy.yml without bookmark
       - name: Migrate the database
         run: |
           node -e 'require("wrangler").experimental_patchConfig("wrangler.jsonc", { env: { staging: { d1_databases: [{ database_id: process.env.D1_DATABASE_ID }] } } }, false)'
@@ -54,7 +46,6 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           D1_DATABASE_ID: ${{ secrets.D1_DATABASE_ID }}
 
-      # Marked papers from staging's own database.
       - name: Pull staging's marked papers
         run: node scripts/deploy/sync.ts standouts --database site/digests.js
         env:
@@ -67,7 +58,7 @@ jobs:
           pnpm run build
           node scripts/deploy/build-site.ts --staging "$GITHUB_SHA" --study site/study.jsonl site/digests.js dist
 
-      # The Worker's secrets (OWNER_EMAIL, SYNC_CLIENT_ID) stay on liminal-staging between deploys.
+      # Secrets persist between deploys
       - name: Deploy
         run: |
           node -e 'require("wrangler").experimental_patchConfig("wrangler.jsonc", { env: { staging: { d1_databases: [{ database_id: process.env.D1_DATABASE_ID }] } } }, false)'
@@ -79,10 +70,7 @@ jobs:
           D1_DATABASE_ID: ${{ secrets.D1_DATABASE_ID }}
           SITE_HOST: ${{ secrets.SITE_HOST }}
 
-      # Into staging's database, through staging's own sync route and service token, after the deploy so the first run
-      # has a Worker to push to. A push adds and fills entries and never touches marks, so what the owner did on staging stays.
-      # push sends only what changed since the pull, as digests.pulled.js records it; without that file it sends every
-      # entry, which staging's database needs, since the pull read production, not staging.
+      # After deploy, sends every entry
       - name: Push the entries to staging
         run: |
           rm -f site/digests.pulled.js

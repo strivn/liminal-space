@@ -1,4 +1,3 @@
-// sendOrRollBack: what the page does once the site has answered a change.
 import { expect, test, vi } from "vitest";
 import {
 	type Sender,
@@ -6,7 +5,6 @@ import {
 	UNREACHABLE,
 } from "../../site/page/owner.ts";
 
-// A sender whose one change is answered `stored`; the steps record the order they ran in.
 function run(
 	stored: boolean,
 	superseded: boolean,
@@ -41,7 +39,6 @@ function run(
 	return calls;
 }
 
-// The answer arrives on a later turn of the event loop.
 const settled = () => new Promise((resolve) => setImmediate(resolve));
 
 test("a change the site stored is kept, with no roll back and no notice", async () => {
