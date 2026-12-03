@@ -83,8 +83,8 @@ jobs:
           D1_DATABASE_ID: ${{ secrets.D1_DATABASE_ID }}
 
       # From here on, only a day the scout runs. pdftotext reads PDFs and w3m reads web pages for scripts/scout/web/fulltext.sh;
-      # Linux has no textutil. socat and bubblewrap run Claude Code's sandbox: with CLAUDE_CODE_SUBPROCESS_ENV_SCRUB on
-      # (scripts/scout/scout.ts) it refuses every command when either is missing. Only the scout uses them, so a skipped
+      # Linux has no textutil. socat and bubblewrap run Claude Code's sandbox, which CLAUDE_CODE_SUBPROCESS_ENV_SCRUB
+      # turns on (scripts/scout/scout.ts); scout.ts refuses to start when either is missing. Only the scout uses them, so a skipped
       # day doesn't install them.
       - name: Install the scout's system packages
         if: steps.status.outputs.skip == 'false'
