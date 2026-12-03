@@ -1,4 +1,4 @@
-// One entry drawn: its text, Figure 1, icon rail and read toggles; and the heatmap.
+// Draws entries and the heatmap
 import { hasText } from "../../shared/entry-checks.ts";
 import { isLabFigure } from "../../shared/lab-figures.ts";
 import { isJsonObject } from "../../shared/narrow.ts";
@@ -47,9 +47,6 @@ import {
 import type { Entry, ReadState } from "./types.ts";
 import { linkAddresses, typeset } from "./typeset.ts";
 
-// The read toggles, the icon rail's second group: Abstract and Paper for a paper. Only papers are tracked, so any other
-// type has none and gets null. Their redraw goes into `views`. A press calls onChange with the entry and the depth
-// pressed; the read board toggles the mark, saves it and redraws every toggle and the heatmap.
 function readToggles(
 	entry: Entry,
 	state: ReadState,
@@ -64,7 +61,7 @@ function readToggles(
 	const toggles = choices.map((choice) => ({
 		icon: choice.icon,
 		name: choice.text,
-		// A toggle is pressed when the entry's saved depth is its own.
+		// Pressed when saved depth matches
 		pressed: () => {
 			const saved = state[entry.id];
 			return Boolean(saved && saved.depth === choice.depth);
@@ -72,7 +69,7 @@ function readToggles(
 		press: () => onChange(entry, choice.depth),
 	}));
 	const group = railToggles(toggles, views);
-	// Each button carries its depth, which the phone's swipe presses by (phone.ts).
+	// The phone swipe presses these
 	group.querySelectorAll("button").forEach((button, index) => {
 		const choice = choices[index];
 		if (choice !== undefined) button.dataset.depth = choice.depth;
@@ -80,8 +77,6 @@ function readToggles(
 	return group;
 }
 
-// A link to the page a venue was read on: "the paper's first page" for arXiv, else the site's name without "www.".
-// null when the source isn't a web address.
 function venueSourceLink(url: unknown) {
 	const safe = safeUrl(url);
 	if (!safe) return null;
@@ -89,7 +84,7 @@ function venueSourceLink(url: unknown) {
 	try {
 		host = new URL(safe).hostname.replace(/^www\./, "");
 	} catch {
-		return null; // "http://" alone passes safeUrl but isn't an address
+		return null; // Bare http:// isn't an address
 	}
 	let text = host;
 	if (host === "arxiv.org" || host === "export.arxiv.org")
@@ -97,8 +92,6 @@ function venueSourceLink(url: unknown) {
 	return el("a", { href: safe }, text);
 }
 
-// "Accepted at AIES 2026 · aies-conference.com": an acceptance the scout read outside arXiv's own fields, and where
-// it read it. null when the entry has no venue.
 function acceptedLine(entry: Entry) {
 	if (!hasText(entry.venue)) return null;
 	const line = el(
@@ -111,18 +104,14 @@ function acceptedLine(entry: Entry) {
 	return line;
 }
 
-// Where a Figure 1 may load from: arXiv's HTML version, whose image address scripts/scout/arxiv/figure.ts records. Any other
-// address, even plain http or another page on arxiv.org, is never requested.
+// Only arXiv's HTML figures load
 const FIGURE_SITE = "https://arxiv.org/html/";
-// How long Copy shows "Copied" after the last click, and how long the status region holds what Copy says.
 const COPIED_MS = 2000;
 
-// A width or height in px: a number above 0.
 function isSize(value: unknown): value is number {
 	return typeof value === "number" && Number.isFinite(value) && value > 0;
 }
 
-// A paper's Figure 1, or a lab post's figure.
 function figureNode(entry: Entry) {
 	const figure = entry.figure;
 	if (!isJsonObject(figure) || typeof figure.src !== "string") return null;
@@ -134,7 +123,7 @@ function figureNode(entry: Entry) {
 	)
 		return null;
 
-	// loading comes before src, so the browser knows to wait until the image is near the screen.
+	// Set loading before src
 	const attributes: Record<string, string> = {
 		loading: "lazy",
 		decoding: "async",
@@ -144,12 +133,12 @@ function figureNode(entry: Entry) {
 	attributes.alt = "Figure 1";
 	if (!isPaper) attributes.alt = hasText(figure.alt) ? figure.alt : "Figure";
 	const image = el("img", attributes);
-	// Width and height reserve the image's box before it loads, so nothing below it moves when it arrives.
+	// Reserve the image's box
 	if (isSize(figure.width) && isSize(figure.height)) {
 		image.setAttribute("width", String(figure.width));
 		image.setAttribute("height", String(figure.height));
 	}
-	// The image itself opens the figure in arXiv's HTML version; there is no separate text link.
+	// The image is the link
 	let shown: HTMLElement = image;
 	const from = safeUrl(figure.from);
 	if (from)
@@ -169,13 +158,11 @@ function figureNode(entry: Entry) {
 		linkAddresses(caption);
 		node.append(caption);
 	}
-	// An image arXiv doesn't serve, or that can't load offline, would show as a broken icon over its caption: leave
-	// out the whole figure.
+	// Skip figures that can't load
 	image.addEventListener("error", () => node.remove());
 	return node;
 }
 
-// The URL of a paper's link labelled "PDF", or null when it has none that can be a link.
 function pdfLinkOf(entry: Entry) {
 	for (const link of entry.links || []) {
 		if (!isJsonObject(link)) continue;
@@ -185,8 +172,6 @@ function pdfLinkOf(entry: Entry) {
 	return null;
 }
 
-// A paper's preprint: the page and PDF of its copy on a preprint server and the server's name. An arXiv paper is its
-// own preprint, with its url and its PDF link.
 function preprintOf(entry: Entry) {
 	const stored = isJsonObject(entry.preprint) ? entry.preprint : null;
 	const page = httpsUrl(stored?.url);
@@ -202,16 +187,13 @@ function preprintOf(entry: Entry) {
 	return { server: "arXiv", page: url, pdf: pdfLinkOf(entry) };
 }
 
-// Where an entry's title links. A paper's title opens its published PDF, else its preprint's PDF, else its published
-// page, else its preprint's page; any other entry's opens its URL. `title` is null when there is none. The published
-// page and the preprint are returned too, since the marks after the title open them.
 export function titleLinksOf(entry: Entry) {
 	const url = safeUrl(entry.url);
 	if (entry.type !== "paper")
 		return { title: url, url: url, publishedPage: null, preprint: null };
 	const publishedPage = publishedPageOf(entry);
 	const preprint = preprintOf(entry);
-	// A paper that is its own published version has the PDF its own links name.
+	// Own links name the PDF
 	const isPublishedItself =
 		publishedPage !== null && !isJsonObject(entry.camera_ready);
 	const ownPdf = pdfLinkOf(entry);
@@ -231,7 +213,6 @@ export function titleLinksOf(entry: Entry) {
 	};
 }
 
-// The stored icon of the site `url` is on, or null when none is stored or the URL doesn't parse.
 function sourceIconFile(url: string) {
 	let host: string;
 	try {
@@ -243,7 +224,6 @@ function sourceIconFile(url: string) {
 	return Object.hasOwn(icons, host) ? icons[host] : null;
 }
 
-// A news item's icon of its site, before its title.
 function sourceIcon(url: string) {
 	const file = sourceIconFile(url);
 	if (!file) return null;
@@ -254,7 +234,6 @@ function sourceIcon(url: string) {
 	});
 }
 
-// A preprint server's stored icon, linking to the paper's page there, after the title; null when none is stored.
 function preprintIconLink(server: string, page: string) {
 	const file = sourceIconFile(page);
 	if (!file) return null;
@@ -275,8 +254,7 @@ function preprintIconLink(server: string, page: string) {
 	);
 }
 
-// The conference mark: a presentation icon with no text, so the title's own text stays the same. It opens the
-// published version's page.
+// Conference mark opens published page
 function conferenceMark(page: string) {
 	return el(
 		"a",
@@ -290,9 +268,7 @@ function conferenceMark(page: string) {
 	);
 }
 
-// arXiv's small logomark, linking to a paper's abstract page: the red and grey file in both themes. It is arXiv's own
-// file, unaltered, as its brand guidelines ask (no recolouring), and its light grey reads on the dark background too.
-// It sits in site/ so the page works offline.
+// Unaltered per arXiv's guidelines
 function arxivLogomark(url: string) {
 	const mark = el("img", {
 		class: "entry__arxiv-mark",
@@ -311,9 +287,6 @@ function arxivLogomark(url: string) {
 	);
 }
 
-// What the owner's page adds to each entry: the icon rail (Comment, Copy, Discuss, Talk about it, Takeaway, the read
-// toggles, the tags, Dislike, OK and Like) and its comments. `readState` is the page's read state, which the toggles
-// show; onReadChange hands a press and its depth to the read board; `toggleViews` collects each entry's toggle redraw.
 export type EntryControls = {
 	readState: ReadState;
 	onReadChange: (entry: Entry, depth: Depth) => void;
@@ -325,16 +298,11 @@ export type EntryControls = {
 	takeawayBoard: TakeawayBoard;
 };
 
-// When an entry's math is typeset: as it is drawn, or when its folded day first unfolds (typesetFolded).
 export type Typesetting = "now" | "on unfold";
 
-// The typesetting each entry drawn "on unfold" still waits for, by its <article>.
 const waitingTypeset = new WeakMap<Element, () => void>();
 
-// Typeset the math, and link the addresses, of every entry in `container` drawn "on unfold" and not done yet. A
-// first-draw trace on a phone with a 4x slower CPU found one 284 ms task, 39% of it typesetting every day of the
-// month; a folded day's text stays in the page as written, so the browser's find still
-// reaches it.
+// Typeset math of unfolded days
 export function typesetFolded(container: Element): void {
 	for (const article of container.querySelectorAll("article.entry")) {
 		const finish = waitingTypeset.get(article);
@@ -344,18 +312,15 @@ export function typesetFolded(container: Element): void {
 	}
 }
 
-// An entry's <article>. With `controls` (the owner's page) it has its icon rail and comments; without (the public
-// page) only its text. `typesetting` says when its math is typeset.
 export function renderEntry(
 	entry: Entry,
 	controls: EntryControls | null,
 	typesetting: Typesetting = "now",
 ) {
 	const isPaper = entry.type === "paper";
-	// A paper's PDF link that becomes its title link isn't repeated in the links row. A link that isn't an
-	// object (null in a hand-edited list) is passed over, like one that isn't http(s).
+	// Skip a duplicate PDF link
 	const { publishedPage, preprint, title: titleUrl } = titleLinksOf(entry);
-	// The authors on one line and the published date ("9 October 2026") on the next, each only when the entry has it.
+	// Authors and published date
 	let byline: HTMLElement | null = null;
 	const authors = (entry.authors || []).join(", ");
 	if (authors) byline = el("p", { class: "entry__byline" }, authors);
@@ -372,14 +337,14 @@ export function renderEntry(
 		const linkUrl = safeUrl(link.url);
 		if (!linkUrl) continue;
 		if (linkUrl === titleUrl && link.label === "PDF") continue;
-		// A label that isn't text shows as text, as append writes it; a missing one leaves the link empty.
+		// Non-text labels become text
 		let label: string | null = null;
 		if (link.label !== null && link.label !== undefined)
 			label = String(link.label);
 		links.push(el("a", { href: linkUrl }, label));
 	}
 
-	// Optional parts, each only when the entry has the field.
+	// Each only with its field
 	let surprise = null;
 	if (entry.pick === "surprise")
 		surprise = el("p", { class: "entry__kicker" }, "Surprise");
@@ -404,19 +369,16 @@ export function renderEntry(
 		description = el("div", { class: "entry__description" }, descriptionText);
 	}
 
-	// A paper's title opens its PDF; the marks after it open its published page and its preprint's page. Everything else
-	// keeps its URL.
 	let titleContent: string | HTMLElement = entry.title;
-	// draggable="false" with style.css's user-select lets a mouse drag select a title's words for a comment.
+	// A drag can select words
 	if (titleUrl)
 		titleContent = el("a", { href: titleUrl, draggable: "false" }, entry.title);
 	const title = el("h3", { class: "entry__title" }, titleContent);
-	// No space is added before the logomark (CSS spaces it): the title's text, which comments anchor to, stays the same.
-	// A paper with a published version gets the conference mark, before its preprint's logo.
+	// Conference mark before preprint logo
 	const publishedHeader = publishedLine(entry);
 	if (publishedHeader !== null && publishedPage !== null)
 		title.append(conferenceMark(publishedPage));
-	// The preprint's logo opens its page, unless the title already does: arXiv's logomark, or the server's stored icon.
+	// Preprint logo opens its page
 	if (preprint !== null && preprint.page !== titleUrl) {
 		const host = URL.parse(preprint.page)?.hostname ?? "";
 		const logo =
@@ -425,16 +387,14 @@ export function renderEntry(
 				: preprintIconLink(preprint.server, preprint.page);
 		if (logo) title.append(logo);
 	}
-	// A news item, report or article from a site whose icon is stored (scripts/scout/newsfeed/icons.ts) shows it before its title.
-	// It has no text, so the title's text stays the same.
+	// Site icon before the title
 	const url = safeUrl(entry.url);
 	const icon = !isPaper && url ? sourceIcon(url) : null;
 	if (icon) title.prepend(icon);
 	let abstract: HTMLElement | null = null;
 	if (entry.abstract)
 		abstract = el("p", { class: "entry__abstract" }, String(entry.abstract));
-	// Only papers carry TeX; in news a "$" is money. Addresses in the text become links once the math is typeset, so
-	// none lands inside a formula. A title that is already a link holds no second one.
+	// Only papers carry TeX
 	const shownAbstract = abstract;
 	function finishText() {
 		if (isPaper) {
@@ -448,7 +408,6 @@ export function renderEntry(
 	let linksRow: HTMLElement | null = null;
 	if (links.length) linksRow = el("p", { class: "entry__links" }, ...links);
 
-	// The text sits in one box left of the icon rail, whose top is level with the title's (style.css).
 	const body = el(
 		"div",
 		{ class: "entry__body" },
@@ -471,7 +430,6 @@ export function renderEntry(
 	);
 	if (entry.ad_hoc === true)
 		meta.append(el("span", { class: "entry__origin" }, "Ad hoc"));
-	// The public page: the text alone, across the rail's room too.
 	if (controls === null) {
 		const plain = el(
 			"article",
@@ -502,16 +460,12 @@ export function renderEntry(
 	return article;
 }
 
-// An entry's icon rail: Comment and its count, Copy; the read toggles; OK, Like and Dislike; Select in the
-// left column; Discuss, Talk about it and Takeaway; the tags in the right. A paper's left column has two buttons more (Abstract and Paper),
-// which style.css needs to centre the rail on the window.
 function entryRail(
 	entry: Entry,
 	controls: EntryControls,
 	comments: CommentView,
 ) {
-	// Copy turns into a check named "Copied" for 2 seconds after the last click, or a cross named "Copy failed" that
-	// stays. A screen reader hears either through the page's status region.
+	// Copy shows check or cross
 	const copy = railButton("copy", "copy", "Copy");
 	let copiedTimer = 0;
 	copy.addEventListener("click", () => {
@@ -531,7 +485,7 @@ function entryRail(
 			},
 		);
 	});
-	// A new tab, so the page stays where it was; noopener keeps claude.ai from reaching back into this page.
+	// New tab, with noopener
 	const discuss = el("a", {
 		class: "rail-button discuss",
 		href: discussLink(entry),
@@ -548,8 +502,7 @@ function entryRail(
 	showRailIcon(talk, "talk", "Talk about it");
 	let railClass = "entry__rail";
 	if (entry.type === "paper") railClass += " entry__rail--paper";
-	// Two columns, left then right, so focus goes down one and then the other; a phone lays the groups out in one row
-	// in their own order (style.css).
+	// Phones lay out one row
 	return el(
 		"div",
 		{ class: railClass },
@@ -587,8 +540,7 @@ function entryRail(
 	);
 }
 
-// Escape hides the heatmap's caption, whether a square has keyboard focus or the mouse rests on one while focus is
-// elsewhere. Called once: drawHeatmap redraws the squares and the caption inside `heatmap` after every press.
+// Escape hides the heatmap caption
 export function hideCaptionOnEscape(heatmap: HTMLElement | null): void {
 	if (heatmap === null) throw new Error("index.html has no #heatmap");
 	document.addEventListener("keydown", (event) => {
@@ -600,7 +552,6 @@ export function hideCaptionOnEscape(heatmap: HTMLElement | null): void {
 	});
 }
 
-// A strip square; a crowned day shows the crown instead of its number.
 export function stripSquare(
 	date: string,
 	entries: { id: string; type: string }[],
@@ -613,7 +564,7 @@ export function stripSquare(
 		square.textContent = String(Number(date.slice(8)));
 		return square;
 	}
-	// The crown stands where the number was, so the label says what it stands for.
+	// The label names the crown
 	square.append(crownIcon("phone-bar__crown"));
 	square.setAttribute(
 		"aria-label",
@@ -622,8 +573,6 @@ export function stripSquare(
 	return square;
 }
 
-// One day's square: shaded by the share of its entries read, labelled with the date and the counts. A day with
-// entries is a button that opens it; a day without is a plain square.
 function daySquare(
 	date: string,
 	entries: { id: string; type: string }[],
@@ -636,7 +585,7 @@ function daySquare(
 		"aria-label": heatTitle(date, counts),
 		"data-date": date,
 	});
-	// A day without a digest is a picture of that day, not a control: a plain span may not carry a name (ARIA).
+	// Spans can't carry ARIA names
 	if (!(square instanceof HTMLButtonElement))
 		square.setAttribute("role", "img");
 	if (square instanceof HTMLButtonElement) {
@@ -648,8 +597,6 @@ function daySquare(
 	return { square: square, counts: counts };
 }
 
-// Draw the phone bar's strip: the heatmap's squares for the last 7 days in one row, oldest first, ending today. The
-// day being read keeps its ring (strip.dataset.current, set by site/page/phone.ts).
 export function drawHeatStrip(
 	strip: HTMLElement | null,
 	days: { date: string; entries: { id: string; type: string }[] }[],
@@ -657,10 +604,8 @@ export function drawHeatStrip(
 	today: string,
 	onOpenDay: (date: string) => Promise<void>,
 ): void {
-	// index.html has it.
 	if (strip === null) throw new Error("index.html has no #heat-strip");
 	const entriesByDate = new Map(days.map((day) => [day.date, day.entries]));
-	// Each square holds its day of the month, or a crown for a day with a paper read in depth.
 	const squares = heatmapDays(today)
 		.slice(-7)
 		.map((date) => {
@@ -679,9 +624,6 @@ export function drawHeatStrip(
 	strip.replaceChildren(...squares);
 }
 
-// Draw the heatmap: one square per day of the last 84, shaded by the share of that digest day's entries read, its
-// title saying the date and the counts. The squares fill each week's column from Monday down, so the first square
-// starts in its own weekday's row. Only entry ids are read, so a day of a month not loaded counts from the index.
 export function drawHeatmap(
 	heatmap: HTMLElement | null,
 	days: { date: string; entries: { id: string; type: string }[] }[],
@@ -689,7 +631,6 @@ export function drawHeatmap(
 	today: string,
 	onOpenDay: (date: string) => Promise<void>,
 ): void {
-	// index.html has it on the owner's page; this runs after the rest of the page is drawn.
 	if (heatmap === null) throw new Error("index.html has no #heatmap");
 	const entriesByDate = new Map(days.map((day) => [day.date, day.entries]));
 	const dates = heatmapDays(today);
@@ -717,7 +658,7 @@ export function drawHeatmap(
 		);
 		const square = drawn.square;
 		const counts = drawn.counts;
-		// A paper read in depth crowns its day's square.
+		// Deep read crowns the square
 		if (dayCrowned(entriesByDate.get(date) || [], state))
 			square.append(crownIcon("heatmap__crown"));
 		square.setAttribute(
@@ -742,7 +683,7 @@ export function drawHeatmap(
 		square.addEventListener("blur", hide);
 		return square;
 	});
-	// Each column's Monday: the first column's may lie left of the heatmap, where its first days are not drawn.
+	// First column may start offscreen
 	const mondays = dates
 		.filter(
 			(date, index) =>
@@ -763,7 +704,7 @@ export function drawHeatmap(
 			shortDayLabel(monday).slice(4),
 		),
 	);
-	// A crown under each week with a paper read on all 7 of its days, judged on every day the page knows.
+	// Crown a fully read week
 	const weekCrowns: HTMLElement[] = [];
 	mondays.forEach((monday, index) => {
 		if (!weekCrowned(monday, entriesByDate, state)) return;

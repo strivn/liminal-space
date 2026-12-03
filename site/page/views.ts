@@ -1,18 +1,12 @@
-// The Selected, Feed and Logs views: the menu under the date and which one shows.
 import { el } from "./dom.ts";
 import { openingView, VIEW_NAMES, type View } from "./selected.ts";
 
-// Each view's box in index.html.
 const BOXES: Record<View, string> = {
 	selected: "selected-view",
 	feed: "digests",
 	logs: "logs-view",
 };
 
-// Draw the menu and follow the address as it changes (a click on the menu, Back, a link to #selected), before the
-// Feed's own listeners, so an entry's link finds the Feed showing. `showOpening` shows the view the address opens.
-// Only the view shown has its box in the page; `onShow` draws it. The Feed's scroll position is kept while another
-// view shows.
 export function createViews(
 	owner: boolean,
 	onShow: (view: View) => void,
@@ -38,8 +32,6 @@ export function createViews(
 	}
 	let showing: View | null = null;
 	let feedScroll = 0;
-	// The skip link names the Feed; while another view shows it moves focus to that view instead, since its address
-	// would open the Feed.
 	document
 		.querySelector<HTMLAnchorElement>(".skip-link")
 		?.addEventListener("click", (event) => {

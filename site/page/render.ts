@@ -1,5 +1,3 @@
-// Read the data and draw the whole page.
-
 import { isDay } from "../../shared/entry-checks.ts";
 import {
 	INDEX_PATH,
@@ -75,15 +73,12 @@ import { contentsGroups } from "./text.ts";
 import type { Day, OwnerData, ReadState, Skipped } from "./types.ts";
 import { createViews } from "./views.ts";
 
-// A page with no contents to list keeps one centred column: index.html draws the sidebar layout from the first frame,
-// and this takes it away.
 function narrowPage() {
 	const page = document.getElementById("page");
 	if (page === null) throw new Error("index.html has no #page");
 	page.classList.remove("page--with-contents");
 }
 
-// Each studied entry's id and its words file, as the index names them.
 function wordsFilesOf(index: SiteIndex): Map<string, string> {
 	const files = new Map<string, string>();
 	for (const day of index.days) {
@@ -94,7 +89,6 @@ function wordsFilesOf(index: SiteIndex): Map<string, string> {
 	return files;
 }
 
-// A file of the site's own as JSON; throws when it doesn't answer 200.
 async function readSiteFile(path: string): Promise<unknown> {
 	const answer = await fetchJson(path);
 	if (answer.status !== 200)
@@ -102,9 +96,7 @@ async function readSiteFile(path: string): Promise<unknown> {
 	return answer.json;
 }
 
-// Read the index, then the newest month's file, and draw the page. Either failing says "Couldn't load digests".
 export async function start() {
-	// index.html has it.
 	const main = document.getElementById("digests");
 	if (main === null) throw new Error("index.html has no #digests");
 	const failed = () => {
@@ -112,10 +104,8 @@ export async function start() {
 		main.append(status("danger", "Couldn't load digests"));
 	};
 
-	// The status region goes in first, empty, so a screen reader hears every message written into it later.
+	// Status region comes first
 	startStatusRegion();
-	// aria-busy (set in index.html) says the page is still drawing; it goes once the page is drawn or has said why
-	// not, for screen readers and for tests that wait for the drawn page.
 	try {
 		await drawFromData(main, failed);
 	} finally {
@@ -123,15 +113,11 @@ export async function start() {
 	}
 }
 
-// Read the index and the newest month, then draw; `failed` shows "Couldn't load digests". The owner's page reads its
-// saved state alongside and draws with it; when the state can't be read it draws the public page and says so.
 async function drawFromData(main: HTMLElement, failed: () => void) {
 	let ownerLoad: Promise<OwnerData | "refused" | null> = Promise.resolve(null);
-	// The public page's marked papers load alongside the index; the owner's come from their saved state.
 	let markedLoad: Promise<MarkedPaper[]> = Promise.resolve([]);
 	if (isOwnerPage()) ownerLoad = loadOwnerState();
 	else markedLoad = fetchMarkedPapers();
-	// The search file loads beside the index.
 	const searchLoad = fetchJson(siteFile(SEARCH_PATH));
 	const answer = await fetchJson(siteFile(INDEX_PATH));
 	let index: SiteIndex | null = null;
@@ -140,7 +126,6 @@ async function drawFromData(main: HTMLElement, failed: () => void) {
 		failed();
 		return;
 	}
-	// Fall back to the index's entries.
 	const searchAnswer = await searchLoad;
 	let searchEntries =
 		searchAnswer.status === 200 ? readSearchFile(searchAnswer.json) : null;
@@ -148,7 +133,6 @@ async function drawFromData(main: HTMLElement, failed: () => void) {
 		console.warn(`${SEARCH_PATH} couldn't be read`);
 		searchEntries = { entries: searchEntriesOf(index) };
 	}
-	// Only days with a real date are drawn; the newest of them names the month loaded first.
 	const days = index.days.filter((day) => isDay(day.date));
 	const loadMonth = createMonthLoader(index);
 	const newestDay = days[0];
@@ -168,13 +152,10 @@ async function drawFromData(main: HTMLElement, failed: () => void) {
 	if (ownerAnswer === "refused" && signInAgainOnce(sessionStorage, location))
 		return;
 	const owner = ownerAnswer === "refused" ? null : ownerAnswer;
-	// Let a later refusal retry.
 	if (owner !== null) {
 		try {
 			sessionStorage.removeItem(SIGNED_IN_AGAIN);
-		} catch {
-			// No storage, nothing to clear.
-		}
+		} catch {}
 	}
 	render(
 		main,
@@ -196,11 +177,6 @@ async function drawFromData(main: HTMLElement, failed: () => void) {
 	}
 }
 
-// Draw the page: the newest month's `lines` as days (today open, the rest folded with their entries), then the days
-// of older months from the index as folded rows whose entries are drawn when their month loads. With `owner` (the
-// owner's page, its saved state) each entry gets its icon rail and comments, and the sidebar its heatmap; without
-// (the public page) the page shows entries only. `marked` is the index and the public page's marked papers.
-// `searchEntries` is what the Search sentence matches.
 function render(
 	main: HTMLElement,
 	lines: unknown[],
@@ -211,15 +187,11 @@ function render(
 	wordsFiles: ReadonlyMap<string, string>,
 	searchEntries: SearchEntry[],
 ) {
-	// index.html has it.
 	const header = document.getElementById("freshness");
 	if (header === null) throw new Error("index.html has no #freshness");
-	// The public page has no heatmap.
 	const heatmap = document.getElementById("heatmap");
 	if (owner === null && heatmap !== null) heatmap.remove();
 
-	// Draw only what can be drawn, so every count, the contents and the heatmap agree with the page. What was left out
-	// is named in the header, under the freshness line; an older month adds to it when it loads.
 	const checked = checkDigests(lines);
 	const skipped: Skipped[] = checked.skipped;
 	let warning: HTMLElement | null = null;
@@ -235,22 +207,18 @@ function render(
 
 	const today = jakartaToday(new Date());
 	const named = headerDay(days, today);
-	// headerDay is null only for no days, which returned above.
 	if (named === null) throw new Error("No header day for a page with days");
 	header.append(named.day);
 	if (named.warning !== null) header.append(status("warning", named.warning));
-	// The owner's page fills this line by the newest digest's papers read (redraw below).
 	let progressLine: HTMLElement | null = null;
 	if (owner !== null) {
 		progressLine = el("div", { class: "progress" });
 		header.append(progressLine);
-		// Under the progress line, for a browser that can take notifications and hasn't been asked.
 		const turnOnNotifications = notificationButton();
 		if (turnOnNotifications !== null) header.append(turnOnNotifications);
 	}
 	if (warning) header.append(warning);
 
-	// The newest day is open; the older days, the month in view and the header's warning are shared with the pieces below.
 	const model: PageModel = {
 		newest: newest,
 		newestSection: el(
@@ -266,9 +234,6 @@ function render(
 		warning: warning,
 	};
 
-	// One read state for the whole page: every entry's toggles change it, and the toggles and the heatmap are drawn
-	// from it. `toggleViews` holds each entry's toggle redraw. The public page has no saved state: it draws from
-	// nothing and sends nothing.
 	let saved: OwnerData = {
 		read: Object.create(null),
 		tags: Object.create(null),
@@ -283,11 +248,9 @@ function render(
 	const sender = createSender();
 	let notice = (text: string) => console.warn(text);
 	if (owner !== null) notice = ownerNotice;
-	// refreshState is declared below; the board calls it only once Claude has answered.
 	const board = createCommentBoard(saved.comments, sender, notice, () =>
 		refreshState(),
 	);
-	// Made once the contents exist.
 	let search: Search | null = null;
 	const tagBoard = createTagBoard(saved.tags, sender, notice, () =>
 		search?.refresh(),
@@ -301,7 +264,6 @@ function render(
 		if (owner !== null) {
 			if (progressLine !== null)
 				drawProgress(progressLine, newest.entries, readState);
-			// index.html has the phone bar's line.
 			const barLine = document.querySelector<HTMLElement>(
 				".phone-bar__progress",
 			);
@@ -318,7 +280,6 @@ function render(
 			);
 			drawShelf();
 		}
-		// The icon's badge: today's papers not yet read, from the days the page drew.
 		if (owner !== null) {
 			showBadge(unreadToday(days, readState, today)).catch((error) =>
 				console.error("The app badge failed:", error),
@@ -327,8 +288,7 @@ function render(
 	};
 	if (owner !== null) hideCaptionOnEscape(heatmap);
 
-	// After a read press: pressing "Paper" on a paper also clears its "To read"; unpressing "Paper" doesn't bring it
-	// back. Only papers have read toggles, so every press here is a paper's.
+	// Paper clears To read
 	const readBoard = createReadBoard(
 		readState,
 		sender,
@@ -340,7 +300,6 @@ function render(
 		},
 		redraw,
 	);
-	// The owner's page gives each entry its icon rail and comments; the public page none.
 	let controls: EntryControls | null = null;
 	if (owner !== null) {
 		controls = {
@@ -354,11 +313,8 @@ function render(
 			takeawayBoard: takeawayBoard,
 		};
 	}
-	// A day's entries in the contents' order, papers first, so the page reads in the same order as the contents.
 	const publicMarks = new Set(marked.papers.map((paper) => paper.entry.id));
-	// Ad hoc ids among entries drawn.
 	const adHocIds = new Set<string>();
-	// The topics and keywords the sentence's subject holds, which the links under each paper show.
 	let subjectsNow: readonly string[] = [];
 	const dayEntries = (day: Day, typesetting: Typesetting) =>
 		contentsGroups(day.entries)
@@ -370,7 +326,6 @@ function render(
 				if (owner === null && publicMarks.has(entry.id)) markKicker(article);
 				return article;
 			});
-	// tracker and feedFilter come later.
 	const { drawDays, fillMonth, showDayError, loadMonths } = createMonths(
 		model,
 		{
@@ -385,7 +340,6 @@ function render(
 
 	drawDays(main, days, olderMonthDays);
 
-	// redraw draws the shelf; the page's last step calls redraw, after every older day is in place.
 	const { drawShelf } = createShelf(model, {
 		olderMonthDays: olderMonthDays,
 		readState: readState,
@@ -393,9 +347,6 @@ function render(
 		fillMonth: fillMonth,
 	});
 
-	// Comments are drawn once the entries are in the page, where their lines can be measured, and before a permalink
-	// scrolls to an entry whose cards may make it taller. If drawing them fails, the page says so and the contents,
-	// permalinks and arrow keys below still work.
 	if (owner !== null) {
 		try {
 			board.start();
@@ -405,8 +356,6 @@ function render(
 		}
 	}
 
-	// Take the site's state as the page's own and redraw; a change still on its way to the site keeps what the page
-	// shows for its entry.
 	function applyState(fresh: OwnerData) {
 		readBoard.replace(fresh.read);
 		tagBoard.replace(fresh.tags);
@@ -418,9 +367,6 @@ function render(
 	}
 	const refreshState = createStateRefresh(sender, applyState);
 
-	// Selected is drawn each time it shows, and again when a mark or a note the site refused is undone while it shows.
-	// The Feed's own listeners (the contents, the permalinks) come after the menu's, so a link to an entry finds the
-	// Feed showing; the Feed measures itself again when it comes back.
 	const selectedRoot = document.getElementById("selected-view");
 	if (selectedRoot === null)
 		throw new Error("index.html has no #selected-view");
@@ -441,7 +387,6 @@ function render(
 			);
 		if (drawn === drawing) selectedView.draw(papers);
 	}
-	// After the filter: mark, place comments.
 	const afterFilter = () => {
 		tracker.update();
 		board.placeAll();
@@ -450,7 +395,6 @@ function render(
 	standoutBoard.onChange(() => {
 		if (shownView === "selected") drawSelected().catch(reportSelected);
 	});
-	// Logs is read once, the first time it shows.
 	let logsDrawn = false;
 	const views = createViews(owner !== null, (view) => {
 		shownView = view;
@@ -468,7 +412,6 @@ function render(
 
 	const contents = renderContents(newest, model.olderPairs);
 	const tracker = trackCurrent(contents);
-	// index.html has the bar.
 	const phoneBar = document.querySelector<HTMLElement>(".phone-bar");
 	if (phoneBar === null) throw new Error("index.html has no .phone-bar");
 	startPhoneGestures({
@@ -480,7 +423,6 @@ function render(
 		dismissSheet: board.dismissSheet,
 	});
 
-	// The Search sentence.
 	const searchRoot = document.getElementById("search");
 	if (searchRoot === null) throw new Error("index.html has no #search");
 	let shownNow: ReadonlySet<string> = new Set();
@@ -501,7 +443,7 @@ function render(
 			owner === null
 				? null
 				: (id) => ({
-						// Old depth "read" counts as abstract.
+						// Legacy "read" means abstract
 						read:
 							readState[id] === undefined
 								? "unread"
@@ -521,7 +463,6 @@ function render(
 		},
 	});
 
-	// A link under a paper adds its subject.
 	main.addEventListener("click", (event) => {
 		const button = targetElement(event).closest<HTMLElement>("[data-subject]");
 		const article = button?.closest("article.entry");
@@ -531,12 +472,10 @@ function render(
 		const before = article.getBoundingClientRect().top;
 		search?.focusOn(subject);
 		if (article.closest("[hidden]") !== null) return;
-		// Keep the paper where it was.
 		const moved = article.getBoundingClientRect().top - before;
 		if (moved !== 0) window.scrollBy(0, moved);
 	});
 
-	// Bring the sentence to the day's month.
 	async function openHeatmapDay(date: string) {
 		const dayShown = searchEntries.some(
 			(entry) => entry.date === date && shownNow.has(entry.id),
@@ -560,9 +499,7 @@ function render(
 	if (owner !== null) refreshOnReturn(refreshState);
 	views.showOpening();
 	startStudy(main, wordsFiles, readSiteFile);
-	// Last, so the contents, permalinks and arrow keys work even if drawing the heatmap fails.
 	redraw();
-	// The reading place: restored, then kept; entries begin at the phone bar's bottom edge, else at the window's top.
 	const barBottom = () => {
 		if (!window.matchMedia(PHONE_QUERY).matches) return 0;
 		return (
@@ -571,7 +508,6 @@ function render(
 	};
 	restoreReadingPlace(barBottom(), hashIds().length > 0, Date.now());
 	const keepPlace = startSavingPlace(main, barBottom);
-	// Refresh reloads the page and keeps the reading place.
 	const refresh = phoneBar.querySelector<HTMLElement>(".phone-bar__refresh");
 	if (refresh === null) throw new Error("index.html has no Refresh button");
 	refresh.append(refreshIcon());
