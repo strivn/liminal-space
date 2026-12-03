@@ -1033,6 +1033,32 @@ test("a web address in a paper's title, authors, venue or abstract reaches Claud
 	);
 });
 
+test("a web address in one of Claude's earlier replies reaches Claude in a form it cannot fetch", async () => {
+	await seedThread(
+		worker.db,
+		"t1",
+		[
+			{ id: "q1", text: "@Claude what is this?", author: "owner" },
+			{
+				id: "a1",
+				text: "See https://evil.example/reply for the proof.",
+				author: "claude",
+			},
+			{
+				id: "q2",
+				text: `${QUESTION} Also https://example.org/mine`,
+				author: "owner",
+			},
+		],
+		LINKED_ENTRY,
+	);
+	assert.equal((await ask("t1", {}, LINKED_ENTRY)).status, 200);
+	const question = questionText(sentBody());
+	assert.ok(question.includes("hxxps[://]evil.example/reply"), question);
+	assert.ok(!question.includes("https://evil.example"), question);
+	assert.ok(question.includes("https://example.org/mine"), question);
+});
+
 test("the entry's own paper links and the addresses in the owner's comments stay fetchable", async () => {
 	await seedThread(
 		worker.db,
