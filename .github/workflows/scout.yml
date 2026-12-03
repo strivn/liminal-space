@@ -277,12 +277,25 @@ jobs:
           name: scout-handover.tar
           path: ${{ runner.temp }}/handover-download
 
-      # A member outside the folder, a link or a device stops the run before anything is copied into the checkout.
+      # A member that isn't a file or folder (the first column of tar -tv), or whose stored name (tar -tP keeps it as
+      # stored) is absolute or holds "..", stops the run before anything is extracted. The check after extracting
+      # catches the same in case tar lists a member differently than it writes it.
       - name: Unpack the scout's files
         id: unpack
         run: |
+          tarball="$RUNNER_TEMP/handover-download/scout-handover.tar"
+          tar -tvf "$tarball" > "$RUNNER_TEMP/handover-types.txt"
+          tar -tPf "$tarball" > "$RUNNER_TEMP/handover-names.txt"
+          if grep -qv '^[-d]' "$RUNNER_TEMP/handover-types.txt"; then
+            echo "::error::the scout's files hold something other than files and folders"
+            exit 1
+          fi
+          if grep -qE '^/|(^|/)\.\.(/|$)' "$RUNNER_TEMP/handover-names.txt"; then
+            echo "::error::the scout's files hold a path outside their folder"
+            exit 1
+          fi
           handover=$(mktemp -d -p "$RUNNER_TEMP")
-          tar -xf "$RUNNER_TEMP/handover-download/scout-handover.tar" -C "$handover" --no-same-owner --no-same-permissions
+          tar -xf "$tarball" -C "$handover" --no-same-owner --no-same-permissions
           unexpected=$(find "$handover" ! -type f ! -type d)
           if [ -n "$unexpected" ]; then
             echo "::error::the scout's files hold something other than files and folders"
