@@ -265,13 +265,39 @@ test("A paper whose OpenAlex title differs from its own, once case, TeX, HTML an
 	expect(ran.stderr).toContain("arxiv:1706.03762");
 });
 
-test.todo(
-	"A paper whose title is OpenAlex's title without its subtitle gets OpenAlex's topics",
-);
+test("A paper whose title is OpenAlex's title without its subtitle gets OpenAlex's topics", () => {
+	const withSubtitle = [
+		"Attention Is All You Need: Can Transformers Be Too Big? 🦜",
+		"Attention Is All You Need? A Second Look",
+		"Attention Is All You Need - A Second Look",
+		"Attention Is All You Need — A Second Look",
+	];
+	for (const title of withSubtitle) {
+		const found = topicsFromAnswer(
+			[
+				{
+					id: "arxiv:1706.03762",
+					title: ATTENTION,
+					doi: "10.48550/arXiv.1706.03762",
+				},
+			],
+			{ results: [{ ...ATTENTION_WORK, title: title }] },
+		);
+		expect(found.get("arxiv:1706.03762")?.topics[0]?.name, title).toBe(
+			"Natural Language Processing Techniques",
+		);
+	}
+});
 
-test.todo(
-	"A paper whose title is only the first words of OpenAlex's title, with no subtitle break after them, gets nothing and is named on stderr",
-);
+test("A paper whose title is only the first words of OpenAlex's title, with no subtitle break after them, gets nothing and is named on stderr", async () => {
+	const stand = await openAlex();
+	const ran = await run(
+		today(paper("arxiv:1706.03762", "Attention Is All")),
+		stand.base,
+	);
+	expect(ran.entries[0]?.[0]?.openalex).toBeUndefined();
+	expect(ran.stderr).toContain("arxiv:1706.03762");
+});
 
 test("A paper OpenAlex has not classified gets no openalex field, so a later run fills it", async () => {
 	const unclassified: Work = {

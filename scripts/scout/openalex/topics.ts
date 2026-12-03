@@ -47,6 +47,23 @@ function titleKey(title: string) {
 		.replace(/[^\p{L}\p{N}]+/gu, "");
 }
 
+const SUBTITLE_BREAK = /\s*(?:[:?!.]|\s[-–—]|[–—])\s+\S/gu;
+
+// Same title, or OpenAlex's adds a subtitle.
+function sameTitle(openAlexTitle: string, ownTitle: string) {
+	const own = titleKey(ownTitle);
+	const text = htmlToText(openAlexTitle);
+	if (titleKey(text) === own) {
+		return true;
+	}
+	for (const found of text.matchAll(SUBTITLE_BREAK)) {
+		if (titleKey(text.slice(0, found.index)) === own) {
+			return true;
+		}
+	}
+	return false;
+}
+
 function nameOf(value: unknown) {
 	if (!isJsonObject(value) || typeof value.display_name !== "string") {
 		return null;
@@ -148,7 +165,7 @@ export function topicsFromAnswer(
 		if (question === undefined || found.has(question.id)) {
 			continue;
 		}
-		if (titleKey(String(work.title)) !== titleKey(question.title)) {
+		if (!sameTitle(String(work.title), question.title)) {
 			console.error(
 				`topics.ts: OpenAlex's title for ${question.id} differs from the paper's, so it gets no topics: ${String(work.title)}`,
 			);
