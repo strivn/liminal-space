@@ -473,13 +473,18 @@ async function doiSite(doi: string): Promise<string | null> {
 	return siteOf(response.finalUrl);
 }
 
-// One DOI's record from Crossref, read as an entry. The DOI's parts are escaped one by one, so its "/" stays a "/".
+// One DOI's record from Crossref, read as an entry. The DOI's parts are escaped one by one, so its "/" stays a "/";
+// a DOI with a "." or ".." part is not found without asking.
 // A record with no journal gets its source from the site its DOI opens, unless `withSite` is false.
 export async function crossrefPaper(
 	doi: string,
 	withSite = true,
 ): Promise<CrossrefAnswer> {
-	const url = `${crossrefApi()}/works/${doi.split("/").map(encodeURIComponent).join("/")}`;
+	const parts = doi.split("/");
+	if (parts.some((part) => part === "." || part === "..")) {
+		return { missing: "not found" };
+	}
+	const url = `${crossrefApi()}/works/${parts.map(encodeURIComponent).join("/")}`;
 	const response = await request(url);
 	if ("problem" in response) {
 		return { problem: `${response.problem} (${url})` };
