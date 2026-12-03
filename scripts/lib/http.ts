@@ -1,5 +1,3 @@
-// One HTTP request for the programs that read public sites or call an API: no pacing, no retries, never throws.
-// Public addresses only, each connection pinned to the checked one; bodies capped.
 import { isIP } from "node:net";
 import { Agent } from "undici";
 import CONSTANTS from "./constants.json" with { type: "json" };
@@ -7,13 +5,11 @@ import { fetchProblem } from "./fetch-problem.ts";
 import { FetchRefused, publicAddress } from "./public-address.ts";
 
 const MAX_REDIRECTS = 5;
-// Headers kept across origins.
 const SHARED_HEADERS = ["user-agent", "accept"];
 
-// An answer of any status; the body is read whole.
 export type HttpAnswer = {
 	url: string;
-	finalUrl: string; // after any redirect
+	finalUrl: string;
 	status: number;
 	ok: boolean;
 	headers: Headers;
@@ -21,7 +17,6 @@ export type HttpAnswer = {
 	text(): string;
 };
 
-// No answer came; problem finishes "<source> ..." (fetchProblem's words) and error is what fetch rejected with.
 export type HttpFailure = { url: string; problem: string; error: unknown };
 
 export type HttpOptions = {
@@ -30,11 +25,10 @@ export type HttpOptions = {
 	body?: string | null;
 	timeoutMs?: number; // default: constants.json requestTimeoutMs
 	maxBytes?: number; // default: maxBodyBytes
-	userAgent?: string | null; // default: constants.json userAgent; null sends none
+	userAgent?: string | null; // null sends none
 	redirect?: "follow" | "manual";
 };
 
-// Connects only to the checked address.
 function pinnedTo(address: string): Agent {
 	const family = isIP(address);
 	return new Agent({
@@ -50,7 +44,6 @@ function pinnedTo(address: string): Agent {
 	});
 }
 
-// Redirect target, or null.
 function redirectTarget(response: Response, from: string): string | null {
 	const location = response.headers.get("location");
 	if (response.status < 300 || response.status >= 400 || location === null) {
@@ -59,13 +52,11 @@ function redirectTarget(response: Response, from: string): string | null {
 	return new URL(location, from).href;
 }
 
-// The size limit of a conference's list or proceedings file, given its name with or without the year ("NeurIPS 2026").
 export function sourceLimit(venue: string): number {
 	const limits: Record<string, number> = CONSTANTS.sourceBytes;
 	return limits[venue.replace(/\s+\d{4}$/, "")] ?? CONSTANTS.maxBodyBytes;
 }
 
-// The body, or null over the cap.
 async function readBody(
 	response: Response,
 	maxBytes: number,
@@ -89,8 +80,6 @@ async function readBody(
 	return Buffer.concat(parts);
 }
 
-// One request; an HTTP error status is an answer. The body is read inside the same try, so the time limit and a
-// dropped connection cover it too.
 export async function request(
 	url: string,
 	options: HttpOptions = {},
@@ -170,7 +159,7 @@ export async function request(
 					}
 				}
 			}
-			// These hops become bodiless GETs.
+			// These hops become bodiless GETs
 			if (
 				leavesOrigin ||
 				response.status === 303 ||

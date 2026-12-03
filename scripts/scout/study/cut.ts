@@ -1,36 +1,25 @@
-// Cut an entry's text into sentences, and into pieces at the model's word boundaries.
-
-// What the model says about one word: a name, a term (its meaning is not in a general dictionary) or neither.
-// Only a name or a term comes with a meaning.
 export type ModelWord = {
 	text: string;
 	kind: "name" | "term" | "word";
 	meaning: string;
 };
 
-// A piece of a field's text: a word, or a gap (no word) between words.
 export type Cut = { text: string; word: ModelWord | null };
 
-// The cut-off word of a description that ends in "…" is at most this many characters.
 const MAX_CUT_CHARACTERS = 6;
 const HAN = /\p{Script=Han}/u;
 const ONLY_HAN = /^\p{Script=Han}+$/u;
-// The Han characters just before a closing …, with the … itself.
+// Han characters before final …
 const CUT_WORD = /\p{Script=Han}+…$/u;
 
-// The text in sentences, split after 。！？； and the closing quotes that follow them.
 export function splitSentences(text: string): string[] {
 	return text.split(/(?<=[。！？；][」』”’）)]*)/u).filter((s) => s !== "");
 }
 
-// The words with every run of Han characters the model left out, or put in a word with other text, added as a plain
-// word, in its place, and how many were added. The cut-off word before a closing … stays out. Words that are not in the
-// sentence are left for cutField to refuse.
 export function withOmitted(
 	sentence: string,
 	modelWords: ModelWord[],
 ): { words: ModelWord[]; added: number } {
-	// Non-Han words become text.
 	const words = modelWords.filter((word) => ONLY_HAN.test(word.text));
 	const plain = (text: string): ModelWord[] =>
 		(text.match(/\p{Script=Han}+/gu) ?? []).map((run) => ({
@@ -52,7 +41,7 @@ export function withOmitted(
 		cursor = at + word.text.length;
 	}
 	const rest = sentence.slice(cursor);
-	// A last word right before the closing … is a cut-off word, whatever the model made of it.
+	// Cut-off word before closing …
 	if (rest === "…") {
 		result.pop();
 		return { words: result, added: added };
@@ -62,7 +51,6 @@ export function withOmitted(
 	return { words: [...result, ...omitted], added: added + omitted.length };
 }
 
-// One sentence's pieces: each word where the sentence has it, and the text between words as gaps.
 function cutSentence(sentence: string, words: ModelWord[]): Cut[] | string {
 	const cuts: Cut[] = [];
 	let cursor = 0;
@@ -83,7 +71,6 @@ function cutSentence(sentence: string, words: ModelWord[]): Cut[] | string {
 	return cuts;
 }
 
-// Join neighbouring gaps into one.
 function mergeGaps(cuts: Cut[]): Cut[] {
 	const merged: Cut[] = [];
 	for (const cut of cuts) {
@@ -97,8 +84,6 @@ function mergeGaps(cuts: Cut[]): Cut[] {
 	return merged;
 }
 
-// A field's pieces from its sentences and the words the model found in each; a string says what is wrong.
-// A trailing "…" and the word it cuts become a gap, and no other Han text may be left outside a word.
 export function cutField(
 	sentences: string[],
 	wordsOfSentence: ModelWord[][],

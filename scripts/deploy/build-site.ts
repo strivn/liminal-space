@@ -1,19 +1,4 @@
-// Build the folder Cloudflare serves for ivan.wiryadi.com/liminal-space/ from a digests file.
-// Usage: node scripts/deploy/build-site.ts [--local] [--staging <commit>] [--study <study file>] <digests file> <output folder>
-// --local keeps the page's scripts to 'self', for a preview on localhost.
-// --study adds study/ (words files, character files and the licences they ship with) and names each studied entry's
-// words file in data/index.json; the month files are the same with or without it.
-// Writes <output folder>/liminal-space/: the page's own files from site/, the owner's copy of the page in owner/
-// (Access guards that path; the page knows it is the owner's from where it was opened), data/index.json with
-// data/months/*.json, data/search.json (each entry's topic, keywords and venue) and
-// data/selected.json, the owner's marked papers with their notes, from digests.standouts.json
-// beside the digests file (none when it isn't there; shapes in shared/site-data-shape.ts), and digests/ with one Markdown file a day and index.md for
-// agents (entries only, never the owner's notes), and sitemap.xml. Beside it, _headers, _redirects
-// and robots.txt from HEADERS, REDIRECTS and ROBOTS below.
-// site/app.js must be built first (pnpm run build). The new build is written beside the output folder and moved over
-// it only when complete, so a failed build leaves the earlier one as it was. A line that doesn't load stops the build.
-// Environment: LIMINAL_SITE (the folder the page's own files come from, else site/ in the repo; tests point it at a
-// copy they change).
+// Build the folder Cloudflare serves
 import { createHash, randomBytes } from "node:crypto";
 import {
 	cpSync,
@@ -64,8 +49,6 @@ import {
 } from "../../shared/site-data-shape.ts";
 import { standoutsPath } from "../lib/standouts.ts";
 
-// The page's own files in site/ (or LIMINAL_SITE), copied: files, then whole folders. versionReferences then rewrites
-// the kept files' addresses in the HTML and CSS.
 const SITE_FOLDER =
 	process.env.LIMINAL_SITE ||
 	fileURLToPath(new URL("../../site/", import.meta.url));
@@ -80,44 +63,29 @@ const PAGE_FILES = [
 	"manifest.webmanifest",
 ];
 const PAGE_FOLDERS = ["katex", "fonts", "icons", "app-icon"];
-// The folder under the output folder that mirrors the path the page is served at.
 const PAGE_PATH = "liminal-space";
-// The owner's page, a folder below the page: Access guards that path.
 const OWNER_FOLDER = "owner";
-// The Markdown digests, a folder below the page.
 const DIGESTS_FOLDER = "digests";
-// An href or src attribute holding a relative address: not a scheme like "data:" or "https:", not "/..." and not
-// "#...". The CSP's base-uri 'none' rules out a <base> element, so the owner's copy rewrites these instead.
+// Relative href and src addresses
 const RELATIVE_ADDRESS = /\b(href|src)="(?![a-zA-Z][a-zA-Z0-9+.-]*:|\/|#)/g;
-// Only the owner's copy links the manifest, whose start_url is the owner's page: a visitor who adds the public page to
-// a Home Screen then opens the public page, never the Access login. The manifest sits on the public path, so fetching
-// it needs no Access cookie.
+// Owner's copy only links manifest
 const OWNER_MANIFEST_LINK =
 	'  <link rel="manifest" href="../manifest.webmanifest">\n</head>';
-// The public page preloads data/selected.json; the owner's Selected reads its own saved marks instead.
 const SELECTED_PRELOAD =
 	'  <link rel="preload" href="data/selected.json" as="fetch" crossorigin>\n';
-// The owner's page div gets page--owner, from the first frame: its column is wider by the rail's second column.
 const OWNER_PAGE_CLASS = {
 	from: 'class="page page--with-contents"',
 	to: 'class="page page--with-contents page--owner"',
 };
-// The page's public address, the one a search engine should list.
 const PAGE_URL = `https://ivan.wiryadi.com/${PAGE_PATH}/`;
-// Scripts only from the page's own folder and Cloudflare's Web Analytics beacon, named by its host: its file path
-// carries a hash. Styles come from the page's files, plus style attributes, which KaTeX sets. Images also come from
-// data: addresses and arXiv (Figure 1). The manifest comes from the site.
 const LAB_IMAGES = [...new Set(Object.values(LAB_FIGURE_ADDRESSES).flat())];
 const CONTENT_SECURITY_POLICY =
 	`default-src 'none'; script-src ${PAGE_URL} https://static.cloudflareinsights.com; style-src 'self'; style-src-attr 'unsafe-inline'; ` +
 	`img-src 'self' data: https://arxiv.org ${LAB_IMAGES.join(" ")}; ` +
 	"font-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; " +
-	// Only DOMPurify may write HTML.
+	// Only DOMPurify may write HTML
 	"require-trusted-types-for 'script'; trusted-types dompurify";
-// A file a browser keeps for a year without asking again.
 const KEEP_A_YEAR = "  Cache-Control: public, max-age=31536000, immutable";
-// The page's own files a browser keeps for a year, relative to the page's folder ("/" ends a folder). The page asks
-// for each with "?v=<its content hash>" (versionReferences), so a deploy that changes one gives it a new address.
 const KEPT_FILES = [
 	"app.js",
 	"claude-markdown.js",
@@ -126,17 +94,11 @@ const KEPT_FILES = [
 	"katex/",
 	"fonts/",
 ];
-// The source icons are named by the page's script, which can't version them: a browser keeps them for a day.
 const KEEP_A_DAY = "  Cache-Control: public, max-age=86400";
-// A reference to a file: an href or src attribute in HTML, a url() in CSS. The address is the second group; one
-// that already holds a query or a fragment isn't touched.
+// Address is the second group
 const HTML_REFERENCE = /\b(href|src)="([^"?#]+)"/g;
 const CSS_REFERENCE = /url\((["']?)([^"'?#)]+)\1\)/g;
-// A dynamic import in the page's script: the address is the second group, counted from the script's own folder.
 const SCRIPT_REFERENCE = /\b(import)\("([^"?#]+)"\)/g;
-// Cloudflare's header rules: month files never change under their name; the index may change with every deploy;
-// kept files a year, icons a day. Every file of the site gets the standard security headers. HSTS holds for the
-// whole host ivan.wiryadi.com, as browsers apply it per host.
 const HEADERS = [
 	`/${PAGE_PATH}/${MONTHS_FOLDER}/*`,
 	KEEP_A_YEAR,
@@ -168,7 +130,6 @@ const HEADERS = [
 	"  Permissions-Policy: camera=(), microphone=(), geolocation=()",
 	"",
 ].join("\n");
-// The sitemap beside the page (sitemaps.org's protocol): the page is the site's one address worth listing.
 const SITEMAP_FILE = "sitemap.xml";
 const SITEMAP = [
 	'<?xml version="1.0" encoding="UTF-8"?>',
@@ -177,19 +138,13 @@ const SITEMAP = [
 	"</urlset>",
 	"",
 ].join("\n");
-// Cloudflare's redirect rules: the address without its last slash moves to the page for good (308), so search
-// engines keep the one address. Without a rule, the files' own handling answers it with a temporary 307.
 const REDIRECTS = `/${PAGE_PATH} /${PAGE_PATH}/ 308\n`;
-// The paths no robot reads: the page's data, the owner's page, the sync API and the connector.
 const PRIVATE_PATHS = [
 	`Disallow: /${PAGE_PATH}/data/`,
 	`Disallow: /${PAGE_PATH}/owner/`,
 	`Disallow: /${PAGE_PATH}/api/`,
 	`Disallow: /${PAGE_PATH}/mcp`,
 ];
-// Agents a person sends to read a page (each company's user-triggered fetcher) may read the Markdown digests. Search
-// engines and training crawlers may read the page but not data/ or digests/, where the entries are: they get its
-// title and description only, so entries stay out of search results.
 const ROBOTS = [
 	"User-agent: Claude-User",
 	"User-agent: ChatGPT-User",
@@ -205,33 +160,23 @@ const ROBOTS = [
 	"",
 ].join("\n");
 
-// A staging build: Access lets only the owner open staging, and these are a second layer for a request it
-// ever lets through. Every robot keeps out of every path, no sitemap names the host, and every file tells search
-// engines not to index it. The page's title starts with "Staging", and a strip across its top names the develop commit.
 const STAGING_ROBOTS = "User-agent: *\nDisallow: /\n";
-// Staging's host is a secret the build doesn't know, and a local preview's host is localhost, so their scripts come
-// from 'self'.
 const SELF_SCRIPTS = (headers: string) =>
 	headers.replace(`script-src ${PAGE_URL}`, "script-src 'self'");
 const STAGING_HEADERS = SELF_SCRIPTS(
 	HEADERS.replace("\n/*\n", "\n/*\n  X-Robots-Tag: noindex\n"),
 );
 const LOCAL_HEADERS = SELF_SCRIPTS(HEADERS);
-// A commit id, the only text a staging build writes into the page.
 const COMMIT_ID = /^[0-9a-f]{7,40}$/;
 
-// A staging build: the develop commit it runs.
 export type StagingBuild = { commit: string };
 
-// A failure that stops the build, printed as "build-site.ts: <message>".
 export class BuildFailure extends Error {}
 
-// The first 12 hex digits of the SHA-256 of a file's text, as UTF-8 bytes.
 function contentHash(text: string) {
 	return createHash("sha256").update(text, "utf8").digest("hex").slice(0, 12);
 }
 
-// True for a path, relative to the page's folder, that KEPT_FILES names or lies in a folder it names.
 function isKept(relative: string) {
 	return KEPT_FILES.some(
 		(kept) =>
@@ -239,10 +184,7 @@ function isKept(relative: string) {
 	);
 }
 
-// Give every reference in a built file of the page to a kept file "?v=<the first 12 hex digits of its SHA-256>",
-// rewriting the file in place. `relative` is the file's path under the page's folder; its references count from its
-// own folder. The kept file is read from the build, so a reference to a file this function rewrote names its new
-// content: call it on a file only after the files it references.
+// Rewrite referenced files first
 function versionReferences(page: string, relative: string, pattern: RegExp) {
 	const file = join(page, relative);
 	const from = posix.dirname(relative);
@@ -263,8 +205,6 @@ function versionReferences(page: string, relative: string, pattern: RegExp) {
 	writeFileSync(file, text);
 }
 
-// The index's view of a line's entries: the id and type of each entry with a text id, in order. An entry without
-// one can't be drawn or linked to, so the index doesn't count it.
 function indexEntries(entries: unknown[]): IndexEntry[] {
 	const listed: IndexEntry[] = [];
 	for (const entry of entries) {
@@ -280,7 +220,6 @@ function indexEntries(entries: unknown[]): IndexEntry[] {
 	return listed;
 }
 
-// Sort order for days: newest date first. Dates are compared as text, as YYYY-MM-DD sorts.
 function newestFirst(a: IndexDay, b: IndexDay) {
 	if (a.date > b.date) {
 		return -1;
@@ -291,14 +230,10 @@ function newestFirst(a: IndexDay, b: IndexDay) {
 	return 0;
 }
 
-// The index and the month files for a digests text: month file names (relative to data/) to their JSON text.
-// Lines are grouped by the first 7 characters of their date; days merge lines with one date, newest day first.
-// Throws "line <n> doesn't load ..." for a line that doesn't load.
 export function siteData(text: string): {
 	index: SiteIndex;
 	months: Map<string, string>;
 } {
-	// Each month's lines in file order, and each date's day, in the order dates first appear.
 	const monthLines = new Map<string, MonthLine[]>();
 	const days = new Map<string, IndexDay>();
 	for (const line of readLines(text)) {
@@ -312,14 +247,12 @@ export function siteData(text: string): {
 				"doesn't load (entries must be a list)",
 			);
 		}
-		// The date names files, so it must be a real day.
 		if (!isDay(digest.date)) {
 			throw new UnloadedLine(
 				line.number,
 				"doesn't load (date must be YYYY-MM-DD)",
 			);
 		}
-		// The line as a month file holds it: its date and its entries, every field as the file has it.
 		const date = digest.date;
 		const entries: unknown[] = digest.entries;
 		const month = date.slice(0, 7);
@@ -339,7 +272,6 @@ export function siteData(text: string): {
 		}
 	}
 
-	// One file per month, named by its content.
 	const months = new Map<string, string>();
 	const monthNames: Record<string, string> = {};
 	monthLines.forEach((lines, month) => {
@@ -352,13 +284,9 @@ export function siteData(text: string): {
 	return { index: { days: sortedDays, months: monthNames }, months: months };
 }
 
-// The Markdown digests for agents: file names under digests/ to their text, one YYYY-MM-DD.md
-// a day and index.md listing the days newest first, from the index and month files siteData made. Entries only, never
-// the owner's notes. A day's entries are its lines' entries in file order; digestMarkdown groups them as the page's contents do.
 export function digestFiles(
 	data: ReturnType<typeof siteData>,
 ): Map<string, string> {
-	// Each day's entries, from its month's lines.
 	const entriesByDay = new Map<string, JsonObject[]>();
 	data.months.forEach((json) => {
 		const month: { lines: MonthLine[] } = JSON.parse(json);
@@ -401,7 +329,6 @@ export function digestFiles(
 	return files;
 }
 
-// The data/selected.json content.
 export function selectedFile(rows: unknown): SelectedFile {
 	const unreadable = new BuildFailure(
 		"the marked papers must be a list of {entry, date, note}",
@@ -422,7 +349,6 @@ export function selectedFile(rows: unknown): SelectedFile {
 		}
 		papers.push({ entry: row.entry, date: row.date, note: row.note });
 	}
-	// Newest mark first.
 	papers.sort(
 		(a, b) =>
 			b.date.localeCompare(a.date) ||
@@ -431,7 +357,6 @@ export function selectedFile(rows: unknown): SelectedFile {
 	return { papers: papers };
 }
 
-// A checked entry's id.
 function entryId(entry: unknown): string {
 	if (isJsonObject(entry) && typeof entry.id === "string") {
 		return entry.id;
@@ -439,7 +364,6 @@ function entryId(entry: unknown): string {
 	return "";
 }
 
-// The marked papers, or none.
 function readSelected(digestsFile: string): SelectedFile {
 	const file = standoutsPath(digestsFile);
 	let text: string;
@@ -460,7 +384,6 @@ function readSelected(digestsFile: string): SelectedFile {
 	return selectedFile(rows);
 }
 
-// data/search.json from the digests' lines: each entry's date, kind, main OpenAlex topic, keywords and venue.
 export function searchFile(lines: unknown[]): SearchFile {
 	const entries: SearchEntry[] = [];
 	for (const line of lines) {
@@ -515,8 +438,6 @@ function keywordsOf(openalex: unknown): string[] {
 	);
 }
 
-// The <link rel="preload"> line for the newest month's file, which index.html can't name itself since the name holds
-// the file's hash; "" for a site with no days. crossorigin as index.html's other fetch preload says.
 export function preloadLinks(index: SiteIndex): string {
 	const newest = index.days[0];
 	if (newest === undefined) return "";
@@ -525,7 +446,6 @@ export function preloadLinks(index: SiteIndex): string {
 	return `  <link rel="preload" href="data/${file}" as="fetch" crossorigin>\n`;
 }
 
-// Write the whole build into `folder`, which doesn't exist yet.
 function writeBuild(
 	folder: string,
 	data: ReturnType<typeof siteData>,
@@ -544,7 +464,7 @@ function writeBuild(
 			recursive: true,
 		});
 	}
-	// The newest month's preload goes in beside index.html's own, before the owner's copy is made from it.
+	// Preload newest month before copying
 	const indexHtml = join(page, "index.html");
 	const fontPreload = '  <link rel="preload" href="fonts/';
 	const pageHtml = readFileSync(indexHtml, "utf8");
@@ -557,7 +477,7 @@ function writeBuild(
 		indexHtml,
 		pageHtml.replace(fontPreload, preloadLinks(data.index) + fontPreload),
 	);
-	// The kept files' addresses: KaTeX's and the page's fonts first, then the stylesheets naming them, then the page.
+	// Version kept files, dependencies first
 	versionReferences(page, "katex/katex.min.css", CSS_REFERENCE);
 	versionReferences(page, "style.css", CSS_REFERENCE);
 	versionReferences(page, "app.js", SCRIPT_REFERENCE);
@@ -565,8 +485,7 @@ function writeBuild(
 	if (staging !== null) {
 		markStaging(join(page, "index.html"), staging);
 	}
-	// The owner's page: index.html with every relative address one folder up, so it loads the page's own files, the
-	// manifest link, and page--owner, which widens its column for the rail's second column (style.css).
+	// Owner's copy: paths go up
 	const html = readFileSync(join(page, "index.html"), "utf8");
 	mkdirSync(join(page, OWNER_FOLDER));
 	writeFileSync(
@@ -577,8 +496,7 @@ function writeBuild(
 			.replace("</head>", OWNER_MANIFEST_LINK)
 			.replace(OWNER_PAGE_CLASS.from, OWNER_PAGE_CLASS.to),
 	);
-	// The owner's service worker sits in the owner's folder, so its scope is that folder and the public page can't
-	// register it.
+	// Scope limited to owner's folder
 	cpSync(join(SITE_FOLDER, "sw.js"), join(page, OWNER_FOLDER, "sw.js"));
 	writeFileSync(join(page, INDEX_PATH), JSON.stringify(data.index));
 	writeFileSync(join(page, SELECTED_PATH), JSON.stringify(selected));
@@ -608,8 +526,6 @@ function writeBuild(
 	writeFileSync(join(folder, "robots.txt"), ROBOTS);
 }
 
-// Mark the page as staging's: "Staging · " before its title, and a strip naming the commit as the body's first element.
-// The owner's copy is made from this page, so it gets both.
 function markStaging(file: string, staging: StagingBuild) {
 	const html = readFileSync(file, "utf8");
 	const strip =
@@ -627,11 +543,8 @@ function markStaging(file: string, staging: StagingBuild) {
 	writeFileSync(file, marked);
 }
 
-// How every Anthropic API key starts.
 const API_KEY_PREFIX = "sk-ant-";
 
-// The first file below `folder` that holds an Anthropic API key, named by its path in the folder, or null. Every file is
-// read as bytes, so a font or an image is checked as well.
 function fileHoldingApiKey(folder: string): string | null {
 	const found = readdirSync(folder, { recursive: true, withFileTypes: true });
 	for (const entry of found) {
@@ -644,7 +557,6 @@ function fileHoldingApiKey(folder: string): string | null {
 	return null;
 }
 
-// The data folders of the packages the character files come from, and the licence files beside the study files.
 const HANZI_FOLDER = fileURLToPath(new URL("../lib/hanzi/", import.meta.url));
 const HANZI_WRITER_DATA = dirname(
 	fileURLToPath(import.meta.resolve("hanzi-writer-data/package.json")),
@@ -659,11 +571,10 @@ const STUDY_LICENCES: Record<string, string> = {
 	"gpl-3.0.txt": join(HANZI_FOLDER, "GPL"),
 	"hanzi-writer.txt": join(HANZI_WRITER, "LICENSE"),
 };
-// The marks of an ideographic description, which join components and are none themselves, and the dictionary's
-// placeholder for a component it doesn't know.
+// Ideographic description characters
 const DESCRIPTION_MARK = /[⿰-⿿㇯？]/u;
 
-// Make Me a Hanzi's rows by character, read when the first study is built.
+// Lazy cache of Hanzi rows
 let dictionaryRows: Map<string, CharDictionaryRow> | null = null;
 function dictionaryRow(character: string): CharDictionaryRow | null {
 	if (dictionaryRows === null) {
@@ -679,7 +590,6 @@ function dictionaryRow(character: string): CharDictionaryRow | null {
 	return dictionaryRows.get(character) ?? null;
 }
 
-// Hanzi Writer's data for a character, or null when hanzi-writer-data has none.
 function characterDrawing(character: string): CharDrawing | null {
 	try {
 		return JSON.parse(
@@ -693,8 +603,6 @@ function characterDrawing(character: string): CharDrawing | null {
 	}
 }
 
-// The components of a row's decomposition in order, each with its own row's pinyin and definition and the role the
-// row's etymology gives it.
 function characterParts(row: CharDictionaryRow | null): CharPart[] {
 	if (row === null) {
 		return [];
@@ -722,14 +630,11 @@ function characterParts(row: CharDictionaryRow | null): CharPart[] {
 	return parts;
 }
 
-// The words file of an entry, relative to the page's folder: study/words/ and 16 hex digits of the id's SHA-256.
 export function wordsPath(entryId: string): string {
 	const hash = createHash("sha256").update(entryId, "utf8").digest("hex");
 	return `${STUDY_FOLDER}/words/${hash.slice(0, 16)}.json`;
 }
 
-// The studies a study file's text holds, one per line, each as the JSON text of its line. Throws "line <n> isn't a
-// study" for a line that is not an object with an id, a title and a description.
 function studiesIn(studyText: string): { id: string; study: JsonObject }[] {
 	const studies: { id: string; study: JsonObject }[] = [];
 	const lines = studyText.split("\n");
@@ -756,7 +661,6 @@ function studiesIn(studyText: string): { id: string; study: JsonObject }[] {
 	return studies;
 }
 
-// The Han characters of a study's words.
 function wordCharacters(study: JsonObject, into: Set<string>) {
 	for (const field of [study.title, study.description]) {
 		if (!Array.isArray(field)) {
@@ -765,7 +669,6 @@ function wordCharacters(study: JsonObject, into: Set<string>) {
 		for (const piece of field) {
 			if (isJsonObject(piece) && "syllables" in piece) {
 				for (const character of String(piece.text)) {
-					// Only a Han character names a file.
 					if (/^\p{Script=Han}$/u.test(character)) {
 						into.add(character);
 					}
@@ -775,9 +678,6 @@ function wordCharacters(study: JsonObject, into: Set<string>) {
 	}
 }
 
-// The study files for a study file's text (one Study per line), by their path under the page's folder: one words
-// file per entry (the study as it is), one file per character in use (its strokes and its Make Me a Hanzi row), and
-// the licence files.
 export function studyFiles(studyText: string): Map<string, string> {
 	const files = new Map<string, string>();
 	const characters = new Set<string>();
@@ -801,10 +701,6 @@ export function studyFiles(studyText: string): Map<string, string> {
 	return files;
 }
 
-// Build into a new folder beside the output folder, then swap it in: the earlier build moves aside and is removed
-// only once the new one is in its place. If the swap fails, the earlier build goes back and the new one is removed.
-// With a study file (one Study per line), the studied entries get their study files and a "study" in the index.
-// Returns the line the script prints.
 export function build(
 	digestsFile: string,
 	outputFolder: string,
@@ -851,7 +747,6 @@ export function build(
 			throw new BuildFailure(`can't read ${studyFile} (${errorCode(error)})`);
 		}
 		study = studyFiles(studyText);
-		// The index names the words file of each entry that has a study.
 		for (const day of data.index.days) {
 			for (const entry of day.entries) {
 				const words = wordsPath(entry.id);
@@ -872,7 +767,7 @@ export function build(
 		rmSync(fresh, { recursive: true, force: true });
 		throw new BuildFailure(`couldn't write the build (${errorCode(error)})`);
 	}
-	// The key Claude's replies are paid with lives in the Worker alone: a published file that holds one stops the build.
+	// Refuse builds containing API keys
 	const leaked = fileHoldingApiKey(fresh);
 	if (leaked !== null) {
 		rmSync(fresh, { recursive: true, force: true });
@@ -886,7 +781,6 @@ export function build(
 		}
 		renameSync(fresh, target);
 	} catch (error) {
-		// Leave the output folder as it was: drop the new build and move the earlier one back.
 		const failure = `couldn't move the build into ${outputFolder} (${errorCode(error)})`;
 		rmSync(fresh, { recursive: true, force: true });
 		if (movedAside) {
@@ -916,7 +810,6 @@ function main(args: string[]) {
 	let studyFile: string | null = null;
 	let local = false;
 	let rest = args;
-	// The options come first, in either order.
 	while (rest[0] === "--local") {
 		local = true;
 		rest = rest.slice(1);
@@ -957,7 +850,6 @@ function main(args: string[]) {
 	}
 }
 
-// Run only when called as a script, not when imported.
 if (import.meta.main) {
 	main(process.argv.slice(2));
 }

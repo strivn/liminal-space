@@ -1,16 +1,4 @@
-// Accepted papers that are not on arXiv, read from their conference's own proceedings: PoPETs for PETS, the ACL
-// Anthology for ACL and ACL Findings, and AAAI's journal site for AIES. scripts/scout/search.ts finds them and keeps them in
-// the cache's proceedings.json; this script appends the ones the scout picks to the digests file.
-// With --crossref it appends journal papers instead, each read from its DOI's record on Crossref.
-// Usage: node scripts/scout/proceedings/proceedings.ts --append <digests file> [--date YYYY-MM-DD] [--crossref]
-//        [--pick surprise --pick-source <url>] <id> [<id> ...]
-// An id is "doi:<doi>", or "url:<paper page>" for a paper whose page names no DOI, as search.ts prints it; with
-// --crossref, only "doi:<doi>".
-// --date D fills in a day the scout missed: the line is dated D (rule in scripts/lib/run-date.ts).
-// --ad-hoc (add.yml) marks every appended paper "ad_hoc": true, after its other fields; status leaves such papers out of
-// "papers today". The usage line leaves it out, as add.yml's own option.
-// Environment: POPETS_BASE, ACL_ANTHOLOGY_BASE, AAAI_OJS_BASE, CROSSREF_API (stand-ins for tests), LIMINAL_CACHE
-// (the cache folder); LIMINAL_TODAY (YYYY-MM-DD) is taken as today in Asia/Jakarta, tests only.
+// Append proceedings papers to digests
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
@@ -35,10 +23,8 @@ const USAGE =
 	"usage: node scripts/scout/proceedings/proceedings.ts --append <digests file> [--date YYYY-MM-DD] [--crossref] " +
 	"[--pick surprise --pick-source <url>] <id> [<id> ...]";
 
-// The cache folder search.ts keeps proceedings.json in.
 const CACHE = cacheFolder();
 
-// The papers proceedings.json keeps, by id; none when search.ts hasn't written it, or it doesn't load.
 function keptPapers(): Map<string, ProceedingsPaper> {
 	const papers = new Map<string, ProceedingsPaper>();
 	const file = join(CACHE, "proceedings.json");
@@ -54,7 +40,6 @@ function keptPapers(): Map<string, ProceedingsPaper> {
 	if (!isJsonObject(kept)) {
 		fail(`${file} doesn't load`);
 	}
-	// Each answer is read as search.ts wrote it: { paper, checked }, the paper null for a title not found.
 	for (const answer of Object.values(kept)) {
 		if (isJsonObject(answer) && isJsonObject(answer.paper)) {
 			const paper = answer.paper as ProceedingsPaper;
@@ -64,8 +49,6 @@ function keptPapers(): Map<string, ProceedingsPaper> {
 	return papers;
 }
 
-// The command line after "--append <file>": --crossref, --pick and --pick-source, and the ids; null when parseArgs
-// refuses it.
 function readOptions(args: string[]) {
 	try {
 		return parseArgs({
@@ -84,7 +67,6 @@ function readOptions(args: string[]) {
 	}
 }
 
-// Name the ids a check dropped, on one line, and make the run fail: "proceedings.ts: not found on Crossref: doi:...".
 function report(problem: string, ids: string[]) {
 	if (ids.length > 0) {
 		console.error(`proceedings.ts: ${problem}: ${ids.join(", ")}`);
@@ -92,8 +74,6 @@ function report(problem: string, ids: string[]) {
 	}
 }
 
-// The entries for the ids not yet in the digests, read from Crossref one at a time; each DOI it can't give is named.
-// A paper published after `day` couldn't have been in that day's digest: it is named and left out.
 async function crossrefEntries(ids: string[], day: string) {
 	const entries: Record<string, unknown>[] = [];
 	const notFound: string[] = [];
@@ -136,10 +116,7 @@ async function main(args: string[]): Promise<void> {
 
 type Request = ReturnType<typeof readRequest>;
 
-// The command line as a request: the digests file, the day, --crossref, the surprise pick and its source, and the ids
-// (DOIs in lower case with --crossref); stops on anything else.
 function readRequest(args: string[]) {
-	// "--append <file>", then the options and ids; --date may come anywhere.
 	const parsed = takeDateOption(args);
 	if (parsed === null || parsed.rest[0] !== "--append") {
 		fail(USAGE);
@@ -152,7 +129,6 @@ function readRequest(args: string[]) {
 	const crossref = options.values.crossref === true;
 	const pick = options.values.pick;
 	const pickSource = options.values["pick-source"];
-	// pick_source says where the surprise paper was found, so it needs a surprise paper, and a web address.
 	if (pick !== undefined && pick !== "surprise") {
 		fail('--pick accepts only "surprise"');
 	}
@@ -162,7 +138,7 @@ function readRequest(args: string[]) {
 	if (pickSource !== undefined && !/^https?:\/\/[^\s/]+/.test(pickSource)) {
 		fail(`--pick-source must be an http or https URL, got "${pickSource}"`);
 	}
-	// DOIs are the same in any case; Crossref writes them in lower case, and so does the digests file.
+	// DOIs are case-insensitive
 	let ids = [...new Set(options.positionals)];
 	if (crossref) {
 		ids = [...new Set(ids.map((id) => id.toLowerCase()))];
@@ -194,14 +170,12 @@ function readRequest(args: string[]) {
 	};
 }
 
-// The entries for the ids the digests don't hold yet: read from Crossref, or from the papers search.ts kept.
 async function entriesToAppend(request: Request) {
 	const { file, day, crossref, ids } = request;
 	let existing = new Set<string>();
 	if (existsSync(file)) {
 		existing = idsInText(readFileSync(file, "utf8")).other;
 	}
-	// A DOI in the digests written in another case is the same paper.
 	if (crossref) {
 		existing = new Set([...existing].map((id) => id.toLowerCase()));
 	}
@@ -232,10 +206,9 @@ async function entriesToAppend(request: Request) {
 	return entries;
 }
 
-// Append the entries to the digests file, with the surprise mark when there is one, and name each paper that landed.
 function appendEntries(request: Request, entries: Record<string, unknown>[]) {
 	const { file, day, pick, pickSource, adHoc } = request;
-	// The surprise mark, where it was found and the ad hoc mark go after the paper's own fields.
+	// Marks follow the paper's fields
 	for (const entry of entries) {
 		if (pick !== undefined) {
 			entry.pick = pick;
@@ -263,7 +236,6 @@ function appendEntries(request: Request, entries: Record<string, unknown>[]) {
 	console.log(`appended ${count} to ${file}`);
 }
 
-// Run only when called as a script, not when imported.
 if (import.meta.main) {
 	await main(process.argv.slice(2));
 }
