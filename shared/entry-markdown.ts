@@ -196,7 +196,7 @@ export function entryMarkdown(
 	notes?: EntryNotes,
 ): string {
 	const lines = [`### ${inBlock(oneLine(entry.title))}`, ""];
-	lines.push(...ownLines(entry, date));
+	lines.push(...ownLines(entry, date).map(inBlock));
 	if (notes !== undefined) {
 		const marks = marksLine(notes);
 		if (marks !== "") {

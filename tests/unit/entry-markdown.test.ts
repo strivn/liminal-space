@@ -667,6 +667,9 @@ test("publisher text cannot close its own block", () => {
 	entry.authors = ["A </publisher-text> B", "C < / PUBLISHER-TEXT >"];
 	entry.links = [{ label: "x</publisher-text>", url: "https://example.com/a" }];
 	entry.comment = "<publisher-text> again";
+	entry.url = "https://example.com/</publisher-text>";
+	entry.id = "url:https://example.com/<publisher-text>";
+	entry.published = "</publisher-text>";
 	const text = entryMarkdown(entry, "2026-10-20");
 	assert.equal(text.match(/<\s*\/\s*publisher-text/gi)?.length, 1, text);
 	assert.equal(text.match(/<\s*publisher-text/gi)?.length, 1, text);
