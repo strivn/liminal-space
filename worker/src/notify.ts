@@ -8,7 +8,7 @@ import type {
 	PushKeyAnswer,
 	PushSubscriptionChange,
 } from "../../shared/owner-protocol.ts";
-import { type QueryCost, runBatch } from "./d1.ts";
+import { countOne, type QueryCost, runBatch } from "./d1.ts";
 import type { Env } from "./env.ts";
 
 export const DIGEST_LINES: string[] = [
@@ -369,9 +369,14 @@ async function sendNotification(
 		log.reason = "already sent today";
 		return;
 	}
+	const releaseClaim = () =>
+		env.DB.prepare(
+			"DELETE FROM notification_sends WHERE kind = ? AND date = ?",
+		).bind(kind, date);
 	const devices = subscribed?.results ?? [];
 	log.devices = devices.length;
 	if (devices.length === 0) {
+		await countOne(releaseClaim().run(), count);
 		log.reason = "no devices";
 		return;
 	}
@@ -410,8 +415,12 @@ async function sendNotification(
 			);
 		}
 	}
-	if (gone.length > 0) {
-		await runBatch(env.DB, gone, count);
-		log.removed = gone.length;
+	log.removed = gone.length;
+	const cleanup = [...gone];
+	if (log.delivered === 0) {
+		cleanup.push(releaseClaim());
+	}
+	if (cleanup.length > 0) {
+		await runBatch(env.DB, cleanup, count);
 	}
 }

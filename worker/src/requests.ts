@@ -13,6 +13,7 @@ import { counter, countOne, type QueryCost, runBatch } from "./d1.ts";
 import type { Env, RequestLog } from "./env.ts";
 import {
 	BodyProblem,
+	json,
 	readJson,
 	refuse,
 	refuseBody,
@@ -241,7 +242,7 @@ export async function answerQueued(
 	log: RequestLog,
 ): Promise<Response> {
 	try {
-		return Response.json(await queued(env.DB, counter(log)));
+		return json(await queued(env.DB, counter(log)));
 	} catch (error) {
 		return tryAgain(log, "queue read failed", error);
 	}
@@ -267,7 +268,7 @@ export async function answerRequestUpdate(
 		if (!found) {
 			return refuse(log, 404, "no such request", "no such request");
 		}
-		return Response.json({});
+		return json({});
 	} catch (error) {
 		if (error instanceof BodyProblem) {
 			return refuseBody(log, error);

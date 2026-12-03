@@ -7,7 +7,7 @@ import type {
 } from "../../shared/owner-protocol.ts";
 import { usableThreads } from "../../site/page/comments.ts";
 import { requestLogs } from "../support/cloud.ts";
-import { postToSite } from "../support/owner.ts";
+import { COMMENTS_PATH, postToSite } from "../support/owner.ts";
 import {
 	type BodyProblem,
 	emptyComments,
@@ -364,6 +364,36 @@ describe("cost", () => {
 			]);
 		}
 	});
+});
+
+test("a comment change that would reach 51 D1 statements with the thread check is refused with 413", async () => {
+	const d1 = await workerModule<{
+		MAX_BOUND_VALUES: number;
+		MAX_STATEMENTS: number;
+	}>("d1.ts");
+	const perInsert = Math.floor(d1.MAX_BOUND_VALUES / 6);
+	const insertStatements = d1.MAX_STATEMENTS - 2;
+	const comments = Array.from(
+		{ length: (insertStatements - 1) * perInsert + 1 },
+		(_, index) => commentOf(`c${index + 1}`),
+	);
+	const body = {
+		entryId: ENTRY,
+		thread: wholeEntryThread("t1"),
+		save: comments,
+		delete: [],
+	};
+	await assert.rejects(
+		save({ thread: wholeEntryThread("t1"), save: comments }),
+		(error: unknown) => {
+			assert.ok(error instanceof worker.respond.BodyProblem);
+			assert.equal(error.status, 413);
+			return true;
+		},
+	);
+	const answer = await postToSite(worker.cloud, COMMENTS_PATH, body);
+	assert.equal(answer.status, 413);
+	assert.deepEqual(await threadsOf(ENTRY), []);
 });
 
 test("a comment save cannot change the text of one of Claude's replies", async () => {

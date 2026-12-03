@@ -336,7 +336,7 @@ export async function saveComments(
 	}
 	statements.push(db.prepare(DELETE_EMPTY_THREAD).bind(thread.id));
 
-	if (statements.length > MAX_STATEMENTS) {
+	if (statements.length + 1 > MAX_STATEMENTS) {
 		throw new BodyProblem(
 			`the change needs more than ${MAX_STATEMENTS} database statements`,
 			413,
