@@ -377,6 +377,13 @@ function add(file: string, itemsFile: string, day: string, adHoc: boolean) {
 		}
 		// entryProblems found nothing wrong, so the item is an object with an http or https url; TypeScript can't see that.
 		const valid = item as JsonObject & { url: string };
+		if (!adHoc && valid.ad_hoc !== undefined) {
+			console.error(
+				`digests.ts: refused ${linkLabel(item, `entry ${k + 1}`)}: "ad_hoc" is set by add --ad-hoc, not by an item`,
+			);
+			refused = true;
+			continue;
+		}
 		const url = normalizeUrl(valid.url);
 		if (known.has(url)) {
 			console.error(`digests.ts: already in ${file}, skipped: ${valid.url}`);

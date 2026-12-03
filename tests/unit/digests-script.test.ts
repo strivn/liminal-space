@@ -196,6 +196,28 @@ describe("add", () => {
 		]);
 	});
 
+	test("an added item carrying its own ad hoc mark is refused unless the add was asked for as ad hoc", async () => {
+		const marked = news(1, { ad_hoc: true });
+		const file = fileWith("digests.js", OLD_LINE);
+		const items = fileWith("items.json", [marked, news(2)]);
+
+		const plain = await digests(["add", file, items]);
+		expect(plain.code).toBe(1);
+		expect(plain.stderr).toContain("refused https://example.com/news/1");
+		expect(plain.stderr).toContain("ad_hoc");
+		expect(addedLines(file)[0]?.entries).toEqual([
+			{ id: "url:https://example.com/news/2", ...news(2) },
+		]);
+
+		const asked = await digests(["add", file, items, "--ad-hoc"]);
+		expect(asked.code).toBe(0);
+		expect(addedLines(file)[1]?.entries[0]).toEqual({
+			id: "url:https://example.com/news/1",
+			...news(1),
+			ad_hoc: true,
+		});
+	});
+
 	test("add skips and names entries already in the file, adds the rest under today's date, and exits 0", async () => {
 		const file = fileWith(
 			"digests.js",
