@@ -1,4 +1,3 @@
-// The choice panel's words per blank.
 import type { SearchEntry } from "../../shared/site-data-shape.ts";
 import { venueOf } from "../../shared/venue.ts";
 import { el } from "./dom.ts";
@@ -7,7 +6,6 @@ import type { Sentence } from "./search.ts";
 
 export type Blank = "kind" | "subject" | "venue" | "time" | "read";
 
-// What a panel reads and calls.
 export type PanelContext = {
 	sentence: Sentence;
 	entries: readonly SearchEntry[];
@@ -19,9 +17,7 @@ export type PanelContext = {
 	done: () => void;
 };
 
-// Topics this big list up front.
 const BIG_TOPIC = 5;
-// Keywords listed, and found by typing.
 const KEYWORDS_LISTED = 14;
 const KEYWORDS_FOUND = 24;
 
@@ -55,14 +51,12 @@ const NOTES: {
 	{ id: "highlighted", word: "highlighted", icon: "highlighter" },
 ];
 
-// Entry months, newest first.
 export function monthsOf(entries: readonly SearchEntry[], today: string) {
 	const months = new Set(entries.map((entry) => entry.date.slice(0, 7)));
 	months.add(today.slice(0, 7));
 	return [...months].sort().reverse();
 }
 
-// The time blank's words.
 export function timeWord(time: string, today: string): string {
 	if (time === "today") return "today";
 	if (time === "week") return "in the last week";
@@ -84,15 +78,14 @@ type WordOptions = {
 	key: string;
 	icon?: RailIcon;
 	quiet?: boolean;
-	// A radio, else a toggle.
+	// A radio, else a toggle
 	single?: boolean;
-	// Accessible name, if not the label.
+	// Accessible name override
 	name?: string;
-	// Pickable even when it shows none.
+	// Always pickable
 	always?: boolean;
 };
 
-// One choice with its count.
 function word(
 	label: string,
 	count: number,
@@ -139,7 +132,6 @@ function word(
 	return button;
 }
 
-// Radios with arrow-key movement.
 function radioGroup(name: string, ...children: (Node | null)[]) {
 	const group = el(
 		"div",
@@ -217,7 +209,6 @@ export function timePanel(ctx: PanelContext): Node[] {
 	];
 }
 
-// A track's word.
 function trackWord(track: string): string {
 	return track === "" ? "main track" : track;
 }
@@ -248,7 +239,7 @@ export function venuePanel(ctx: PanelContext): Node[] {
 				{ key: `venue:${conference}`, single: true },
 			),
 		);
-		// Tracks beyond the main one.
+		// Tracks beyond the main one
 		if (own.size > 1 || !own.has("")) {
 			const sorted = [...own.entries()].sort(([a], [b]) => a.localeCompare(b));
 			row.append(
@@ -361,14 +352,12 @@ export function readPanel(ctx: PanelContext): Node[] {
 	];
 }
 
-// Names by entry count.
 function tally(names: Iterable<string>): [string, number][] {
 	const counts = new Map<string, number>();
 	for (const name of names) counts.set(name, (counts.get(name) ?? 0) + 1);
 	return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
 }
 
-// The subject blank's box and words.
 export function subjectPanel(ctx: PanelContext): {
 	nodes: Node[];
 	drawWords: () => void;

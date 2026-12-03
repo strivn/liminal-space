@@ -1,4 +1,3 @@
-// The OpenAlex topics script, scripts/scout/openalex/topics.ts: adding OpenAlex's topics and keywords to papers.
 import { readFileSync, writeFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
@@ -59,7 +58,6 @@ type Asked = {
 	dois: string[];
 };
 
-// An OpenAlex stand-in answering from the real answer's two works unless `answer` says otherwise; its requests kept.
 async function openAlex(
 	answer: (asked: Asked, count: number) => Answer | null = (asked) => ({
 		body: {
@@ -105,7 +103,6 @@ async function openAlex(
 
 type Day = { date: string; entries: Json[] };
 
-// topics.ts on a digests file with these days, against a stand-in; what it printed, the file before and after.
 async function run(
 	days: Day[],
 	base: string,
@@ -344,13 +341,6 @@ test("OpenAlex failing or not answering in time leaves the digests file as it wa
 		["budget spent", () => ({ status: 429, body: { error: "Rate limited" } })],
 		["server error", () => ({ status: 500, body: "boom" })],
 		["no answer", () => null],
-		[
-			"second request fails",
-			(_asked, count) =>
-				count === 1
-					? { body: { results: [ATTENTION_WORK] } }
-					: { status: 503, body: "" },
-		],
 	];
 	for (const [name, answer] of failures) {
 		const stand = await openAlex(answer);
@@ -408,7 +398,7 @@ test("A request asks OpenAlex for 50 results a page, so none is dropped", async 
 	const fifty = Array.from({ length: 50 }, (_, n) =>
 		paper(`arxiv:2601.${String(n).padStart(5, "0")}`, `Paper ${n}`),
 	);
-	// Like OpenAlex, answer one page: 25 works unless per_page says more.
+	// Answer one page, 25 works
 	const stand = await openAlex((asked) => {
 		const page = Number(asked.query.get("per_page") ?? 25);
 		const results = asked.dois.slice(0, page).map((doi) => ({
@@ -424,4 +414,33 @@ test("A request asks OpenAlex for 50 results a page, so none is dropped", async 
 	expect(
 		ran.entries[0]?.filter((entry) => entry.openalex !== undefined),
 	).toHaveLength(50);
+});
+
+test("when a later OpenAlex batch fails, topics from earlier batches are still written to digests.js", async () => {
+	const papers = Array.from({ length: 55 }, (_, n) =>
+		paper(`arxiv:2601.${String(n).padStart(5, "0")}`, `Paper ${n}`),
+	);
+	const stand = await openAlex((asked, count) => {
+		if (count > 1) {
+			return { status: 429, body: { error: "Rate limited" } };
+		}
+		return {
+			body: {
+				results: asked.dois.map((doi) => ({
+					...ATTENTION_WORK,
+					doi: `https://doi.org/${doi}`,
+					title: `Paper ${Number(doi.split(".").pop())}`,
+					locations: [],
+				})),
+			},
+		};
+	});
+	const ran = await run(today(...papers), stand.base);
+	expect(ran.code).toBe(1);
+	expect(
+		ran.entries[0]?.slice(0, 50).every((entry) => entry.openalex !== undefined),
+	).toBe(true);
+	expect(
+		ran.entries[0]?.slice(50).every((entry) => entry.openalex === undefined),
+	).toBe(true);
 });

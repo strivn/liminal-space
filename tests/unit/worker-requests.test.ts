@@ -1,5 +1,3 @@
-// What add.yml reads and reports through the Worker's sync routes for add requests (worker/src/requests.ts), on the real
-// code over a SQLite database with the real migrations.
 import assert from "node:assert/strict";
 import type { DatabaseSync } from "node:sqlite";
 import { afterAll, beforeAll, test } from "vitest";
@@ -21,6 +19,16 @@ type Log = {
 	rowsWritten: number;
 };
 type RequestsModule = {
+	enqueue(
+		db: unknown,
+		kind: "papers",
+		payload: { papers: string[] },
+		count: () => void,
+	): Promise<{ id: string }>;
+	queued(
+		db: unknown,
+		count: () => void,
+	): Promise<{ requests: { id: string }[] }>;
 	answerQueued(
 		request: Request,
 		env: unknown,
@@ -76,7 +84,6 @@ function insert(
 		.run(id, JSON.stringify({ papers: ["2507.11473"] }), status, created);
 }
 
-// What add.yml's report to the route does: the answer's status and text.
 async function report(env: unknown, body: unknown) {
 	const log = emptyLog();
 	const answer = await requests.answerRequestUpdate(
@@ -186,4 +193,65 @@ test("a report with a missing id, an unknown status or a malformed result is ref
 	const row = sqlite.prepare("SELECT status, result FROM add_requests").get();
 	assert.equal(row?.status, "queued");
 	assert.equal(row?.result, null);
+});
+
+test("the queued-requests and request-update routes answer with Cache-Control: no-store", async () => {
+	const { sqlite, env } = site();
+	insert(sqlite, "r1", "queued", "2026-10-28T01:00:00.000Z");
+	const queuedAnswer = await requests.answerQueued(
+		new Request("https://ivan.wiryadi.com/liminal-space/api/sync/requests"),
+		env,
+		{},
+		emptyLog(),
+	);
+	assert.equal(queuedAnswer.headers.get("Cache-Control"), "no-store");
+
+	const updateAnswer = await requests.answerRequestUpdate(
+		new Request("https://ivan.wiryadi.com/liminal-space/api/sync/requests", {
+			method: "POST",
+			body: JSON.stringify({ id: "r1", status: "running" }),
+		}),
+		env,
+		{},
+		emptyLog(),
+	);
+	assert.equal(updateAnswer.headers.get("Cache-Control"), "no-store");
+});
+
+test("a finished add request stays finished when it is marked running again", async () => {
+	const { sqlite, env } = site();
+	insert(sqlite, "r1", "queued", "2026-10-28T01:00:00.000Z");
+	await report(env, { id: "r1", status: "done", result: { items: [] } });
+	const answer = await report(env, { id: "r1", status: "running" });
+	assert.equal(answer.status, 404);
+	const row = sqlite.prepare("SELECT status FROM add_requests").get();
+	assert.equal(row?.status, "done");
+	const listed = await requests.queued(env.DB, () => {});
+	assert.deepEqual(listed.requests, []);
+});
+
+test("finished add requests older than 30 days are deleted when a new one is queued", async () => {
+	const { sqlite, env } = site();
+	const finish = (id: string, status: string, daysAgo: number) => {
+		insert(sqlite, id, status, "2026-01-01T00:00:00.000Z");
+		const when = new Date(Date.now() - daysAgo * 86_400_000).toISOString();
+		sqlite
+			.prepare("UPDATE add_requests SET finished = ? WHERE id = ?")
+			.run(when, id);
+	};
+	finish("old-done", "done", 31);
+	finish("old-failed", "failed", 40);
+	finish("recent-done", "done", 29);
+	insert(sqlite, "old-queued", "queued", "2026-01-01T00:00:00.000Z");
+	const added = await requests.enqueue(
+		env.DB,
+		"papers",
+		{ papers: ["2507.11473"] },
+		() => {},
+	);
+	const ids = sqlite
+		.prepare("SELECT id FROM add_requests ORDER BY id")
+		.all()
+		.map((row) => row.id);
+	assert.deepEqual(ids.sort(), ["old-queued", "recent-done", added.id].sort());
 });

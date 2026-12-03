@@ -1,4 +1,3 @@
-// The Selected view: topic labels and the picked topic's marked papers, each with its note.
 import { hasText } from "../../shared/entry-checks.ts";
 import { isJsonObject } from "../../shared/narrow.ts";
 import { OWNER_TEXT_CHARS } from "../../shared/owner-protocol.ts";
@@ -9,13 +8,10 @@ import { SELECTED_TEXT, VIEW_NAMES } from "./selected.ts";
 import type { Entry } from "./types.ts";
 import { linkAddresses, typeset } from "./typeset.ts";
 
-// A marked paper: its entry, the day it was marked and its note.
 export type MarkedPaper = { entry: Entry; date: string; note: string };
 
-// One topic label and how many marked papers it holds.
 export type TopicLabel = { label: string; count: number };
 
-// What a paper is listed under: the name of its main OpenAlex topic, the first of its topics, or "No topic yet".
 export function topicOf(entry: Entry): string {
 	const openalex = entry.openalex;
 	if (isJsonObject(openalex) && Array.isArray(openalex.topics)) {
@@ -25,8 +21,6 @@ export function topicOf(entry: Entry): string {
 	return SELECTED_TEXT.noTopic;
 }
 
-// The labels of the marked papers' topics, each with its count: the largest first, a tie in name order, and "No topic
-// yet" last.
 export function topicLabels(papers: MarkedPaper[]): TopicLabel[] {
 	const counts = new Map<string, number>();
 	for (const paper of papers) {
@@ -46,24 +40,20 @@ export function topicLabels(papers: MarkedPaper[]): TopicLabel[] {
 	);
 }
 
-// The marked papers, the newest mark first; papers marked on one day keep their order.
 export function newestMarkFirst(papers: MarkedPaper[]): MarkedPaper[] {
 	return papers.slice().sort((a, b) => b.date.localeCompare(a.date));
 }
 
-// "28 Sep".
 function shortDay(date: string): string {
 	const month = SHORT_MONTHS[Number(date.slice(5, 7)) - 1] ?? "";
 	return `${Number(date.slice(8))} ${month}`;
 }
 
-// The first two authors and a count of the rest, for a paper with more than three.
 function authorsLine(authors: string[]): string {
 	if (authors.length <= 3) return authors.join(", ");
 	return `${authors.slice(0, 2).join(", ")} and ${authors.length - 2} others`;
 }
 
-// "authors · venue": a paper's venue, else where the digest took it from.
 function metaOf(entry: Entry): string {
 	const parts: string[] = [];
 	if (entry.authors !== undefined && entry.authors.length > 0)
@@ -73,15 +63,13 @@ function metaOf(entry: Entry): string {
 	return parts.join(" · ");
 }
 
-// Called with a paper's id and its note's new text when the owner leaves the note box.
 export type NoteSaver = (id: string, note: string) => void;
 
-// The note's card: a box to write in on the owner's copy (`saveNote`), the note as plain text on the public page, and
-// nothing there for a note that is empty.
 function noteCard(
 	paper: MarkedPaper,
 	position: number,
 	saveNote: NoteSaver | null,
+	drafts: Map<string, string>,
 ) {
 	if (saveNote === null) {
 		if (paper.note.trim() === "") return null;
@@ -95,12 +83,19 @@ function noteCard(
 	const box = el("textarea", {
 		class: "standout__note",
 		id: `note-${position}`,
+		"data-entry": paper.entry.id,
 		rows: "2",
 		maxlength: String(OWNER_TEXT_CHARS),
 		placeholder: SELECTED_TEXT.addNote,
+		"aria-describedby": `note-hint-${position}`,
 	});
-	box.value = paper.note;
+	box.value = drafts.get(paper.entry.id) ?? paper.note;
+	box.addEventListener("input", () => {
+		if (box.value === paper.note) drafts.delete(paper.entry.id);
+		else drafts.set(paper.entry.id, box.value);
+	});
 	box.addEventListener("change", () => {
+		drafts.delete(paper.entry.id);
 		paper.note = box.value;
 		saveNote(paper.entry.id, box.value);
 	});
@@ -112,15 +107,20 @@ function noteCard(
 			{ class: "kicker", for: `note-${position}` },
 			SELECTED_TEXT.note,
 		),
+		el(
+			"p",
+			{ class: "note__hint", id: `note-hint-${position}` },
+			SELECTED_TEXT.noteHint,
+		),
 		box,
 	);
 }
 
-// One marked paper: the day it was marked, its title, authors and venue, its abstract and its note.
 function paperRow(
 	paper: MarkedPaper,
 	position: number,
 	saveNote: NoteSaver | null,
+	drafts: Map<string, string>,
 ) {
 	const entry = paper.entry;
 	const url = titleLinksOf(entry).title;
@@ -146,13 +146,11 @@ function paperRow(
 			title,
 			el("p", { class: "standout__meta" }, metaOf(entry)),
 			abstract,
-			noteCard(paper, position, saveNote),
+			noteCard(paper, position, saveNote, drafts),
 		),
 	);
 }
 
-// "Selected", linking to Selected, in the public Feed's entry: in its kicker line, beside "Surprise" when it
-// has one.
 export function markKicker(article: HTMLElement): void {
 	const link = el("a", { href: "#selected" }, VIEW_NAMES.selected);
 	const kicker = article.querySelector(".entry__kicker");
@@ -161,20 +159,29 @@ export function markKicker(article: HTMLElement): void {
 	else kicker.append(" · ", link);
 }
 
-// What createSelectedView hands the rest of the page.
 export type SelectedView = { draw: (papers: MarkedPaper[]) => void };
 
-// The Selected view in `root`: its heading, a button for each topic label and the picked label's papers. The label
-// picked stays while it still holds a paper; else the largest is picked. `saveNote` is the owner's: with it each paper
-// has a note box, without it the note is text.
 export function createSelectedView(
 	root: HTMLElement,
 	saveNote: NoteSaver | null,
 ): SelectedView {
 	let picked: string | null = null;
 	let shown: MarkedPaper[] = [];
+	const drafts = new Map<string, string>();
 
 	function draw(papers: MarkedPaper[]) {
+		const active = document.activeElement;
+		const focused =
+			active instanceof HTMLTextAreaElement &&
+			root.contains(active) &&
+			active.classList.contains("standout__note") &&
+			active.dataset.entry !== undefined
+				? {
+						id: active.dataset.entry,
+						start: active.selectionStart,
+						end: active.selectionEnd,
+					}
+				: null;
 		shown = newestMarkFirst(papers);
 		const labels = topicLabels(shown);
 		if (!labels.some((one) => one.label === picked))
@@ -198,7 +205,7 @@ export function createSelectedView(
 		});
 		const rows = shown
 			.filter((paper) => topicOf(paper.entry) === picked)
-			.map((paper, position) => paperRow(paper, position, saveNote));
+			.map((paper, position) => paperRow(paper, position, saveNote, drafts));
 		root.replaceChildren(
 			el("h2", null, VIEW_NAMES.selected),
 			el(
@@ -208,6 +215,15 @@ export function createSelectedView(
 			),
 			el("div", { class: "standouts" }, ...rows),
 		);
+		if (focused !== null) {
+			const restored = [
+				...root.querySelectorAll<HTMLTextAreaElement>(".standout__note"),
+			].find((box) => box.dataset.entry === focused.id);
+			if (restored !== undefined) {
+				restored.focus({ preventScroll: true });
+				restored.setSelectionRange(focused.start, focused.end);
+			}
+		}
 	}
 
 	return { draw: draw };

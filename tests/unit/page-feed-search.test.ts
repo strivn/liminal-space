@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-// The Search sentence over the owner's whole page.
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { notesOfThreads } from "../../site/page/search.ts";
 import {
@@ -16,7 +15,7 @@ import {
 
 beforeEach(() => {
 	vi.useFakeTimers({ toFake: ["Date"] });
-	// 12:00 on Sunday 27 September 2026 in Jakarta.
+	// Sunday noon in Jakarta
 	vi.setSystemTime(new Date("2026-09-27T05:00:00Z"));
 });
 
@@ -74,10 +73,8 @@ const word = (label: string) => {
 	if (found === undefined) throw new Error(`no choice ${label}`);
 	return found;
 };
-// A choice's count.
 const countOf = (label: string) =>
 	word(label).querySelector("sup")?.textContent;
-// Open a blank and pick a choice.
 function pick(blankName: string, label: string) {
 	if (blank(blankName).getAttribute("aria-expanded") !== "true")
 		blank(blankName).click();
@@ -502,7 +499,7 @@ test("the ad hoc choice finds an ad hoc entry in a month not drawn yet, once the
 	await vi.waitFor(() => expect(shownTitles()).toEqual(["Old ad hoc"]));
 });
 
-// ---- Commented and highlighted ----
+// Commented and highlighted
 
 const SAVED_AT = "2026-09-27T01:00:00.000Z";
 const ABSTRACT = "Some abstract words here.";
@@ -580,7 +577,7 @@ test("a thread whose last comment was deleted no longer counts as commented", as
 	const site = siteOf([{ date: TODAY, entries: notedPapers(3) }]);
 	await owner(site, {
 		comments: {
-			// A highlight keeps its thread when its comments are all deleted.
+			// Highlight keeps thread without comments
 			"arxiv:2609.00001": [onPassage("t1", { highlight: true })],
 			"arxiv:2609.00002": [onPassage("t2", { comments: [said("c2")] })],
 		},
@@ -642,7 +639,7 @@ test("a comment or highlight made while Search shows commented or highlighted ke
 	});
 	pick("read", "highlighted");
 	expect(shownTitles()).toEqual(["P1"]);
-	// jsdom lays nothing out: the highlight gets one empty box to place its menu by.
+	// Empty box for the menu
 	const box = { top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0 };
 	vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([
 		box,
@@ -657,4 +654,33 @@ test("a comment or highlight made while Search shows commented or highlighted ke
 	expect(shownTitles()).toEqual(["P1"]);
 	pick("read", "highlighted");
 	expect(shownTitles()).toEqual(["P1", "P2"]);
+});
+
+test("pressing Left or Right arrow in a Search radio group moves the choice without jumping the Feed", async () => {
+	const site = siteOf([{ date: TODAY, entries: papers(3) }]);
+	await owner(site);
+	location.hash = "#arxiv:2609.00002";
+	await settle();
+	blank("kind").click();
+	expect(document.activeElement).toBe(word("everything"));
+
+	word("everything").dispatchEvent(
+		new KeyboardEvent("keydown", {
+			key: "ArrowRight",
+			bubbles: true,
+			cancelable: true,
+		}),
+	);
+	expect(document.activeElement).toBe(word("papers"));
+	expect(location.hash).toBe("#arxiv:2609.00002");
+
+	word("papers").dispatchEvent(
+		new KeyboardEvent("keydown", {
+			key: "ArrowLeft",
+			bubbles: true,
+			cancelable: true,
+		}),
+	);
+	expect(document.activeElement).toBe(word("everything"));
+	expect(location.hash).toBe("#arxiv:2609.00002");
 });

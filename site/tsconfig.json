@@ -1,5 +1,4 @@
 {
-	// The page: browser code that tsc checks and esbuild bundles into site/app.js, so no Node types here
 	"extends": "../tsconfig.json",
 	"compilerOptions": {
 		"module": "preserve",

@@ -1,25 +1,19 @@
-// A character's strokes drawn with Hanzi Writer: a file of its own, fetched the first time a tooltip has a character.
 import { default as HanziWriter } from "hanzi-writer";
 import type { CharDrawing } from "../../shared/site-data-shape.ts";
 
-// Hanzi Writer's own speed and pause, adjusted so a stroke takes about 20% longer to draw.
+// 20% slower than default
 const STROKE_SPEED = 1.4 / 1.2;
 const STROKE_PAUSE_MS = 108;
-// A drawing is played this many times, this long apart.
 const ROUNDS = 3;
 const ROUND_GAP_MS = 2000;
 const BOX_PIXELS = 62;
 const BOX_PADDING = 4;
 
 export type StrokeDrawing = {
-	// Draw the character again, from the first stroke.
 	play: () => void;
-	// Stop drawing and drop what is waiting.
 	stop: () => void;
 };
 
-// Draw `character` in `box` from its Hanzi Writer data. With `animate` it is drawn at once; without, it is shown still
-// until `play` is called. Colours follow the box's own text colour and its --mark-muted.
 export function drawStrokes(
 	box: HTMLElement,
 	character: string,

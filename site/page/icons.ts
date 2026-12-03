@@ -1,8 +1,6 @@
-// The page's icons: Lucide's drawings for the heatmap, the phone bar, the icon rail and the buttons that carry a word.
 import { el, svgIcon } from "./dom.ts";
 
-// The crown that marks a heatmap day or week: Lucide 1.64.0's crown (ISC licence), with the path data as lucide-static
-// ships it.
+// Lucide 1.64.0 crown, ISC licence
 export function crownIcon(className?: string): SVGSVGElement {
 	const crown = svgIcon(
 		"crown",
@@ -12,8 +10,7 @@ export function crownIcon(className?: string): SVGSVGElement {
 	return crown;
 }
 
-// The conference mark after a published paper's title: Lucide 1.64.0's presentation (ISC licence), with the path data as
-// lucide-static ships it.
+// Lucide 1.64.0 presentation, ISC licence
 export function conferenceIcon(): SVGSVGElement {
 	return svgIcon(
 		"presentation",
@@ -21,7 +18,7 @@ export function conferenceIcon(): SVGSVGElement {
 	);
 }
 
-// The phone bar's Contents icon: Lucide 1.64.0's menu (ISC licence), with the path data as lucide-static ships it.
+// Lucide 1.64.0 menu, ISC licence
 export function menuIcon(className: string): SVGSVGElement {
 	const menu = svgIcon(
 		"menu",
@@ -31,7 +28,7 @@ export function menuIcon(className: string): SVGSVGElement {
 	return menu;
 }
 
-// The phone bar's Refresh icon: Lucide 1.64.0's refresh-cw (ISC licence), with the path data as lucide-static ships it.
+// Lucide 1.64.0 refresh-cw, ISC licence
 export function refreshIcon(): SVGSVGElement {
 	return svgIcon(
 		"refresh-cw",
@@ -39,8 +36,7 @@ export function refreshIcon(): SVGSVGElement {
 	);
 }
 
-// The icons of an entry's icon rail: Lucide 1.64.0 (ISC licence), by Lucide's name and with the path data as
-// lucide-static ships it.
+// Lucide 1.64.0 icons, ISC licence
 export type RailIcon =
 	| "copy"
 	| "copied"
@@ -156,15 +152,12 @@ const RAIL_ICONS: Record<RailIcon, { name: string; paths: string }> = {
 	},
 };
 
-// The svg of `icon`, hidden from screen readers.
 export function iconSvg(icon: RailIcon): SVGSVGElement {
 	const lucide = RAIL_ICONS[icon];
 	return svgIcon(lucide.name, lucide.paths);
 }
 
-// Show `icon` in a rail control and give it `name`, which screen readers read and the tooltip shows. The name also
-// fills the label that slides out on hover or focus (style.css), hidden from screen readers, which already read
-// aria-label. The name goes in through setAttribute and as text, never as HTML.
+// Rail control with a name
 export function showRailIcon(
 	control: HTMLElement,
 	icon: RailIcon,
@@ -178,14 +171,12 @@ export function showRailIcon(
 	control.setAttribute("title", name);
 }
 
-// A button in the icon rail: its icon, named `name`. `kind` is its own class (copy, toggle, comment-add).
 export function railButton(kind: string, icon: RailIcon, name: string) {
 	const button = el("button", { type: "button", class: `rail-button ${kind}` });
 	showRailIcon(button, icon, name);
 	return button;
 }
 
-// One toggle in the icon rail: its icon and name, whether it is pressed now, and what a press does.
 type RailToggle = {
 	icon: RailIcon;
 	name: string;
@@ -193,8 +184,6 @@ type RailToggle = {
 	press: () => void;
 };
 
-// A group of toggles in the icon rail, as the read toggles and the tags are. Its redraw, which shows each toggle
-// pressed or not, goes into `views` and runs once now.
 export function railToggles(toggles: RailToggle[], views: (() => void)[]) {
 	const items = toggles.map((toggle) => {
 		const button = railButton("toggle", toggle.icon, toggle.name);
@@ -214,7 +203,6 @@ export function railToggles(toggles: RailToggle[], views: (() => void)[]) {
 	);
 }
 
-// The words on the buttons that carry an icon.
 export type ActionName =
 	| "Collapse all"
 	| "Reply"
@@ -223,7 +211,7 @@ export type ActionName =
 	| "Save"
 	| "Cancel";
 
-// Lucide 1.64.0's reply, pencil, trash-2, check and x, for a comment's buttons, and chevrons-down-up for the contents.
+// Lucide 1.64.0 icons, ISC licence
 const ACTION_ICONS: Record<ActionName, { name: string; paths: string }> = {
 	"Collapse all": {
 		name: "chevrons-down-up",
@@ -250,13 +238,11 @@ const ACTION_ICONS: Record<ActionName, { name: string; paths: string }> = {
 	},
 };
 
-// An action's icon alone, for a button named by its aria-label.
 export function actionIcon(name: ActionName): SVGSVGElement {
 	const icon = ACTION_ICONS[name];
 	return svgIcon(icon.name, icon.paths);
 }
 
-// Fill a button with its icon before its word. The icon is hidden from screen readers, so the word is the name.
 export function withIcon(button: HTMLButtonElement, text: ActionName) {
 	const icon = ACTION_ICONS[text];
 	button.replaceChildren(

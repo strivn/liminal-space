@@ -1,8 +1,3 @@
-// The cloud harness: the real Worker in Cloudflare's local runtime
-// (wrangler's createTestHarness reads wrangler.jsonc and gives each harness its own in-memory D1), and a stand-in for
-// Cloudflare Access on 127.0.0.1. The stand-in publishes test signing keys at /cdn-cgi/access/certs, where the Worker
-// fetches them (ACCESS_TEAM_DOMAIN points at it), and stands in front of the Worker for sync.ts as Access does: it checks
-// the service token, signs a sync token and forwards the request. Each test file starts its own of each.
 import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
@@ -22,9 +17,7 @@ import {
 
 const ROOT = path.join(import.meta.dirname, "..", "..");
 
-// Test values the Worker gets in place of the real Access apps': the sync app's audience, the owner app's audience, the
-// mcp app's audience (the connector), service token "sync"'s client ID and secret, and the owner's login email (a Worker
-// secret in production). The secret is random, so a message that shows it can't pass by chance.
+// Random secret, no chance matches
 const SYNC_AUD = "test-sync-audience";
 const OWNER_AUD = "test-owner-audience";
 const MCP_AUD = "test-mcp-audience";
@@ -32,26 +25,17 @@ const SYNC_CLIENT_ID = "test-sync-client.access";
 const SYNC_CLIENT_SECRET = `SECRET-${crypto.randomBytes(12).toString("hex")}`;
 export const OWNER_EMAIL = "owner@example.com";
 
-// The push route, the one route sync.ts posts to.
 const PUSH_PATH = "/liminal-space/api/sync/push";
 
-// The Worker secret GITHUB_DISPATCH_TOKEN as the tests give it: a made-up value whose random part can't show up in a
-// log by chance.
 const GITHUB_DISPATCH_TOKEN = `test-dispatch-${crypto.randomBytes(12).toString("hex")}`;
 
-// The Worker secrets VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY as the tests give them: a pair made once per process.
 const VAPID_KEYS = newVapidKeys();
 const VAPID_PUBLIC_KEY = VAPID_KEYS.publicKey;
 const VAPID_PRIVATE_KEY = VAPID_KEYS.privateKey;
 
-// Where the stand-in for GitHub's API listens on the stand-in's server: every path under /repos/. The Worker's
-// GITHUB_API points at the server itself, as GitHub's API is "https://api.github.com" with paths like /repos/....
 const GITHUB_API_PREFIX = "/repos/";
-// Where the stand-in for the push services listens on the same server: every path under /wpush/, the path a test
-// device's endpoint on a real push service host has. The Worker's PUSH_SERVICE_ORIGIN points at the server.
 const PUSH_PREFIX = "/wpush/";
 
-// One request the Worker made to the stand-in for GitHub's API: method, path, headers (names in lower case) and body.
 type GithubRequest = {
 	method: string;
 	path: string;
@@ -59,13 +43,8 @@ type GithubRequest = {
 	body: string;
 };
 
-// Where the stand-in for Anthropic's API listens on the stand-in's server: every path under /v1/. The Worker's
-// ANTHROPIC_API points at the server itself, as Anthropic's API is "https://api.anthropic.com" with paths like
-// /v1/messages.
 const ANTHROPIC_API_PREFIX = "/v1/";
 
-// One request the Worker made to the stand-in for Anthropic's API: method, path, headers (names in lower case) and
-// the JSON body it sent (null when the body was no JSON).
 type AnthropicRequest = {
 	method: string;
 	path: string;
@@ -73,8 +52,7 @@ type AnthropicRequest = {
 	body: unknown;
 };
 
-// A point in an answer where the stand-in stops until a test lets it go on: `reached` settles when the stand-in is
-// about to send piece number `atPiece` (counted from 0), `release` lets it send that piece and the rest.
+// Stand-in pauses until released
 export type Gate = {
 	atPiece: number;
 	reached: Promise<void>;
@@ -83,7 +61,6 @@ export type Gate = {
 	release: () => void;
 };
 
-// A gate before piece `atPiece` of an answer.
 export function makeGate(atPiece: number): Gate {
 	let markReached = () => {};
 	let release = () => {};
@@ -102,12 +79,6 @@ export function makeGate(atPiece: number): Gate {
 	};
 }
 
-// What the stand-in for Anthropic's API answers every request with. "text": a streamed reply sent in `pieces` (each
-// piece one text delta), stopping at `gate` when there is one; a gate at piece number `pieces.length` holds the
-// answer's end. "cut": the pieces, then an overloaded_error event in place of the end, as the API sends when it
-// fails mid-stream. "error": the HTTP status and error body of a request the API refuses before it streams anything,
-// with the stable `error_code` some of them carry in `details`. "turns": one answer per request, in order (the last
-// repeats), each a list of content blocks and the stop reason the answer ends with.
 export type AnthropicBlock =
 	| { type: "text"; text: string }
 	| { type: "server_tool_use"; name: "web_search" | "web_fetch" };
@@ -126,7 +97,6 @@ export type AnthropicAnswer =
 			code?: string;
 	  };
 
-// A key pair the stand-in for Access can sign with, and its public half as a JWK with its key id.
 export type SigningKey = {
 	kid: string;
 	privateKey: CryptoKey;
@@ -134,9 +104,6 @@ export type SigningKey = {
 	jwk: JWK;
 };
 
-// One request that arrived at the stand-in's front door (key fetches aren't counted here): its method and path, its
-// body's size in bytes, the entries it carried (null when the body held no entries list), the status it was answered
-// with (null until then), and who answered: the stand-in itself, as Access, or the Worker behind it.
 type SiteRequest = {
 	method: string;
 	path: string;
@@ -146,8 +113,7 @@ type SiteRequest = {
 	answeredBy: "access" | "worker" | null;
 };
 
-// The Worker's one JSON log line per request, as worker/src/env.ts's RequestLog states it. Copied, not imported:
-// the Worker's files use Cloudflare's runtime types, which the tests' type check doesn't load.
+// Copied: Worker types aren't loaded
 export type RequestLog = {
 	method: string;
 	path: string;
@@ -158,7 +124,6 @@ export type RequestLog = {
 	rowsWritten: number;
 };
 
-// The parts of the D1 binding the tests use. Typed here for the same reason as RequestLog.
 type D1Result = {
 	results: unknown[];
 	meta: { rows_read: number; rows_written: number; changes: number };
@@ -173,26 +138,14 @@ export type D1 = {
 	batch(statements: D1Statement[]): Promise<D1Result[]>;
 };
 
-// What the stand-in answers in place of the Worker: `status` to the first `first` requests from now on, or to every
-// request when `first` is null; `answered` counts how many it has answered so.
 type AccessAnswer = {
 	status: number;
 	first: number | null;
 	answered: number;
 };
 
-// Entries the stand-in for Access answers as refused when a push reaches it, without passing them on to the Worker: their
-// ids as the entries hold them ("arxiv:2610.00002") and the problem the refusal names.
 type PushRefusal = { ids: string[]; problem: string };
 
-// One test's cloud: the stand-in for Access (its URL, the keys it publishes, how often the Worker fetched them, the
-// status it answers key fetches with, what it answers in place of the Worker, the requests at its front door), how the
-// Worker is set up before it starts (its key-fetch cooldown, null = the Worker's default; the site's origin, null =
-// wrangler.jsonc's; the folder its D1 migrations come from, null = wrangler.jsonc's), the requests the stand-in for
-// Cloudflare's D1 API received and the status it answers every one of them with (null = run the query), the status the
-// stand-in for GitHub's API answers with and the requests it received, the Anthropic key the Worker is given (null = none,
-// as on staging) and what the stand-in for Anthropic's API answers with and the requests it received, its start once
-// begun, and, once started, the Worker's harness, URL and D1 binding.
 export type Cloud = {
 	accessUrl: string;
 	published: SigningKey[];
@@ -212,7 +165,6 @@ export type Cloud = {
 	anthropicKey: string | null;
 	anthropicAnswer: AnthropicAnswer;
 	anthropicRequests: AnthropicRequest[];
-	// The stand-in for the push services, at PUSH_PREFIX on the same server.
 	push: PushService;
 	pushRefusal: PushRefusal | null;
 	tempDirs: string[];
@@ -222,8 +174,6 @@ export type Cloud = {
 	db: D1 | null;
 };
 
-// What one request to the Worker came back with: status, body text, and the Allow and X-Content-Type-Options headers
-// (null without one).
 export type Answer = {
 	status: number;
 	body: string;
@@ -231,11 +181,6 @@ export type Answer = {
 	contentTypeOptions: string | null;
 };
 
-// =====================================================================================================
-// Signing keys and tokens
-// =====================================================================================================
-
-// A fresh RSA key pair for RS256 under key id `kid`.
 async function makeSigningKey(kid: string): Promise<SigningKey> {
 	const pair = await generateKeyPair("RS256", { extractable: true });
 	const jwk = await exportJWK(pair.publicKey);
@@ -250,13 +195,10 @@ async function makeSigningKey(kid: string): Promise<SigningKey> {
 	};
 }
 
-// Seconds since 1970, as JWT times count.
 function nowSeconds(): number {
 	return Math.floor(Date.now() / 1000);
 }
 
-// The claims of the token Access gives a request that carried service token "sync": the sync app's audience, the
-// stand-in as issuer, the client ID as common_name, valid from now for an hour, and no email.
 export function syncClaims(cloud: Cloud): JWTPayload {
 	const now = nowSeconds();
 	return {
@@ -271,24 +213,18 @@ export function syncClaims(cloud: Cloud): JWTPayload {
 	};
 }
 
-// The claims of the owner's login token as Access signs it for the owner app: the owner app's audience and the owner's
-// email. `email` replaces the owner's, for a token of someone else.
 export function ownerClaims(cloud: Cloud, email: string): JWTPayload {
 	const claims = loginClaims(cloud, email);
 	claims.aud = [OWNER_AUD];
 	return claims;
 }
 
-// The claims of the token Access signs for a claude.ai connector: the mcp app's audience and the owner app's.
 function connectorClaims(cloud: Cloud, email: string): JWTPayload {
 	const claims = loginClaims(cloud, email);
 	claims.aud = [MCP_AUD, OWNER_AUD];
 	return claims;
 }
 
-// The headers of a browser's request to an owner route once Access let it through: the login token in
-// Cf-Access-Jwt-Assertion, and the same token in the CF_Authorization cookie that Access sets in the browser. A
-// connector sends the header only.
 export function browserHeaders(token: string): {
 	"Cf-Access-Jwt-Assertion": string;
 	Cookie: string;
@@ -299,7 +235,6 @@ export function browserHeaders(token: string): {
 	};
 }
 
-// The claims of a person's login token: an email and a user id instead of common_name.
 function loginClaims(cloud: Cloud, email: string): JWTPayload {
 	const now = nowSeconds();
 	return {
@@ -315,7 +250,6 @@ function loginClaims(cloud: Cloud, email: string): JWTPayload {
 	};
 }
 
-// An RS256 token with these claims, signed by `key` and naming its kid.
 export function signToken(
 	key: SigningKey,
 	claims: JWTPayload,
@@ -325,7 +259,6 @@ export function signToken(
 		.sign(key.privateKey);
 }
 
-// The key the stand-in signs sync tokens with: the first one it published.
 export function firstKey(cloud: Cloud): SigningKey {
 	const key = cloud.published[0];
 	if (key === undefined) {
@@ -334,16 +267,10 @@ export function firstKey(cloud: Cloud): SigningKey {
 	return key;
 }
 
-// A connector's token for the owner's email, as Access signs it for the mcp app.
 export function connectorToken(cloud: Cloud): Promise<string> {
 	return signToken(firstKey(cloud), connectorClaims(cloud, OWNER_EMAIL));
 }
 
-// =====================================================================================================
-// The stand-in for Access
-// =====================================================================================================
-
-// The whole body of a request, as bytes.
 function readBody(request: http.IncomingMessage): Promise<Buffer> {
 	return new Promise((resolve, reject) => {
 		const chunks: Buffer[] = [];
@@ -353,7 +280,6 @@ function readBody(request: http.IncomingMessage): Promise<Buffer> {
 	});
 }
 
-// The entries list a push body carried, or null when it isn't JSON with one.
 function itemsOf(body: Buffer): unknown[] | null {
 	let parsed: unknown;
 	try {
@@ -367,7 +293,6 @@ function itemsOf(body: Buffer): unknown[] | null {
 	return parsed.entries;
 }
 
-// A header's one value, or "" when it is missing.
 function headerValue(request: http.IncomingMessage, name: string): string {
 	const value = request.headers[name];
 	if (typeof value === "string") {
@@ -376,7 +301,6 @@ function headerValue(request: http.IncomingMessage, name: string): string {
 	return "";
 }
 
-// Answer the Worker's key fetch: the published keys as Access serves them, or cloud.keysStatus.
 function answerKeyFetch(cloud: Cloud, response: http.ServerResponse): void {
 	cloud.keyFetches += 1;
 	if (cloud.keysStatus !== 200) {
@@ -389,8 +313,6 @@ function answerKeyFetch(cloud: Cloud, response: http.ServerResponse): void {
 	response.end(JSON.stringify({ keys: keys }));
 }
 
-// The status the stand-in answers this front-door request with in place of the Worker, or null to let it through:
-// what cloud.accessAnswer says, or 403 when the request lacks the test service token, as Access refuses it.
 function accessRefusal(
 	cloud: Cloud,
 	request: http.IncomingMessage,
@@ -408,10 +330,8 @@ function accessRefusal(
 	return null;
 }
 
-// A push body with the entries that cloud.pushRefusal names taken out, and where they sat.
 type Withheld = { kept: Buffer; at: Map<number, string>; total: number };
 
-// The id of a push item's entry, or null when it holds none.
 function entryIdOf(item: unknown): string | null {
 	if (isJsonObject(item) && isJsonObject(item.entry)) {
 		if (typeof item.entry.id === "string") {
@@ -421,8 +341,6 @@ function entryIdOf(item: unknown): string | null {
 	return null;
 }
 
-// Take the refused entries out of a push body, so the Worker never stores them; null when the request is no push or
-// holds none of them.
 function withholdRefused(
 	cloud: Cloud,
 	logged: SiteRequest,
@@ -457,8 +375,6 @@ function withholdRefused(
 	return { kept: Buffer.from(text), at: at, total: items.length };
 }
 
-// The Worker's answer to the entries that were kept, with a "refused" result put back where each withheld entry sat; the
-// answer unchanged when it isn't a list of results.
 function withRefusals(
 	refusal: PushRefusal,
 	withheld: Withheld,
@@ -491,8 +407,6 @@ function withRefusals(
 	return Buffer.from(JSON.stringify({ results: results }));
 }
 
-// Handle one front-door request: record it, then answer it as Access would, or sign a sync token and pass the request
-// to the Worker with the token in Cf-Access-Jwt-Assertion, and send back the Worker's answer.
 async function answerFrontDoor(
 	cloud: Cloud,
 	request: http.IncomingMessage,
@@ -521,7 +435,6 @@ async function answerFrontDoor(
 		throw new Error("a request reached the stand-in before the Worker started");
 	}
 
-	// The body is passed on as bytes, so the Worker sees exactly what sync.ts sent.
 	const token = await signToken(firstKey(cloud), syncClaims(cloud));
 	const headers: Record<string, string> = { "Cf-Access-Jwt-Assertion": token };
 	const type = headerValue(request, "content-type");
@@ -529,7 +442,6 @@ async function answerFrontDoor(
 		headers["Content-Type"] = type;
 	}
 	const init: RequestInit = { method: logged.method, headers: headers };
-	// A push holding an entry the site was told to refuse goes on without it; its refusal is added to the answer below.
 	const withheld = withholdRefused(cloud, logged, body);
 	if (logged.method !== "GET" && logged.method !== "HEAD") {
 		if (withheld === null) {
@@ -555,8 +467,6 @@ async function answerFrontDoor(
 	response.end(answerBody);
 }
 
-// Answer the Worker's request to GitHub's API: record it, then answer 204 with no body for a dispatch it accepts, or
-// cloud.githubStatus with GitHub's JSON error body.
 async function answerGithub(
 	cloud: Cloud,
 	request: http.IncomingMessage,
@@ -586,13 +496,10 @@ async function answerGithub(
 	);
 }
 
-// One server-sent event, as the Messages API writes it: the event's name and its JSON data.
 function sseEvent(name: string, data: unknown): string {
 	return `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`;
 }
 
-// Stream one turn's blocks in the API's event order: a text block is one text delta; a server tool call carries an empty
-// input, as web search and web fetch calls do in the API's streams.
 function writeTurn(response: http.ServerResponse, turn: AnthropicTurn): void {
 	response.write(
 		sseEvent("message_start", {
@@ -657,9 +564,6 @@ function writeTurn(response: http.ServerResponse, turn: AnthropicTurn): void {
 	response.end();
 }
 
-// Stand in for Anthropic's Messages API: record the request, then answer as cloud.anthropicAnswer says. A reply is
-// streamed in the API's event order (message_start, content_block_start, ping, content_block_delta per piece,
-// content_block_stop, message_delta, message_stop), as platform.claude.com/docs/en/build-with-claude/streaming shows.
 async function answerAnthropic(
 	cloud: Cloud,
 	request: http.IncomingMessage,
@@ -670,7 +574,7 @@ async function answerAnthropic(
 	try {
 		body = JSON.parse(text);
 	} catch {
-		// A body that is no JSON is recorded as null.
+		// A non-JSON body stays null
 	}
 	cloud.anthropicRequests.push({
 		method: request.method || "",
@@ -776,7 +680,6 @@ async function answerAnthropic(
 	response.end();
 }
 
-// The TCP port a listening server took.
 function portOf(server: http.Server): number {
 	const address = server.address();
 	if (address === null || typeof address === "string") {
@@ -785,10 +688,9 @@ function portOf(server: http.Server): number {
 	return address.port;
 }
 
-// The key every stand-in for Access publishes first, made once per process because an RSA key is slow to make.
+// RSA is slow: make once
 let firstPublishedKey: Promise<SigningKey> | null = null;
 
-// Start the stand-in for Access on a free port, publishing one key; the Worker isn't started yet (startWorker).
 export async function startCloud(): Promise<{
 	cloud: Cloud;
 	server: http.Server;
@@ -807,7 +709,7 @@ export async function startCloud(): Promise<{
 		siteOrigin: null,
 		assetsDir: null,
 		migrationsDir: null,
-		environment: null, // a wrangler environment the Worker runs as, e.g. "staging"; null for the top level
+		environment: null, // e.g. "staging", else null
 		apiRequests: [],
 		apiStatus: null,
 		githubStatus: 204,
@@ -873,7 +775,6 @@ export async function startCloud(): Promise<{
 			return;
 		}
 		answerFrontDoor(cloud, request, response).catch((error: unknown) => {
-			// A forwarding failure shows in the test's output and as a 502, never as a hang.
 			console.error("the stand-in for Access failed to forward:", error);
 			if (!response.headersSent) {
 				response.writeHead(502);
@@ -886,12 +787,6 @@ export async function startCloud(): Promise<{
 	return { cloud: cloud, server: server };
 }
 
-// =====================================================================================================
-// The Worker
-// =====================================================================================================
-
-// Start the Worker from wrangler.jsonc once, with its D1 migrated and the stand-ins as its Access, GitHub, Anthropic and
-// push services; every call waits for that one start.
 export async function startWorker(cloud: Cloud): Promise<void> {
 	if (cloud.starting === null) {
 		cloud.starting = launchWorker(cloud);
@@ -899,9 +794,7 @@ export async function startWorker(cloud: Cloud): Promise<void> {
 	await cloud.starting;
 }
 
-// The one start startWorker waits for.
 async function launchWorker(cloud: Cloud): Promise<void> {
-	// The vars point the Worker at the stand-in and the test audiences.
 	const vars: Record<string, string> = {
 		ACCESS_TEAM_DOMAIN: cloud.accessUrl,
 		SYNC_AUD: SYNC_AUD,
@@ -930,8 +823,7 @@ async function launchWorker(cloud: Cloud): Promise<void> {
 	cloud.harness = harness;
 	const listening = await harness.listen();
 	cloud.workerUrl = listening.url.origin;
-	// Untyped on purpose: Env's D1Database is a Workers runtime type the tests don't load, so the harness's typed form
-	// would refuse the binding name.
+	// Untyped: Workers types not loaded
 	const worker = harness.getWorker();
 	await worker.applyD1Migrations("DB");
 	const env = await worker.getEnv();
@@ -939,12 +831,10 @@ async function launchWorker(cloud: Cloud): Promise<void> {
 	cloud.db = db;
 }
 
-// Stop the Worker and the stand-in. Kept-alive connections are dropped first, so close() doesn't wait on them.
 export async function stopCloud(
 	cloud: Cloud,
 	server: http.Server,
 ): Promise<void> {
-	// A start still under way ends first, so the harness is never closed while it starts.
 	if (cloud.starting !== null) {
 		await cloud.starting.catch(() => {});
 	}
@@ -958,14 +848,13 @@ export async function stopCloud(
 	}
 }
 
-// A fresh temp folder that stopCloud deletes.
 function cloudTempDir(cloud: Cloud, prefix: string): string {
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 	cloud.tempDirs.push(dir);
 	return dir;
 }
 
-// The repo's wrangler.jsonc as an object. Its comments sit on lines of their own, so dropping those lines leaves JSON.
+// Dropping comment lines leaves JSON
 function wranglerConfig(): JsonObject {
 	const text = fs.readFileSync(path.join(ROOT, "wrangler.jsonc"), "utf8");
 	const json = text
@@ -979,8 +868,6 @@ function wranglerConfig(): JsonObject {
 	return config;
 }
 
-// The repo's wrangler.jsonc as this Worker reads it, written to a temp file with absolute paths, the assets folder from
-// cloud.assetsDir (or an empty one) and the migrations folder from cloud.migrationsDir, if set.
 function workerConfig(cloud: Cloud): string {
 	const config = effectiveConfig(cloud);
 	if (!Array.isArray(config.d1_databases)) {
@@ -1009,7 +896,6 @@ function workerConfig(cloud: Cloud): string {
 	return file;
 }
 
-// wrangler.jsonc for the Worker's environment: with cloud.environment set, that environment's keys replace the top level's.
 function effectiveConfig(cloud: Cloud): JsonObject {
 	const config = wranglerConfig();
 	const environments = config.env;
@@ -1026,7 +912,6 @@ function effectiveConfig(cloud: Cloud): JsonObject {
 	return Object.assign(config, environments[cloud.environment]);
 }
 
-// The secrets the Worker gets: every test secret at the top level; in an environment, only the ones its secrets.required lists.
 function workerSecrets(cloud: Cloud): Record<string, string> {
 	const secrets: Record<string, string> = {
 		MCP_AUD: MCP_AUD,
@@ -1036,7 +921,6 @@ function workerSecrets(cloud: Cloud): Record<string, string> {
 		VAPID_PUBLIC_KEY: VAPID_PUBLIC_KEY,
 		VAPID_PRIVATE_KEY: VAPID_PRIVATE_KEY,
 	};
-	// With no Anthropic key (cloud.anthropicKey null) the site has no Claude set up.
 	if (cloud.anthropicKey !== null) {
 		secrets.ANTHROPIC_API_KEY = cloud.anthropicKey;
 	}
@@ -1056,7 +940,6 @@ function workerSecrets(cloud: Cloud): Record<string, string> {
 	return secrets;
 }
 
-// The D1 binding of the started Worker.
 function databaseOf(cloud: Cloud): D1 {
 	if (cloud.db === null) {
 		throw new Error("the Worker hasn't started, so there is no database yet");
@@ -1064,8 +947,6 @@ function databaseOf(cloud: Cloud): D1 {
 	return cloud.db;
 }
 
-// Send one request straight to the Worker at `requestPath`, kept exactly as written, and return what it answered.
-// A stream body goes out chunked; "half" duplex is what fetch requires for a request body that is a stream.
 export async function sendToWorker(
 	cloud: Cloud,
 	method: string,
@@ -1077,7 +958,7 @@ export async function sendToWorker(
 	if (cloud.workerUrl === null) {
 		throw new Error("the Worker has no URL");
 	}
-	// Node's fetch takes `duplex`; the DOM types the tests load don't list it, so the type adds it.
+	// DOM types lack `duplex`
 	const init: RequestInit & { duplex?: "half" } = {
 		method: method,
 		headers: headers,
@@ -1097,11 +978,6 @@ export async function sendToWorker(
 	};
 }
 
-// =====================================================================================================
-// The Worker's log
-// =====================================================================================================
-
-// The Worker's request log lines so far, in order: the console.log lines that are JSON objects with a status and path.
 export function requestLogs(cloud: Cloud): RequestLog[] {
 	if (cloud.harness === null) {
 		return [];
@@ -1136,28 +1012,17 @@ export function requestLogs(cloud: Cloud): RequestLog[] {
 	return lines;
 }
 
-// =====================================================================================================
-// The stand-in for Cloudflare's D1 query API
-// =====================================================================================================
-// Runs a query on the Worker's local D1 and answers in the shape of Cloudflare's D1 query API.
-
-// Where the API's paths start on the stand-in, as on api.cloudflare.com.
 const API_PREFIX = "/client/v4/";
 
-// The test value of the API token.
 const CLOUDFLARE_TEST_TOKEN = `cf-test-${crypto.randomBytes(8).toString("hex")}`;
 
-// One request to the API stand-in: its path, the SQL it sent (null when the body held none) and the status it got.
 type ApiRequest = { path: string; sql: string | null; status: number };
 
-// The test values of the account id and database id, which a query's path must name.
 const CLOUDFLARE_TEST_ACCOUNT_ID = crypto.randomBytes(16).toString("hex");
 const D1_TEST_DATABASE_ID = crypto.randomUUID();
 
-// The query path for those two ids.
 const D1_QUERY_PATH = `${API_PREFIX}accounts/${CLOUDFLARE_TEST_ACCOUNT_ID}/d1/database/${D1_TEST_DATABASE_ID}/query`;
 
-// Send a JSON answer in the API's shape.
 function sendApi(
 	response: http.ServerResponse,
 	status: number,
@@ -1167,9 +1032,6 @@ function sendApi(
 	response.end(JSON.stringify(body));
 }
 
-// Answer one API request: the query path with the right ids and token runs its SQL on the local D1; anything else
-// answers as the API would (403 for a wrong token, 404 for another path, 400 for SQL that fails). With cloud.apiStatus
-// set, every request gets that status instead.
 async function answerD1Api(
 	cloud: Cloud,
 	request: http.IncomingMessage,
@@ -1178,7 +1040,6 @@ async function answerD1Api(
 	const body = await readBody(request);
 	const logged: ApiRequest = { path: request.url || "", sql: null, status: 0 };
 	cloud.apiRequests.push(logged);
-	// With apiStatus set, every request gets that status, whatever it asked.
 	if (cloud.apiStatus !== null) {
 		logged.status = cloud.apiStatus;
 		sendApi(response, cloud.apiStatus, {
@@ -1253,7 +1114,6 @@ async function answerD1Api(
 	}
 }
 
-// The environment sync.ts needs to push through the stand-in for Access and to pull from the stand-in for D1's API.
 export function syncEnv(cloud: Cloud): Record<string, string> {
 	return {
 		ACCESS_SYNC_ID: SYNC_CLIENT_ID,

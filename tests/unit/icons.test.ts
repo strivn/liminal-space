@@ -1,4 +1,3 @@
-// Unit tests for scripts/scout/newsfeed/icons.ts, run as a script against servers on 127.0.0.1 only.
 import { execFile } from "node:child_process";
 import {
 	existsSync,
@@ -20,7 +19,6 @@ const SCRIPT = new URL(
 const WORK = mkdtempSync(join(tmpdir(), "liminal-unit-icons-"));
 const run = promisify(execFile);
 
-// A 1x1 PNG header: the signature, then an IHDR chunk with width 1 and height 1.
 const PNG = Buffer.from(
 	"89504e470d0a1a0a0000000d494844520000000100000001",
 	"hex",

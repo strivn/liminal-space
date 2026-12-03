@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-// One entry drawn by renderEntry (site/page/entry.ts): the public page's text, and the owner's icon rail.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -22,7 +21,6 @@ afterEach(() => {
 	document.body.replaceChildren();
 });
 
-// A paper with the fields every entry has; `extra` adds or replaces fields.
 function paper(extra: Record<string, unknown> = {}): Entry {
 	return {
 		id: "arxiv:2601.00001",
@@ -35,7 +33,6 @@ function news(extra: Record<string, unknown> = {}): Entry {
 	return { id: "news:fixture", type: "news", title: "A news item", ...extra };
 }
 
-// The entry drawn for the public page, in the document.
 function drawn(entry: Entry) {
 	const article = renderEntry(entry, null);
 	document.body.append(article);
@@ -215,7 +212,7 @@ test("the arXiv mark after the title opens the abstract page", () => {
 	expect(mark?.querySelector("img")?.getAttribute("src")).toBe(
 		"arxiv-logomark-small.svg",
 	);
-	// No text between the title's words and the mark, so the title text a comment anchors to is unchanged.
+	// Title text stays unchanged
 	expect(article.querySelector(".entry__title")?.textContent).toBe("A paper");
 });
 
@@ -646,9 +643,8 @@ test("an address next to typeset math is still a link", () => {
 	expect(hrefs(abstract ?? article)).toEqual(["https://example.com/proof"]);
 });
 
-// ---- The owner's icon rail ----
+// Owner's icon rail
 
-// The real boards over one read state, as render.ts wires them, with the site answering 200 to every change.
 function ownerEntry(entry: Entry) {
 	vi.stubGlobal("matchMedia", (query: string) => ({
 		matches: false,
@@ -752,7 +748,7 @@ test("security: Discuss and Talk about it open a new tab that cannot reach back 
 	}
 });
 
-// Copy puts the entry's reference on the clipboard and says so for two seconds; a refusal says so and stays.
+// Copy confirms for two seconds
 describe("Copy", () => {
 	beforeEach(() => {
 		vi.useFakeTimers();
@@ -1176,7 +1172,7 @@ describe("a paper's versions", () => {
 		expect(titleHref(article)).toBe(PUBLISHED_PDF);
 		expect(linkOf(article, ".entry__conference")).toBe(PUBLISHED.url);
 		expect(linkOf(article, ".entry__arxiv")).toBe(ARXIV_PAPER.url);
-		// The arXiv PDF the title gave up stays reachable in the links row.
+		// PDF kept in links row
 		expect(hrefs(article)).toContain("https://arxiv.org/pdf/1706.03762");
 	});
 
@@ -1218,15 +1214,14 @@ describe("a paper's versions", () => {
 			).length;
 		expect(labelled(drawn(ssrnPaper()))).toBe(0);
 		expect(labelled(drawn(paper(ARXIV_PAPER)))).toBe(0);
-		// The entry's id is the DOI its preprint holds, in any case.
+		// Id is the preprint DOI
 		expect(
 			labelled(
 				drawn(ssrnPaper({ id: SSRN_ID.toUpperCase().replace("DOI:", "doi:") })),
 			),
 		).toBe(0);
 
-		// An SSRN preprint whose published version was found: the mark opens that page, and the venue line names it, not
-		// the preprint's DOI.
+		// Mark opens published page
 		const found = drawn(
 			ssrnPaper({
 				camera_ready: {
@@ -1311,5 +1306,12 @@ test("every icon the two icon indexes name is stored in site/icons", () => {
 		for (const [host, file] of Object.entries(files)) {
 			expect(existsSync(join(folder, file)), `${index}: ${host}`).toBe(true);
 		}
+	}
+});
+
+test("a link whose host is named like a built-in property gets the default icon", () => {
+	for (const host of ["constructor", "toString", "hasOwnProperty"]) {
+		const article = drawn(news({ url: `https://${host}/story` }));
+		expect(article.querySelector(".entry__icon"), host).toBeNull();
 	}
 });

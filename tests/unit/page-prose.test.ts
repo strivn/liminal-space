@@ -1,6 +1,4 @@
 // @vitest-environment jsdom
-// Prose formatting in an entry's text keeps comments working: a passage can be found and highlighted across the
-// elements the formatting makes (site/page/typeset.ts, comments/passage.ts).
 import { afterEach, expect, test } from "vitest";
 import { FIELD_CAPS } from "../../shared/entry-checks.ts";
 import {
@@ -17,7 +15,6 @@ afterEach(() => {
 	document.body.replaceChildren();
 });
 
-// A paper whose abstract holds nested prose formatting, drawn for the public page.
 function formattedAbstract() {
 	loadKatex();
 	const article = renderEntry(
@@ -85,5 +82,32 @@ test("security: an abstract at its length cap full of math openers that never cl
 		proseNodes(`${openers}\\textit{x}`, 0);
 		const ms = performance.now() - started;
 		expect(ms, `${opener}: took ${Math.round(ms)} ms`).toBeLessThan(20);
+	}
+});
+
+function abstractOf(abstract: string) {
+	const article = renderEntry(
+		{ id: "arxiv:2601.00002", type: "paper", title: "A paper", abstract },
+		null,
+	);
+	document.body.append(article);
+	return article.querySelector<HTMLElement>(".entry__abstract");
+}
+
+test("a macro one entry defines does not change another entry's formula", () => {
+	loadKatex();
+	abstractOf("$\\gdef\\alpha{\\text{REDEFINED}}\\alpha$");
+	const later = abstractOf("$\\alpha$");
+	expect(later?.querySelector(".katex-error")).toBeNull();
+	expect(later?.querySelector(".katex-mathml")?.textContent).not.toContain(
+		"REDEFINED",
+	);
+	expect(later?.querySelector(".katex-mathml")?.textContent).toContain("α");
+});
+
+test("a TeX command named like a built-in property is left as text", () => {
+	for (const command of ["constructor", "toString", "valueOf"]) {
+		const text = `before \\${command}{b} after`;
+		expect(proseNodes(text, 0)).toEqual([text]);
 	}
 });

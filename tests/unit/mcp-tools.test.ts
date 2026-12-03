@@ -1,4 +1,3 @@
-// The connector's JSON-RPC answers, read from the real Worker's mcp.ts over a SQLite D1 (tests/fixtures/worker-in-node.ts).
 import assert from "node:assert/strict";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
@@ -15,7 +14,6 @@ import {
 } from "../fixtures/worker-in-node.ts";
 import { ignoreCost, workerModule } from "./owner-worker.ts";
 
-// The request's log line, as worker/src/env.ts's RequestLog states it.
 type Log = {
 	method: string;
 	path: string;
@@ -26,7 +24,6 @@ type Log = {
 	rowsWritten: number;
 };
 
-// worker/src/mcp.ts as these tests call it, typed here so the tests' type check doesn't read Cloudflare's types.
 type McpModule = {
 	answerMcp(
 		request: Request,
@@ -36,7 +33,6 @@ type McpModule = {
 	): Promise<Response>;
 };
 
-// worker/src/mcp-tools.ts's registry as these tests read it.
 type ToolsModule = {
 	TOOLS: {
 		name: string;
@@ -46,7 +42,6 @@ type ToolsModule = {
 	}[];
 };
 
-// A JSON-RPC answer: a result or an error, as the connector sends it.
 type RpcAnswer = {
 	status: number;
 	log: Log;
@@ -78,7 +73,6 @@ afterAll(async () => {
 	await access.close();
 });
 
-// Send one JSON-RPC request the way the connector does and read the answer and the log line it filled in.
 async function rpc(
 	env: unknown,
 	method: string,
@@ -101,7 +95,6 @@ async function rpc(
 	return { status: answer.status, log: log, body: await answer.json() };
 }
 
-// A tools/call for one tool, in an empty migrated database unless a test gives its own.
 function callTool(name: string, args: unknown, env = freshEnv()) {
 	return rpc(env, "tools/call", { name: name, arguments: args });
 }
@@ -110,7 +103,6 @@ function freshEnv() {
 	return workerEnv(access, migratedDatabase());
 }
 
-// The text a tool answered.
 function textOf(answer: RpcAnswer): string {
 	const content = answer.body.result?.content?.[0];
 	assert.ok(content, JSON.stringify(answer.body));
@@ -192,9 +184,6 @@ test("a database failure in a tool answers -32603 asking to try again, not inval
 	assert.match(answer.log.reason ?? "", /^the database failed: /);
 });
 
-// ---- The connector's protocol, its add tools and its read tools, as the old connector scenarios checked them ----
-
-// The stand-in for GitHub's API: it records every request it is asked and answers `status` with `body`.
 type Github = {
 	origin: string;
 	asked: { path: string; body: string; authorization: string | undefined }[];
@@ -252,13 +241,11 @@ beforeEach(() => {
 	github.answerWith(204);
 });
 
-// A migrated database and the Worker's settings with GitHub's API at the stand-in.
 function siteWith() {
 	const db = migratedDatabase();
 	return { db: db, env: workerEnv(access, db, { GITHUB_API: github.origin }) };
 }
 
-// Send one body the way a caller could, with these headers, and read what came back.
 async function post(
 	body: string,
 	headers: Record<string, string>,
@@ -384,9 +371,8 @@ test("a ping with an MCP-Protocol-Version the Worker doesn't speak is refused wi
 	assert.deepEqual(JSON.parse(spoken.text).result, {});
 });
 
-// ---- add_papers ----
+// Add_papers
 
-// The add_requests rows, as the Worker stored them.
 function requestRows(db: DatabaseSync) {
 	return db
 		.prepare(
@@ -474,7 +460,7 @@ test("add_papers accepts ten ids, and queues an id given twice only once", async
 	});
 });
 
-// ---- add_links ----
+// Add_links
 
 const NEWS: JsonObject = {
 	type: "news",
@@ -556,7 +542,7 @@ test("security: add_links queues a link given twice in one call only once, and a
 	assert.equal(requestRows(db).length, 2);
 });
 
-// ---- the queue's limits and retries ----
+// Limits and retries
 
 const NOW = new Date().toISOString();
 
@@ -635,8 +621,7 @@ test("security: when GitHub refuses or can't be reached, the tool's answer and t
 	const schedule = await workerModule<{
 		runSchedule(cron: string, env: unknown): Promise<void>;
 	}>("schedule.ts");
-	// GitHub refusing with a body that quotes the token; a token holding a line break, which makes fetch throw with the
-	// header's value in its message; and GitHub out of reach.
+	// No token in errors
 	github.answerWith(
 		401,
 		JSON.stringify({ message: "Bad credentials", secret }),
@@ -721,11 +706,10 @@ test("a request left running for 31 minutes is started again by the cron", async
 	assert.equal(github.asked.length, 1);
 });
 
-// ---- search and get_digest ----
+// Search and get_digest
 
 let seq = 0;
 
-// A stored entry: a paper or a news item, on `date`.
 function seed(db: DatabaseSync, date: string, entry: JsonObject) {
 	seq += 1;
 	db.prepare(
@@ -758,7 +742,6 @@ function aNews(title: string): JsonObject {
 	};
 }
 
-// The titles an answer shows, in order, found by their headings.
 function titlesIn(text: string, titles: string[]): string[] {
 	return titles
 		.filter((title) => text.includes(title))
@@ -992,7 +975,7 @@ test("a search whose query isn't text answers invalid params", async () => {
 
 test("a search that matches 300 entries, 200 of them with the owner's notes, runs at most 6 database queries", async () => {
 	const { db, env } = siteWith();
-	// One transaction, so the 800 inserts take milliseconds.
+	// One transaction for speed
 	db.exec("BEGIN");
 	for (let k = 0; k < 300; k++) {
 		const day = String((k % 30) + 1).padStart(2, "0");
@@ -1100,9 +1083,8 @@ test("a digest whose Markdown passes 60 KB is cut after a whole entry and says h
 	assert.match(text, /\d+ (more )?entr(y|ies)[^\n]*left out/i);
 });
 
-// ---- add_papers: DOIs and metadata ----
+// DOIs and metadata
 
-// A paper's metadata as a chat gives it.
 const PARROTS: JsonObject = {
 	title:
 		"On the Dangers of Stochastic Parrots: Can Language Models Be Too Big?",
@@ -1350,4 +1332,56 @@ test("a published version given by hand is checked against its own page before i
 		assert.match(textOf(refusal), /Nothing was queued\.$/);
 		assert.deepEqual(requestRows(refusedEnv.db), [], named);
 	}
+});
+
+test("a search answer is cut at the size limit a digest answer has, and says it was cut", async () => {
+	const { db, env } = siteWith();
+	for (let day = 1; day <= 20; day++) {
+		const date = `2026-09-${String(day).padStart(2, "0")}`;
+		seed(
+			db,
+			date,
+			aPaper(`Steering study ${String(day).padStart(2, "0")}`, {
+				comment: "x".repeat(4000),
+			}),
+		);
+	}
+	const text = textOf(await callTool("search", { query: "steering" }, env));
+	assert.ok(
+		new TextEncoder().encode(text).length <= 60 * 1024,
+		"at most 60 KB",
+	);
+	assert.match(
+		text,
+		/\d+ of the 20 matches were left out to keep this under 60 KB/,
+	);
+	assert.ok(text.includes("Steering study 20"), "the newest entry is shown");
+	assert.equal(text.includes("Steering study 01"), false);
+	const small = siteWith();
+	seed(small.db, "2026-10-20", aPaper("Steering small"));
+	const fits = textOf(
+		await callTool("search", { query: "steering" }, small.env),
+	);
+	assert.equal(fits.includes("left out"), false);
+});
+
+test("a search answer lists an entry's first 20 authors and the count of the rest", async () => {
+	const { db, env } = siteWith();
+	const names = Array.from({ length: 150 }, (_, k) => `Author${k}`);
+	seed(db, "2026-10-20", aPaper("Steering crowd", { authors: names }));
+	seed(
+		db,
+		"2026-10-21",
+		aPaper("Steering exactly twenty", { authors: names.slice(0, 20) }),
+	);
+	const text = textOf(await callTool("search", { query: "steering" }, env));
+	assert.ok(
+		text.includes(`${names.slice(0, 20).join(", ")}, and 130 more`),
+		text,
+	);
+	assert.equal(text.includes("Author20,"), false);
+	assert.ok(
+		text.includes(`- Authors: ${names.slice(0, 20).join(", ")}\n`),
+		text,
+	);
 });

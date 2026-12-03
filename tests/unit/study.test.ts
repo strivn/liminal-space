@@ -1,6 +1,3 @@
-// The study job, scripts/scout/study/study.ts: which entries it studies, how it cuts their words, where pinyin and
-// meanings come from, and what it asks the model. The model is a stand-in (tests/fixtures/study-sdk.ts); the
-// dictionary comes from a local server.
 import assert from "node:assert/strict";
 import {
 	appendFileSync,
@@ -12,6 +9,7 @@ import {
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { afterAll, afterEach, beforeEach, test, vi } from "vitest";
+import { splitSentences } from "../../scripts/scout/study/cut.ts";
 import {
 	isChinese,
 	MAX_ENTRIES_PER_RUN,
@@ -105,7 +103,6 @@ function word(
 	return { text, kind, meaning };
 }
 
-// The model's answer: the words of each numbered sentence, in order.
 function answer(...sentences: ModelWord[][]) {
 	return { sentences: sentences.map((words, index) => ({ index, words })) };
 }
@@ -114,7 +111,6 @@ function studyRule(title: string, ...words: ModelWord[]): Rule {
 	return { when: title, answers: [answer(words)] };
 }
 
-// A temp folder with the digests, the model's stand-in rules and a dictionary server; the env points the job at them.
 async function setup(lines: Line[], rules: Rule[], dictionaryStatus = 200) {
 	const folder = tempFolder("liminal-unit-study-");
 	const digests = join(folder, "digests.js");
@@ -165,7 +161,6 @@ function words(pieces: StudyPiece[]): StudyWord[] {
 	return pieces.filter((piece) => "syllables" in piece);
 }
 
-// The only study of a run with one entry.
 async function studyOf(
 	title: string,
 	rules: Rule[],
@@ -682,4 +677,15 @@ test("security: a meaning from the model longer than 80 characters, or holding a
 
 	assert.equal(report.refused.length, 4);
 	assert.deepEqual(report.studied, [entry(4, "").id]);
+});
+
+test("a sentence ending with a closing quote inside Chinese quotation marks stays one piece", () => {
+	assert.deepEqual(splitSentences("他说：「你好。」然后走了。"), [
+		"他说：「你好。」",
+		"然后走了。",
+	]);
+	assert.deepEqual(splitSentences("（他说：“好！”）然后走了。"), [
+		"（他说：“好！”）",
+		"然后走了。",
+	]);
 });

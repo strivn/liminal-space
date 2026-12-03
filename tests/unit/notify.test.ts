@@ -1,5 +1,3 @@
-// Unit tests for the Worker's notifications: the subscription route, the 08:00 and
-// 20:00 sends from the 15-minute cron, and the lines they carry (worker/src/notify.ts).
 import assert from "node:assert/strict";
 import type { DatabaseSync } from "node:sqlite";
 import { afterAll, afterEach, beforeAll, beforeEach, test, vi } from "vitest";
@@ -22,17 +20,13 @@ import {
 } from "../fixtures/worker-in-node.ts";
 
 const PUSH_ROUTE = "/liminal-space/api/owner/push";
-// The VAPID keys the Worker is given. The private one's random part can't show up in an answer or a log by chance.
 const VAPID_PUBLIC_KEY = `BPublic${"A".repeat(80)}`;
 const VAPID_PRIVATE_SECRET = `private-${crypto.randomUUID()}`;
 
 let access: Access;
 let db: DatabaseSync;
-// Every console.log line the Worker wrote, as the strings it was given.
 let logged: string[];
 
-// The push service every device's endpoint leads to (the Worker's PUSH_SERVICE_ORIGIN points at it), and the VAPID pair
-// the sending tests give the Worker.
 let pushService: PushServer;
 const vapid = newVapidKeys();
 
@@ -59,8 +53,7 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-// A subscription as a browser gives it: an endpoint on a push service and keys of the right length (base64url,
-// 65 and 16 bytes). `n` makes the endpoint unique.
+// `n` makes the endpoint unique
 function subscription(n: number, host = "web.push.apple.com") {
 	return {
 		endpoint: `https://${host}/wpush/v2/device-${n}`,
@@ -68,7 +61,6 @@ function subscription(n: number, host = "web.push.apple.com") {
 	};
 }
 
-// The Worker's answer to a request to the push route, with its env holding the VAPID keys unless `extra` replaces them.
 async function askWorker(
 	options: Parameters<typeof ownerRequest>[2],
 	extra: Record<string, unknown> = {},
@@ -90,7 +82,6 @@ function savedEndpoints(): string[] {
 		.map((row) => String(row.endpoint));
 }
 
-// Who may subscribe, and to what.
 test("security: a subscription is saved only from the owner, with the site's Origin and the X-Liminal header", async () => {
 	const body = JSON.stringify(subscription(1));
 	const refused: [string, Parameters<typeof ownerRequest>[2]][] = [
@@ -169,7 +160,7 @@ test("security: at most 4 subscriptions are kept with the oldest replaced first,
 		[2, 3, 4, 5].map((n) => subscription(n).endpoint),
 	);
 
-	// A device that subscribes again keeps one row and becomes the newest, with its new keys.
+	// Same device keeps one row
 	const again = {
 		...subscription(3),
 		keys: { p256dh: "D".repeat(87), auth: "E".repeat(22) },
@@ -185,16 +176,15 @@ test("security: at most 4 subscriptions are kept with the oldest replaced first,
 	assert.deepEqual({ ...keys }, again.keys);
 });
 
-// ---- sending: the 15-minute cron's notification step ----
+// Sending
 
-// A Sunday, and the cron's times on it: 08:00 and 20:00 in Jakarta (UTC+7) as UTC instants.
+// A Sunday, in Jakarta time
 const TODAY = "2026-09-27";
 const YESTERDAY = "2026-09-26";
 const jakarta = (date: string, time: string) =>
 	new Date(`${date}T${time}:00+07:00`);
 
-// Add entries to the database as the digest of `date`, one of each type named; returns their ids. A paper's id is its
-// number, so the same paper is the same entry in two calls.
+// Paper id is its number
 let nextEntry = 1;
 function addEntries(date: string, types: string[]): string[] {
 	const insert = db.prepare(
@@ -221,7 +211,6 @@ function markRead(id: string, date: string) {
 	).run(id, date);
 }
 
-// Subscribe a new device on the push service's stand-in, as POST push would have saved it.
 let nextDevice = 1;
 function subscribeDevice(): Device {
 	const n = nextDevice++;
@@ -236,8 +225,6 @@ function subscribeDevice(): Device {
 	return device;
 }
 
-// Fire the 15-minute cron at `time`, as Cloudflare does; the Worker gets the VAPID keys and the push service's origin
-// unless `extra` replaces them.
 async function cronAt(time: Date, extra: Record<string, unknown> = {}) {
 	const worker = await loadWorker();
 	const env = workerEnv(access, db, {
@@ -253,7 +240,6 @@ async function cronAt(time: Date, extra: Record<string, unknown> = {}) {
 	);
 }
 
-// What the push service was given for a device: each push's decrypted payload.
 function payloadsTo(device: Device) {
 	const path = new URL(device.subscription.endpoint).pathname;
 	return pushService.requests
@@ -261,14 +247,12 @@ function payloadsTo(device: Device) {
 		.map((request) => device.decrypt(request.body));
 }
 
-// The Worker's notification log lines (JSON with a "notify" field) so far.
 function notifyLogs(): Record<string, unknown>[] {
 	return logged
 		.filter((text) => text.includes('"notify"'))
 		.map((text) => JSON.parse(text));
 }
 
-// What a notification may carry.
 test("privacy: a notification carries only its kind, one of the fixed lines and the badge, and no entry title", async () => {
 	const { DIGEST_LINES, REMINDER_LINES } = await loadNotify();
 	addEntries(TODAY, ["paper", "paper", "news"]);
@@ -281,7 +265,6 @@ test("privacy: a notification carries only its kind, one of the fixed lines and 
 	assert.ok(DIGEST_LINES.includes(String(digest?.line)));
 	assert.equal(reminder?.kind, "reminder");
 	assert.ok(REMINDER_LINES.includes(String(reminder?.line)));
-	// Only the kind, the line and the badge: no title and no entry.
 	for (const payload of [digest, reminder]) {
 		assert.deepEqual(Object.keys(payload ?? {}).sort(), [
 			"badge",
@@ -309,7 +292,7 @@ test("privacy: the badge number travels in the encrypted payload only", async ()
 	const request = pushService.requests[0];
 	assert.ok(request, "a push was sent");
 	const payload = device.decrypt(request.body) as Record<string, unknown>;
-	// 6 papers, 2 read: the badge is 4, and nothing outside the encrypted body says so.
+	// 6 papers minus 2 read
 	assert.equal(payload.badge, 4);
 	const outside = [
 		request.path,
@@ -323,8 +306,6 @@ test("privacy: the badge number travels in the encrypted payload only", async ()
 	);
 });
 test("privacy: the VAPID private key never appears in a response, a log line or an error", async () => {
-	// Every kind of answer the push route gives: the key, a saved subscription, refused bodies, a wrong method, a
-	// refused owner, and a database that fails mid-save.
 	const failingDb = {
 		prepare: () => {
 			throw new Error("database failed");
@@ -358,8 +339,7 @@ test("privacy: the VAPID private key never appears in a response, a log line or 
 	}
 	assert.ok(logged.length >= answers.length, "the Worker logs each request");
 
-	// Sending: once with a private key that isn't a key, so the library throws for every device, and once with a real
-	// one while one push service refuses and another never answers. The log lines hold neither key.
+	// Bad key, refusing, silent services
 	addEntries(TODAY, ["paper"]);
 	const devices = [subscribeDevice(), subscribeDevice(), subscribeDevice()];
 	const path = (device: Device | undefined) =>
@@ -384,8 +364,6 @@ test("privacy: the VAPID private key never appears in a response, a log line or 
 	}
 });
 
-// When notifications go out.
-// A fresh database and push service state, for a test that runs several cases.
 function freshState() {
 	db = migratedDatabase();
 	pushService.requests.length = 0;
@@ -541,7 +519,7 @@ test("limit: each notification goes out at most once a Jakarta day, even if the 
 	addEntries(TODAY, ["paper"]);
 	addEntries("2026-09-28", ["paper"]);
 	const device = subscribeDevice();
-	// Runs one after another in the hour, then two that start together.
+	// One after another, then together
 	await cronAt(jakarta(TODAY, "08:00"));
 	await cronAt(jakarta(TODAY, "08:15"));
 	await Promise.all([
@@ -550,7 +528,7 @@ test("limit: each notification goes out at most once a Jakarta day, even if the 
 	]);
 	assert.equal(payloadsTo(device).length, 1);
 
-	// The reminder is its own notification, once; and the next day's digest goes out again.
+	// Reminder is its own notification
 	await Promise.all([
 		cronAt(jakarta(TODAY, "20:00")),
 		cronAt(jakarta(TODAY, "20:00")),
@@ -575,7 +553,7 @@ test("the line of the day is picked from the date, so every device gets the same
 	assert.equal(new Set(lines).size, 1, "every device got the same line");
 	assert.equal(lines[0], lineOfDay("digest", TODAY));
 
-	// The same date gives the same line however often it is asked, and the next day gives another.
+	// Same date, same line
 	let before = lineOfDay("digest", "2026-09-01");
 	for (let day = 2; day <= DIGEST_LINES.length * 2; day++) {
 		const date = `2026-09-${String(day).padStart(2, "0")}`;
@@ -596,7 +574,7 @@ test("a Worker without VAPID keys sends nothing and logs why, and sends the day'
 	const [line] = notifyLogs();
 	assert.equal(line?.outcome, "skipped");
 	assert.match(String(line?.reason), /VAPID/);
-	// Nothing was claimed, so keys set later send the day's notification.
+	// Late keys still send today
 	assert.equal(
 		db.prepare("SELECT COUNT(*) AS n FROM notification_sends").get()?.n,
 		0,
@@ -605,8 +583,6 @@ test("a Worker without VAPID keys sends nothing and logs why, and sends the day'
 	assert.equal(pushService.requests.length, 1);
 });
 
-// What a push service answers.
-// The path a device's endpoint has on the push service.
 const pathOf = (device: Device) =>
 	new URL(device.subscription.endpoint).pathname;
 const endpointsKept = () =>
@@ -647,7 +623,7 @@ test("a push service that fails or times out keeps the subscription, and the oth
 		1,
 		"the other device still got its push",
 	);
-	// The log names each failure: the host, the status (0 when none came) and the push service's reason.
+	// Host, status and reason logged
 	const [line] = notifyLogs();
 	assert.deepEqual(line?.failed, [
 		{ host: "web.push.apple.com", status: 500, reason: "Answered500" },
@@ -667,8 +643,7 @@ test("security: a push service's redirect is not followed", async () => {
 		Device,
 		Device,
 	];
-	// The push service answers 302 to another address, which would answer 201 if the Worker went there: the Worker only
-	// checked the host it was first sent to.
+	// Redirect to an answering address
 	const elsewhere = "/wpush/elsewhere";
 	pushService.redirects.set(pathOf(redirecting), elsewhere);
 	await cronAt(jakarta(TODAY, "08:00"));
@@ -677,7 +652,7 @@ test("security: a push service's redirect is not followed", async () => {
 		0,
 		"the redirect was followed",
 	);
-	// The redirect is a failed send: the subscription stays and the other device is still sent to.
+	// Failed send keeps the subscription
 	assert.equal(endpointsKept().length, 2);
 	assert.equal(payloadsTo(fine).length, 1);
 	const [line] = notifyLogs();
@@ -690,7 +665,7 @@ test("security: a push service's redirect is not followed", async () => {
 test("security: a stored subscription whose endpoint is on another host is refused with no request sent", async () => {
 	addEntries(TODAY, ["paper"]);
 	const fine = subscribeDevice();
-	// A row written past the route's check: the push service's stand-in answers any path, so a request would show.
+	// Row planted past route check
 	const planted = newDevice("https://example.org/wpush/planted");
 	db.prepare(
 		"INSERT INTO push_subscriptions (endpoint, p256dh, auth) VALUES (?, ?, ?)",
@@ -712,12 +687,10 @@ test("security: a stored subscription whose endpoint is on another host is refus
 	]);
 });
 
-// Cost on the free plan.
+// Free plan cost
 test("limit: sending to 4 subscriptions stays under 20 ms of CPU and 50 subrequests", async () => {
 	for (let n = 0; n < 4; n++) subscribeDevice();
-	// Pushes go to a stand-in fetch, so the measure holds the Worker's own work (encrypting, signing, its D1 calls) and
-	// not a local server's. Six days run one after another; the first warms Node's crypto and compiler up, and the
-	// median of the other five is the measure, so one slow run on a busy machine doesn't decide it.
+	// Median of five runs
 	const subrequests: string[] = [];
 	vi.stubGlobal("fetch", async (url: string) => {
 		subrequests.push(url);
@@ -737,8 +710,38 @@ test("limit: sending to 4 subscriptions stays under 20 ms of CPU and 50 subreque
 	assert.equal(subrequests.length, 6 * 4);
 	for (const line of notifyLogs()) {
 		assert.equal(line.delivered, 4);
-		// The pushes and the D1 statements are each a call from the Worker, and one run makes both.
 		assert.ok(4 + Number(line.queries) <= 50, `${line.queries} statements`);
 	}
 	assert.ok(median < 20, `${median} ms of CPU for 4 pushes`);
+});
+
+test("a run that finds zero subscribed devices releases the day's claim so a device added later still gets the notification", async () => {
+	addEntries(TODAY, ["paper"]);
+	await cronAt(jakarta(TODAY, "08:00"));
+	assert.equal(notifyLogs()[0]?.outcome, "skipped");
+	assert.equal(notifyLogs()[0]?.reason, "no devices");
+
+	const device = subscribeDevice();
+	await cronAt(jakarta(TODAY, "08:15"));
+	assert.equal(notifyLogs()[1]?.delivered, 1);
+	assert.equal(payloadsTo(device).length, 1);
+});
+
+test("a run where every push delivery fails with a server error releases the day's claim for the next retry", async () => {
+	addEntries(TODAY, ["paper"]);
+	const device = subscribeDevice();
+	pushService.answers.set(pathOf(device), 500);
+	await cronAt(jakarta(TODAY, "08:00"));
+	assert.equal(notifyLogs()[0]?.delivered, 0);
+
+	pushService.requests.length = 0;
+	pushService.answers.delete(pathOf(device));
+	await cronAt(jakarta(TODAY, "08:15"));
+	assert.equal(notifyLogs()[1]?.delivered, 1);
+	assert.equal(payloadsTo(device).length, 1);
+
+	await cronAt(jakarta(TODAY, "08:30"));
+	assert.equal(notifyLogs()[2]?.outcome, "skipped");
+	assert.equal(notifyLogs()[2]?.reason, "already sent today");
+	assert.equal(payloadsTo(device).length, 1);
 });

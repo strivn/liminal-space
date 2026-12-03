@@ -1,6 +1,3 @@
-// What scripts/deploy/build-site.ts writes for studied entries: a words file for each, a file for each character in
-// use, the licence files, and the index naming them, while the month files stay as they are. The script runs on a
-// copy of site/ (LIMINAL_SITE), once with a study file and once without.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -73,7 +70,6 @@ let folder: string;
 let withStudy: string;
 let without: string;
 
-// Build the copy of site/ with the given study file, or none, and return the page's folder.
 function buildPage(name: string, args: string[]): string {
 	const dist = path.join(folder, name);
 	execFileSync(
@@ -109,7 +105,6 @@ const page = (dist: string, file: string) =>
 const readPage = (dist: string, file: string) =>
 	fs.readFileSync(page(dist, file), "utf8");
 
-// The Make Me a Hanzi line for a character, read from the dictionary file itself.
 function dictionaryLine(character: string): string {
 	const line = fs
 		.readFileSync(DICTIONARY, "utf8")
@@ -156,7 +151,6 @@ test("a character's file keeps its name and content across builds, so browsers k
 		assert.equal(first.get(name), second.get(name));
 		assert.ok(first.get(name));
 	}
-	// The headers file tells browsers to keep a character's file for a year, and a words file not at all.
 	const headers = readPage(withStudy, "../_headers").split(/\n(?=\/)/);
 	const rulesFor = (file: string) =>
 		headers
@@ -200,7 +194,6 @@ test("a character's parts carry the meaning or sound role Make Me a Hanzi gives 
 			[etymology.semantic, "semantic"],
 		],
 	);
-	// A character that is not pictophonetic gives its parts no role.
 	const ideographic = charFile(studyFiles(linesOf([SCHOOL])), "学");
 	assert.ok(ideographic.parts.every((part) => part.role === undefined));
 });

@@ -1,8 +1,3 @@
-// Unit tests for the run and report commands of scripts/deploy/add-requests.ts, run as add.yml runs them: against stand-ins for
-// the site's request routes, arXiv and a news page on 127.0.0.1, with the scout's real scripts as its children. Nothing
-// here contacts a real site. One run handles four queued requests that each go their own way; the report runs and the
-// refused command lines start with it and are read by the tests below.
-// Requests that never answer run apart.
 import { execFile } from "node:child_process";
 import {
 	existsSync,
@@ -23,14 +18,12 @@ const SCRIPT = new URL("../../scripts/deploy/add-requests.ts", import.meta.url);
 const run = promisify(execFile);
 const TODAY = "2026-10-20";
 const LIMIT = "5000";
-// The published versions' https address; the run reads their pages from the stand-in (PUBLISHED_BASE).
 const PUBLISHER = "https://publisher.example.org";
 const WORK = mkdtempSync(join(tmpdir(), "liminal-unit-add-run-"));
 
 const fixture = (name: string) =>
 	readFileSync(new URL(`../fixtures/${name}`, import.meta.url), "utf8");
 
-// The saved arXiv API entries of the ids the stand-in has, as one feed.
 function feedFor(ids: string[]) {
 	const files: Record<string, string> = {
 		"2507.11473": "arxiv-2507.11473.xml",
@@ -52,7 +45,6 @@ function feedFor(ids: string[]) {
 	return `${head}${entries.join("\n")}\n</feed>\n`;
 }
 
-// A paper Crossref knows, without an abstract, and the one Semantic Scholar's stand-in gives every DOI.
 const PARROTS_DOI = "10.1145/3442188.3445922";
 const PARROTS_RECORD = {
 	title: ["Why Language Models Are Too Big, a Fixture Title"],
@@ -60,7 +52,6 @@ const PARROTS_RECORD = {
 	"container-title": ["Proceedings of the 2021 ACM Conference"],
 	published: { "date-parts": [[2021, 3, 1]] },
 };
-// The record Crossref keeps for the DOI of a paper added by its metadata: it has no journal, as an SSRN paper's has not.
 const SSRN_RECORD_DOI = "10.2139/ssrn.4685553";
 const SSRN_RECORD = {
 	title: ["Measuring Privacy Harms in Everyday Software"],
@@ -73,8 +64,6 @@ type Queued = { id: string; kind: "papers" | "links"; payload: unknown };
 type Item = { id: string; outcome: string; reason?: string };
 type Update = { id: string; status: string; result?: { items: Item[] } };
 
-// Stand-ins: the site's routes at /site (the queue, and what is reported), arXiv's API at /api, its HTML pages at /html
-// (none), and two news pages. A request whose address holds one of `hang` is never answered.
 async function standIn(queue: (base: string) => Queued[], hang: string[] = []) {
 	const updates: Update[] = [];
 	let address = "";
@@ -166,7 +155,6 @@ type Result = { code: number; stdout: string; stderr: string };
 
 let counter = 0;
 
-// A folder for one run, with a digests file holding `content`; the folder's paths.
 function setup(content: string) {
 	counter += 1;
 	const dir = join(WORK, `run-${counter}`);
@@ -176,7 +164,6 @@ function setup(content: string) {
 	return { dir: dir, digests: digests, results: join(dir, "results.json") };
 }
 
-// add-requests.ts with the stand-ins; `limit` is each script's time limit in milliseconds.
 async function addRequests(
 	dir: string,
 	args: string[],
@@ -232,7 +219,6 @@ const OLD_LINE = `digest(${JSON.stringify({
 	],
 })});\n`;
 
-// The entries of every line the digests file holds after its first.
 function appendedEntries(digests: string): Record<string, unknown>[] {
 	return readFileSync(digests, "utf8")
 		.trimEnd()
@@ -255,7 +241,6 @@ const newsLink = (url: string) => ({
 	url: url,
 });
 
-// A results file as run keeps it: one request with its items.
 function writeResults(file: string, items: { id: string; outcome: string }[]) {
 	writeFileSync(
 		file,
@@ -269,7 +254,7 @@ function writeResults(file: string, items: { id: string; outcome: string }[]) {
 	);
 }
 
-// ---- The runs ----
+// The runs
 
 type Handled = {
 	result: Result;
@@ -279,7 +264,6 @@ type Handled = {
 	base: string;
 };
 
-// One run over the queued requests, against a stand-in that never answers a request holding one of `hang`.
 async function handle(
 	queue: (base: string) => Queued[],
 	hang: string[] = [],
@@ -649,7 +633,6 @@ describe("the command line", () => {
 });
 
 describe("papers added by DOI", () => {
-	// A DOI whose characters mean something to a shell, and that Crossref doesn't know.
 	const SHELL_DOI = "doi:10.1000/x;touch$IFS$9pwned&&id";
 	const ALREADY = "doi:10.1234/already";
 	const SSRN_DOI = "doi:10.2139/ssrn.4685553";
@@ -666,8 +649,6 @@ describe("papers added by DOI", () => {
 		result: Result;
 	};
 
-	// One request holding two arXiv and DOI papers, a paper by its metadata whose DOI opens its page, one whose title
-	// has shell characters in it, and one whose page holds neither its title nor its author.
 	beforeAll(async () => {
 		const stand = await standIn((base) => [
 			{
@@ -749,7 +730,6 @@ describe("papers added by DOI", () => {
 		const entry = appended().find((one) => one.id === `doi:${PARROTS_DOI}`);
 		expect(entry?.title).toBe(PARROTS_RECORD.title[0]);
 		expect(entry?.ad_hoc).toBe(true);
-		// A DOI full of shell characters was asked of Crossref as one name and ran nothing.
 		expect(item(SHELL_DOI)?.outcome).toBe("failed");
 		expect(existsSync(join(ran.dir, "pwned"))).toBe(false);
 	});
@@ -790,7 +770,6 @@ describe("papers added by DOI", () => {
 		expect(item(`${ran.base}/page/quoted`)?.outcome).toBe("added");
 		const entries = appended();
 		expect(entries.find((one) => one.id === SSRN_DOI)?.ad_hoc).toBe(true);
-		// The title came through a file, as written, and ran nothing.
 		expect(entries.find((one) => one.title === QUOTED_TITLE)?.id).toBe(
 			`url:${ran.base}/page/quoted`,
 		);
@@ -803,7 +782,6 @@ describe("papers added by DOI", () => {
 		expect(
 			JSON.parse(readFileSync(join(WORK, claimFiles[0] ?? ""), "utf8")).title,
 		).toBe(PAPER_TITLE);
-		// The title with quotes and $() reached paper.ts as data in its own file, never in an argument.
 		const quotedFiles = files.filter((name) =>
 			name.endsWith("r10-paper-2.json"),
 		);
@@ -811,7 +789,6 @@ describe("papers added by DOI", () => {
 		expect(
 			JSON.parse(readFileSync(join(WORK, quotedFiles[0] ?? ""), "utf8")).title,
 		).toBe(QUOTED_TITLE);
-		// A paper with a DOI links to the DOI's address.
 		expect(entries.find((one) => one.id === SSRN_DOI)?.url).toBe(
 			`https://doi.org/${SSRN_DOI.slice("doi:".length)}`,
 		);
@@ -842,7 +819,6 @@ describe("papers added by DOI", () => {
 		expect(step).toMatch(
 			/SEMANTIC_SCHOLAR_API_KEY: \$\{\{ secrets\.SEMANTIC_SCHOLAR_API_KEY \}\}/,
 		);
-		// The step's command, run on the file the handle step wrote.
 		const command = step.match(/run: (node \S+ site\/digests\.js)\n/)?.[1];
 		expect(command).toBeDefined();
 		const [, script] = (command ?? "").split(" ");
@@ -879,7 +855,6 @@ describe("papers added by DOI", () => {
 		expect(handle).toBeGreaterThan(-1);
 		expect(topics).toBeGreaterThan(handle);
 		expect(push).toBeGreaterThan(topics);
-		// The step's command, run on the file the handle step wrote.
 		const command = workflow
 			.slice(topics, push)
 			.match(/run: (node \S+ site\/digests\.js)\n/)?.[1];
@@ -907,8 +882,6 @@ describe("a published version given by hand", () => {
 	const TITLE = "Measuring Privacy Harms in Everyday Software";
 	const QUOTED_PUBLISHED_TITLE = 'Say "hi" to $(touch pwned) and `id`';
 
-	// One request with two papers by their metadata, each with a published version: one whose page holds the title and
-	// the first author, and one whose page holds neither.
 	test("a published version given by hand fills the stored paper it belongs to", async () => {
 		const stand = await standIn((base) => [
 			{
@@ -965,7 +938,6 @@ describe("a published version given by hand", () => {
 			outcome: "added",
 		});
 
-		// A published version whose page lacks the paper refuses the paper, which is reported with the check that failed.
 		const refused = items.find((one) => one.id === `${stand.base}/page/quoted`);
 		expect(refused?.outcome).toBe("failed");
 		expect(refused?.reason).toContain("published version title check");
@@ -973,4 +945,41 @@ describe("a published version given by hand", () => {
 			false,
 		);
 	}, 120_000);
+});
+
+test("add.yml skips enrichment, push and study when handle finishes with zero added items", () => {
+	const workflow = readFileSync(
+		new URL("../../.github/workflows/add.yml", import.meta.url),
+		"utf8",
+	);
+	const stepOf = (name: string) => {
+		const header = `      - name: ${name}\n`;
+		const from = workflow.indexOf(header);
+		expect(from, `missing step: ${name}`).toBeGreaterThan(-1);
+		const next = workflow.indexOf("\n      - ", from + header.length);
+		const deploy = workflow.indexOf("\n  deploy:\n", from + header.length);
+		const end = [next, deploy, workflow.length]
+			.filter((at) => at > -1)
+			.reduce((a, b) => Math.min(a, b));
+		return workflow.slice(from, end);
+	};
+
+	for (const name of [
+		"Fill in the DOI papers' abstracts",
+		"Add OpenAlex topics to the added papers",
+		"Find the added papers' published and preprint versions",
+		"Push the added entries",
+	]) {
+		const step = stepOf(name);
+		expect(step).toMatch(
+			/\n {8}if: [^\n]*steps\.handle\.outputs\.added != '0'/,
+		);
+		expect(step).not.toContain("steps.handle.outputs.handled");
+	}
+	expect(stepOf("Report each request's result")).toMatch(
+		/\n {8}if: always\(\) && steps\.handle\.outcome != 'skipped'\n/,
+	);
+	expect(stepOf("Study the added Chinese entries")).toMatch(
+		/\n {8}if: [^\n]*steps\.push\.outcome == 'success'/,
+	);
 });

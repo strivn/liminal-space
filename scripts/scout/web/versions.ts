@@ -1,8 +1,4 @@
-// Find papers' published and preprint versions.
-// Usage: node scripts/scout/web/versions.ts <digests file>         today's papers
-//        node scripts/scout/web/versions.ts <digests file> --all   every paper missing a version
-// Tests set CROSSREF_API, OPENALEX_API, DOI_BASE, VERSIONS_BASE (where the versions' pages are read from),
-// VERSIONS_TIMEOUT_MS and VERSIONS_PAUSE_MS.
+// Find published and preprint versions
 import { setTimeout as sleep } from "node:timers/promises";
 import { isArxivId, normalizeId } from "../../../shared/arxiv-id.ts";
 import {
@@ -21,6 +17,7 @@ import { normaliseTitle, titlesMatch } from "../plan/title-match.ts";
 import {
 	crossrefApi,
 	doiBase,
+	doiPath,
 	firstMeta,
 	metaTags,
 	metaValues,
@@ -33,10 +30,8 @@ const PAGE_TIMEOUT_MS = 15_000;
 const PAUSE_MS = Number(
 	process.env.VERSIONS_PAUSE_MS ?? CONSTANTS.burstDelayMs,
 );
-// After this long no new paper is started; scout.yml gives the step more time than this.
 const BUDGET_MS = 30 * 60_000;
 const MAX_ANSWER_BYTES = 5 * 1024 * 1024;
-// Pages tried per paper, so one paper costs a bounded number of requests.
 const MAX_LOCATIONS = 4;
 const OPENALEX_SELECT = "title,doi,locations,authorships";
 const FIELDS = ["camera_ready", "camera_ready_pdf", "preprint"] as const;
@@ -50,7 +45,6 @@ const SSRN_ADDRESS =
 const DOI_ADDRESS = /^https?:\/\/(?:dx\.)?doi\.org\//i;
 const DOI_SHAPE = /^10\.[^\s\p{Cc}]+\/[^\s\p{Cc}]+$/u;
 
-// A preprint server's copy of a paper.
 export type Preprint = {
 	server: string;
 	url: string;
@@ -58,14 +52,12 @@ export type Preprint = {
 	doi?: string;
 };
 
-// What was found for one paper; each field only when found.
 export type Versions = {
 	camera_ready?: { url: string; venue: string; from: string; doi?: string };
 	camera_ready_pdf?: string;
 	preprint?: Preprint;
 };
 
-// What a version's own page says about the paper.
 type VersionPage = {
 	title: string | null;
 	authors: string[];
@@ -73,7 +65,6 @@ type VersionPage = {
 	venue: string | null;
 };
 
-// An address that may be stored: https, within the cap, not local.
 function storable(url: unknown): url is string {
 	if (!isHttpsUrl(url) || url.length > FIELD_CAPS.url) {
 		return false;
@@ -82,7 +73,6 @@ function storable(url: unknown): url is string {
 	return host !== undefined && !isLocalHost(host);
 }
 
-// A name's words without accents or case.
 function nameWords(name: string) {
 	return name
 		.normalize("NFKD")
@@ -92,12 +82,10 @@ function nameWords(name: string) {
 		.filter((word) => word !== "");
 }
 
-// "Given Family" or "Family, Given" as its surname.
 function surnameOf(name: string) {
 	return nameWords(name.split(",")[0] ?? "").at(-1);
 }
 
-// True when a title and the authors name the entry's paper.
 function sameWork(entry: JsonObject, title: unknown, authors: string[]) {
 	if (typeof entry.title !== "string" || typeof title !== "string") {
 		return false;
@@ -113,7 +101,6 @@ function sameWork(entry: JsonObject, title: unknown, authors: string[]) {
 	return surname !== undefined && authors.flatMap(nameWords).includes(surname);
 }
 
-// A page's address as read: under VERSIONS_BASE when a test sets it.
 function pageAddress(url: string) {
 	const base = process.env.VERSIONS_BASE;
 	if (!base) {
@@ -123,7 +110,6 @@ function pageAddress(url: string) {
 	return new URL(address.pathname + address.search, base).href;
 }
 
-// An answer's text and final address, or null with the reason printed.
 async function fetchText(url: string, maxBytes = MAX_ANSWER_BYTES) {
 	const answer = await request(url, {
 		timeoutMs: Number(process.env.VERSIONS_TIMEOUT_MS || PAGE_TIMEOUT_MS),
@@ -178,7 +164,6 @@ function readPage(html: string, pageUrl: string): VersionPage {
 	};
 }
 
-// A version's page, once it names the entry's paper.
 async function versionPage(entry: JsonObject, url: string) {
 	const answer = await fetchText(pageAddress(url));
 	if (answer === null) {
@@ -192,21 +177,14 @@ async function versionPage(entry: JsonObject, url: string) {
 	return page;
 }
 
-// A DOI as a path: each part escaped, so "#" and "?" never end it.
-function doiPath(doi: string) {
-	return doi.split("/").map(encodeURIComponent).join("/");
-}
-
-// Crossref's record for a DOI.
-async function crossrefRecord(doi: string) {
-	const answer = await fetchJson(`${crossrefApi()}/works/${doiPath(doi)}`);
+async function crossrefRecord(path: string) {
+	const answer = await fetchJson(`${crossrefApi()}/works/${path}`);
 	if (!isJsonObject(answer) || !isJsonObject(answer.message)) {
 		return null;
 	}
 	return answer.message;
 }
 
-// The PDF address in a Crossref record's links, the version of record first.
 function crossrefPdf(record: JsonObject) {
 	const links = Array.isArray(record.link)
 		? record.link.filter(isJsonObject)
@@ -240,7 +218,6 @@ function arxivPreprint(id: string): Preprint {
 	};
 }
 
-// A preprint with its DOI, when it has one.
 function withDoi(preprint: Preprint, doi: string | undefined): Preprint {
 	if (doi === undefined || !DOI_SHAPE.test(doi)) {
 		return preprint;
@@ -248,7 +225,6 @@ function withDoi(preprint: Preprint, doi: string | undefined): Preprint {
 	return { ...preprint, doi: doi };
 }
 
-// The preprint a Crossref posted-content record is, carrying the paper's own DOI.
 function recordPreprint(doi: string, record: JsonObject): Preprint | null {
 	const ssrn = doi.match(SSRN_DOI)?.[1];
 	if (ssrn !== undefined) {
@@ -269,20 +245,17 @@ function recordPreprint(doi: string, record: JsonObject): Preprint | null {
 	return withDoi({ server: server.slice(0, FIELD_CAPS.source), url: url }, doi);
 }
 
-// A location's addresses.
 function addressesOf(location: JsonObject) {
 	return [location.landing_page_url, location.pdf_url, location.doi]
 		.filter((value) => typeof value === "string")
 		.map((value) => value.replace(DOI_ADDRESS, "https://doi.org/"));
 }
 
-// A location's own DOI.
 function locationDoi(location: JsonObject) {
 	const doi = String(location.doi).replace(DOI_ADDRESS, "");
 	return DOI_SHAPE.test(doi) ? doi : undefined;
 }
 
-// The first id a location's addresses name under a pattern.
 function idAt(location: JsonObject, patterns: RegExp[]) {
 	for (const address of addressesOf(location)) {
 		for (const pattern of patterns) {
@@ -295,7 +268,6 @@ function idAt(location: JsonObject, patterns: RegExp[]) {
 	return undefined;
 }
 
-// The arXiv or SSRN copy among a work's locations, arXiv first, with the DOI its location lists.
 function locationsPreprint(locations: JsonObject[]): Preprint | null {
 	for (const location of locations) {
 		const id = idAt(location, [ARXIV_ADDRESS, ARXIV_DOI]);
@@ -312,7 +284,6 @@ function locationsPreprint(locations: JsonObject[]): Preprint | null {
 	return null;
 }
 
-// True for a location that is a preprint server's or the paper's own DOI page.
 function isOwnLocation(location: JsonObject, ownDoi: string) {
 	return addressesOf(location).some(
 		(address) =>
@@ -324,7 +295,7 @@ function isOwnLocation(location: JsonObject, ownDoi: string) {
 	);
 }
 
-// Locations that may hold a published version, journals and conferences before repositories.
+// Journals and conferences before repositories
 function publishedLocations(locations: JsonObject[], ownDoi: string) {
 	const candidates = locations
 		.filter((location) => !isOwnLocation(location, ownDoi))
@@ -336,7 +307,6 @@ function publishedLocations(locations: JsonObject[], ownDoi: string) {
 	return candidates.sort((a, b) => rank(a) - rank(b)).slice(0, MAX_LOCATIONS);
 }
 
-// OpenAlex's work for a DOI, once it names the entry's paper.
 async function openalexWork(entry: JsonObject, doi: string) {
 	const api = process.env.OPENALEX_API || "https://api.openalex.org";
 	const url = `${api}/works?filter=doi:${encodeURIComponent(doi)}&per_page=1&select=${OPENALEX_SELECT}`;
@@ -367,7 +337,6 @@ async function openalexWork(entry: JsonObject, doi: string) {
 	return { url: url, locations: locations };
 }
 
-// The published version among a work's locations: its page, venue and PDF.
 async function publishedVersion(
 	entry: JsonObject,
 	ownDoi: string,
@@ -400,7 +369,6 @@ async function publishedVersion(
 	return {};
 }
 
-// One paper's versions, from Crossref, OpenAlex and the versions' own pages.
 export async function findVersions(entry: JsonObject): Promise<Versions> {
 	const found: Versions = {};
 	const id = typeof entry.id === "string" ? entry.id : "";
@@ -412,17 +380,22 @@ export async function findVersions(entry: JsonObject): Promise<Versions> {
 	}
 	let isPreprint = false;
 	if (doi !== null) {
-		const record = await crossrefRecord(doi);
+		const path = doiPath(doi);
+		const record = path === null ? null : await crossrefRecord(path);
 		if (record?.type === "posted-content") {
 			isPreprint = true;
 			const preprint = recordPreprint(doi, record);
 			if (entry.preprint === undefined && preprint !== null) {
 				found.preprint = preprint;
 			}
-		} else if (record !== null && entry.camera_ready_pdf === undefined) {
+		} else if (
+			path !== null &&
+			record !== null &&
+			entry.camera_ready_pdf === undefined
+		) {
 			const pdf =
 				crossrefPdf(record) ??
-				(await versionPage(entry, `${doiBase()}/${doiPath(doi)}`))?.pdf;
+				(await versionPage(entry, `${doiBase()}/${path}`))?.pdf;
 			if (storable(pdf)) {
 				found.camera_ready_pdf = pdf;
 			}
@@ -449,6 +422,7 @@ export async function findVersions(entry: JsonObject): Promise<Versions> {
 	if (
 		isJsonObject(held) &&
 		entry.camera_ready_pdf === undefined &&
+		found.camera_ready_pdf === undefined &&
 		storable(held.url)
 	) {
 		const pdf = (await versionPage(entry, held.url))?.pdf;
@@ -459,7 +433,6 @@ export async function findVersions(entry: JsonObject): Promise<Versions> {
 	return found;
 }
 
-// True for a paper that may lack a version.
 function wantsVersions(entry: JsonObject) {
 	if (entry.type !== "paper" || typeof entry.id !== "string") {
 		return false;
@@ -470,7 +443,6 @@ function wantsVersions(entry: JsonObject) {
 	return entry.id.startsWith("doi:") && entry.preprint === undefined;
 }
 
-// True for a paper with a DOI or an arXiv id, which Crossref or OpenAlex answers for.
 function isLookedUp(entry: JsonObject) {
 	const id = String(entry.id).toLowerCase();
 	return id.startsWith("doi:") || id.startsWith("arxiv:");
@@ -503,7 +475,7 @@ async function main(args: string[]) {
 			}
 		}
 	}
-	// Newest first, so the budget runs out on the oldest.
+	// Budget runs out on oldest
 	targets.sort((a, b) => b.date.localeCompare(a.date));
 	const budget = Number(process.env.VERSIONS_BUDGET_MS || BUDGET_MS);
 	const started = Date.now();

@@ -1,8 +1,6 @@
-// scripts/lib/http.ts connects to the address its guard checked, never to a second DNS answer.
 import { afterEach, expect, test, vi } from "vitest";
 import { closeServers, serveUnlisted } from "./local-server.ts";
 
-// The guard's lookup sees "localhost" as a public address; the system resolver still says 127.0.0.1.
 vi.mock("node:dns/promises", async (original) => {
 	const actual = await original<typeof import("node:dns/promises")>();
 	return {

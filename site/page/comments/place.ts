@@ -1,18 +1,15 @@
-// The comment column's cards, lined up with what they comment on.
+// Lines cards up with text
 
 import type { CommentView } from "../comment-board.ts";
 import { stackTops } from "../comments.ts";
 
-// Px between comment cards that would overlap.
 const CARD_GAP = 8;
 
-// What placing the cards needs from the board.
 export type PlacingNeeds = {
 	views: () => Iterable<CommentView>;
 	articleOf: (view: CommentView) => HTMLElement;
 };
 
-// The anchor's top, title unstuck.
 function naturalTop(anchor: Element): number {
 	const top = anchor.getBoundingClientRect().top;
 	const title = anchor.closest(".entry__title");
@@ -30,7 +27,7 @@ export function createPlacing(needs: PlacingNeeds): {
 } {
 	const views = needs.views;
 	const articleOf = needs.articleOf;
-	// Re-place when a card resizes.
+	// Re-place when a card resizes
 	const watched = new Set<Element>();
 	let resizes: ResizeObserver | null = null;
 
@@ -49,7 +46,6 @@ export function createPlacing(needs: PlacingNeeds): {
 		}
 	}
 
-	// Stack column cards in page order.
 	function placeAll() {
 		const shown: CommentView[] = [];
 		for (const view of views()) {
@@ -62,7 +58,7 @@ export function createPlacing(needs: PlacingNeeds): {
 				? -1
 				: 1,
 		);
-		// Last card's bottom, page coordinates.
+		// Last card's bottom, page coordinates
 		let floor = Number.NEGATIVE_INFINITY;
 		const all: Element[] = [];
 		for (const view of shown) {
@@ -88,7 +84,7 @@ export function createPlacing(needs: PlacingNeeds): {
 		watch(all);
 	}
 
-	// One placing per batch of redraws.
+	// One placing per batch
 	let pending = false;
 	function placeSoon() {
 		if (pending) return;

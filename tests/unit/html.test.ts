@@ -1,7 +1,3 @@
-// Unit tests for scripts/lib/html.ts tagsNamed, the one-pass tag reader describe.ts, proceedings.ts and figure.ts share,
-// and for figure.ts's readers on pages that repeat an opening tag and never close one
-// (reading a page's tags takes time in proportion to the page; the
-// 2 MB pages of describe.ts, proceedings.ts and "<figure " are the cases).
 import assert from "node:assert/strict";
 import { test } from "vitest";
 import { htmlToText, tagsNamed } from "../../scripts/lib/html.ts";
@@ -63,8 +59,6 @@ test("the tag reader given no names returns every tag, but no comment or doctype
 	);
 });
 
-// A quote left open in one tag swallows what follows; the tags after it are still found, as the regular expression
-// this reader replaces found them.
 test("after a quote that never closes, the tag reader still finds the next tag", () => {
 	const html = '<meta content="unclosed> <meta name="description" content="x">';
 
@@ -74,12 +68,9 @@ test("after a quote that never closes, the tag reader still finds the next tag",
 	);
 });
 
-// 400 KB, where a reader whose time grows with the square of the page takes seconds, and one that reads in one pass a
-// few milliseconds.
 const PAGE_BYTES = 400 * 1024;
 const LIMIT_MS = 250;
 
-// The time `read` takes on a page that repeats `unit`.
 function timeOn(unit: string, read: (page: string) => unknown): number {
 	const page = unit.repeat(Math.ceil(PAGE_BYTES / unit.length));
 	const started = performance.now();
@@ -97,7 +88,6 @@ test("security: the tag reader reads 400 KB of tags that never close in under 25
 	assert.ok(ms < LIMIT_MS, `took ${Math.round(ms)} ms`);
 });
 
-// Where each repeated piece sits in an arXiv page: by itself, inside a figure, inside Figure 1's caption, or after it.
 const BASE = "https://arxiv.org/html/2507.11473v1";
 const FIGURE_SHAPES: [string, string, (repeated: string) => string][] = [
 	["comments that never close", "<!-- ", (repeated) => repeated],
@@ -147,4 +137,13 @@ test("text from HTML: an encoded &lt;b&gt; stays visible as <b> instead of being
 		htmlToText("<p>&lt;b&gt; tags &amp; more</p>"),
 		"<b> tags & more",
 	);
+});
+
+test("a page of 200,000 unclosed tags is stripped in under one second", () => {
+	const html = `<p>kept</p>${"<".repeat(200_000)}`;
+	const started = performance.now();
+	const text = htmlToText(html);
+
+	assert.ok(performance.now() - started < 1000, "stripped in under 1 second");
+	assert.equal(text, `kept${"<".repeat(200_000)}`);
 });

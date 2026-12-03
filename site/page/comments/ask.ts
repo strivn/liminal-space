@@ -1,4 +1,4 @@
-// A thread's question to Claude: asking, the reply as it streams in, and a refusal with Retry.
+// Asks Claude about a thread
 
 import { ASK_MESSAGES } from "../../../shared/owner-protocol.ts";
 import { askClaude } from "../claude-ask.ts";
@@ -9,7 +9,6 @@ import { linkAddresses, typeset } from "../typeset.ts";
 import { foldButton } from "./cards.ts";
 import { questionOf } from "./passage.ts";
 
-// What the asks need from the board. `replyBox` draws Claude's reply with the board's Markdown renderer.
 export type AsksNeeds = {
 	store: CommentStore;
 	drawEntry: (entryId: string) => void;
@@ -39,8 +38,6 @@ export function createAsks(needs: AsksNeeds): {
 	const notice = needs.notice;
 	const replyBox = needs.replyBox;
 
-	// Ask Claude about a thread whose last comment the site holds: the thread shows the reply as it streams in, then
-	// reads the site's state again for the reply the Worker saved. A refusal stays in the thread with its reason.
 	async function askAbout(entryId: string, threadId: string) {
 		const outcome = await askClaude(entryId, threadId, (soFar) => {
 			const ask = store.asks.get(threadId);
@@ -53,7 +50,7 @@ export function createAsks(needs: AsksNeeds): {
 			drawEntry(entryId);
 			return;
 		}
-		// The reply stays drawn as it streamed until the saved one replaces it.
+		// Streamed reply stays drawn
 		store.asks.set(threadId, {
 			kind: "answering",
 			text: outcome.text,
@@ -68,7 +65,6 @@ export function createAsks(needs: AsksNeeds): {
 		drawEntry(entryId);
 	}
 
-	// Ask again for a thread whose answer failed.
 	function retryAsk(entryId: string, threadId: string) {
 		store.asks.set(threadId, { kind: "answering", text: "", done: false });
 		drawEntry(entryId);
@@ -77,9 +73,6 @@ export function createAsks(needs: AsksNeeds): {
 		);
 	}
 
-	// What a thread says about its question to Claude, or null. An answer being written shows until the saved reply is
-	// the thread's last comment. A refusal shows while the question is still the last comment; a question the page
-	// never asked about (one a reload brought back, or another device wrote) counts as a failed answer.
 	function askOf(thread: Thread): Ask | null {
 		const known = store.asks.get(thread.id);
 		if (questionOf(thread) === null) {
@@ -93,8 +86,6 @@ export function createAsks(needs: AsksNeeds): {
 		return { kind: "refused", refusal: "failed" };
 	}
 
-	// Write what a thread says about its question into `node`: the note and the reply so far, or the reason it was
-	// refused, with Retry when Claude failed.
 	function fillAsk(
 		node: HTMLElement,
 		entryId: string,
@@ -123,7 +114,7 @@ export function createAsks(needs: AsksNeeds): {
 			);
 		}
 		if (ask.text === "") return;
-		// Math is typeset once the reply is whole: a formula cut in two by a piece boundary would only be drawn wrong.
+		// Typeset only the whole reply
 		const reply = replyBox("comment-ask__text", ask.text);
 		if (ask.done) {
 			typeset(reply);
@@ -139,7 +130,6 @@ export function createAsks(needs: AsksNeeds): {
 		);
 	}
 
-	// Draw the reply so far into the thread's answering note wherever it shows, without drawing the entry again.
 	function showAsk(entryId: string, threadId: string) {
 		const ask = store.asks.get(threadId);
 		const nodes = document.querySelectorAll(

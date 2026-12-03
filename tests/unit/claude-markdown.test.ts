@@ -1,9 +1,7 @@
 // @vitest-environment jsdom
-// Claude's reply drawn from Markdown: what holds that the reader can't see.
 import { describe, expect, test } from "vitest";
 import { renderClaudeMarkdown } from "../../site/page/claude-markdown.ts";
 
-// The reply drawn into a page element, as the thread draws it.
 function drawn(reply: string): HTMLElement {
 	const box = document.createElement("div");
 	box.append(renderClaudeMarkdown(reply));
@@ -17,7 +15,6 @@ describe("what a reply may draw", () => {
 			`Here: ![chart](${address})\n\n<img src="${address}" onerror="alert(1)">`,
 		);
 		expect(box.querySelector("img")).toBeNull();
-		// No node carries the address as something a browser loads.
 		for (const node of box.querySelectorAll("*")) {
 			for (const attribute of ["src", "srcset", "data", "poster", "style"]) {
 				expect(node.hasAttribute(attribute)).toBe(false);

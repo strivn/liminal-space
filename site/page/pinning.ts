@@ -1,4 +1,3 @@
-// Which post a phone reader is on, so its title and buttons pin. Values are screen pixels.
 import { el, targetElement } from "./dom.ts";
 
 export type PostBox = {
@@ -9,7 +8,6 @@ export type PostBox = {
 	rowTop: number;
 };
 
-// The last post whose title is under the bar and whose end is below it, or null.
 export function postBeingRead(
 	posts: PostBox[],
 	barBottom: number,
@@ -22,7 +20,6 @@ export function postBeingRead(
 	return reading;
 }
 
-// How far the post's end pushes the pinned title up (0 or less).
 export function pinnedTitleOffset(
 	postBottom: number,
 	barBottom: number,
@@ -31,7 +28,6 @@ export function pinnedTitleOffset(
 	return Math.min(0, postBottom - (barBottom + height));
 }
 
-// Whether the post's own row is still below the pinned spot.
 export function pinnedRow(
 	post: PostBox | null,
 	rowTop: number,
@@ -41,7 +37,6 @@ export function pinnedRow(
 	return post !== null && rowTop > viewportHeight - rowHeight;
 }
 
-// Whether a new post's pinned row slides up from below the screen.
 export function slidesIn(
 	previous: string | null,
 	next: string | null,
@@ -51,15 +46,12 @@ export function slidesIn(
 	return next !== null && next !== previous && rowTop > viewportHeight;
 }
 
-// How far above the screen the observed band reaches, in px.
+// Reaches above any page
 const BAND_ABOVE = 10_000_000;
-// How long a new post's row takes to slide up, in ms.
 const SLIDE_MS = 150;
 
-// What pinning acts on: the page's entries in `main`, and the phone bar they scroll under.
 export type PinParts = { main: HTMLElement; bar: HTMLElement };
 
-// The box of a post on screen: the article, its title and, when it has one, its row of buttons.
 function measure(article: HTMLElement): PostBox {
 	const box = article.getBoundingClientRect();
 	const title = article.querySelector(".entry__title");
@@ -74,7 +66,6 @@ function measure(article: HTMLElement): PostBox {
 	};
 }
 
-// Pin the title and the button row of the post being read, found as ringDayInView finds the day; returns the row.
 export function pinReading(parts: PinParts, signal: AbortSignal): HTMLElement {
 	const title = el("div", {
 		class: "pinned-title",
@@ -92,18 +83,17 @@ export function pinReading(parts: PinParts, signal: AbortSignal): HTMLElement {
 	document.body.append(title, row);
 
 	const tracked = new Set<Element>();
-	let line = 0; // the bar's bottom edge on screen
+	let line = 0;
 	let titleHeight = 0;
-	let rowHeight = 0; // the pinned row's height, from style.css
+	let rowHeight = 0;
 	let reading: HTMLElement | null = null;
-	let offset = Number.NaN; // where the pinned title was last put, NaN before it is put
-	let shown: string | null = null; // the post whose buttons the row shows, or null while it is hidden
-	let following: MutationObserver | null = null; // keeps the row like the shown post's own
+	let offset = Number.NaN;
+	let shown: string | null = null;
+	let following: MutationObserver | null = null;
 
 	const articles = () =>
 		Array.from(parts.main.querySelectorAll<HTMLElement>("article.entry"));
 
-	// Show a copy of the post's rail in the row, out of the keyboard's way.
 	const copyRail = (rail: Element) => {
 		const copy = rail.cloneNode(true);
 		if (!(copy instanceof HTMLElement)) return;
@@ -121,7 +111,6 @@ export function pinReading(parts: PinParts, signal: AbortSignal): HTMLElement {
 		shown = null;
 	};
 
-	// Pin the post's row, sliding up when a new post takes over from below the screen.
 	const pinRow = (post: PostBox, rail: Element) => {
 		if (shown === post.key) return;
 		const slides = slidesIn(shown, post.key, post.rowTop, window.innerHeight);
@@ -143,7 +132,6 @@ export function pinReading(parts: PinParts, signal: AbortSignal): HTMLElement {
 			});
 	};
 
-	// Put the pinned title where the reader's post leaves it, and the row where the post's own has not yet come.
 	const follow = () => {
 		if (reading === null) return;
 		const post = measure(reading);
@@ -161,7 +149,6 @@ export function pinReading(parts: PinParts, signal: AbortSignal): HTMLElement {
 		else if (shown !== null) hideRow();
 	};
 
-	// Find the post being read and show its title.
 	const choose = () => {
 		const found = articles();
 		const index = postBeingRead(found.map(measure), line);
@@ -206,7 +193,6 @@ export function pinReading(parts: PinParts, signal: AbortSignal): HTMLElement {
 	for (const article of articles()) track(article);
 	let observer = watch();
 
-	// An older day drawn later brings posts the observer has not seen.
 	const arrivals = new MutationObserver((records) => {
 		let added = false;
 		for (const record of records) {
@@ -228,7 +214,6 @@ export function pinReading(parts: PinParts, signal: AbortSignal): HTMLElement {
 	});
 	arrivals.observe(parts.main, { childList: true, subtree: true });
 
-	// A press on a button of the row is a press on the same button of the post.
 	row.addEventListener(
 		"click",
 		(event) => {

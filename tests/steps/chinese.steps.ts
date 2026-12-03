@@ -1,4 +1,3 @@
-// Chinese entries and their word tooltips: the entry the digest holds, and what a reader sees when the mouse rests on a word.
 import { expect, type Locator, type Page } from "@playwright/test";
 import type { StudyPiece, StudyWord } from "../../shared/study-protocol.ts";
 import {
@@ -12,7 +11,6 @@ import {
 } from "./world.ts";
 
 const ENTRY_URL = "https://example.com/news/valuation-410-billion";
-// A word's meaning waits this long after the hover; a step allows the tooltip's own fade on top of it.
 const MEANING_WAIT_MS = 1000;
 
 function word(
@@ -33,7 +31,6 @@ function word(
 	};
 }
 
-// The words of the one Chinese title the scenarios use, as the daily job would prepare them.
 const TITLE = "估值 410 亿美元，贝佐斯打造「物理世界的 OpenAI」";
 const TITLE_PIECES: StudyPiece[] = [
 	word("估值", ["gū", "zhí"], "valuation"),
@@ -80,14 +77,12 @@ function chineseOf(world: World): ChineseEntry {
 	return world.chinese;
 }
 
-// The Chinese entry's title on a page.
 function chineseTitle(page: Page, world: World): Locator {
 	return page
 		.locator(`article.entry[id="${chineseOf(world).entry.id}"]`)
 		.locator(".entry__title");
 }
 
-// Where `text` is drawn inside `field`, as a point in the window.
 async function centreOf(field: Locator, text: string) {
 	await field.scrollIntoViewIfNeeded();
 	return field.evaluate((element, wanted) => {
@@ -105,7 +100,6 @@ async function centreOf(field: Locator, text: string) {
 	}, text);
 }
 
-// The tooltip's word, and the box of one character in it.
 const tooltip = (page: Page) => page.locator(".study-tip");
 const character = (page: Page, text: string) =>
 	page.locator(".study-char", {
@@ -137,7 +131,7 @@ Then(
 		const shownPinyin = tooltip(page).locator(".study-tip__pinyin");
 		await expect.soft(shownWord).toHaveText(text);
 		await expect.soft(shownPinyin).toHaveText(pinyin);
-		// Both boxes in one frame.
+		// Both boxes in one frame
 		const [wordBottom, pinyinTop] = await tooltip(page).evaluate((tip) => [
 			tip.querySelector(".study-tip__word")?.getBoundingClientRect().bottom ??
 				0,
@@ -173,7 +167,6 @@ Then(
 			await expect
 				.soft(block.locator(".study-char__pinyin"))
 				.toHaveText(pinyin ?? "");
-			// A drawn character is an SVG with its strokes in the box.
 			await expect
 				.soft(block.locator(".study-strokes svg path").first())
 				.toBeAttached();
@@ -227,7 +220,6 @@ When(
 			.locator(".entry__title");
 		const point = await centreOf(title, "Paper");
 		await page.mouse.move(point.x, point.y);
-		// One frame later: a tooltip, if one were coming, has had the move to start from.
 		await page.evaluate(
 			() => new Promise((done) => requestAnimationFrame(() => done(null))),
 		);
@@ -243,7 +235,6 @@ When(
 	"the visitor clicks {string} in the Chinese entry's title",
 	async ({ world, browser }, text: string) => {
 		const page = await pageOf(world, browser, "visitor");
-		// The article itself is another site's: a stand-in answers.
 		await page.route(chineseOf(world).entry.url, (route) =>
 			route.fulfill({
 				status: 200,

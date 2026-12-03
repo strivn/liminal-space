@@ -1,6 +1,3 @@
-/* Heatmap: one 14px square per day, 3px apart, each week a column from Monday down, then a row of week crowns and the
-   caption. 13 columns at most (a week that starts mid-column), 218px, inside the 220px sidebar. Shown only in the
-   sidebar (above). */
 .heatmap {
 	flex: none;
 	display: none;
@@ -16,13 +13,11 @@
 	border: 0;
 	border-radius: 0;
 }
-/* The heatmap's squares have soft corners; the phone's strip squares (outside .heatmap) keep theirs. */
 .heatmap .heatmap__day {
 	display: grid;
 	place-items: center;
 	border-radius: 3px;
 }
-/* A crown on a day's square: Lucide's outline in cream with a navy halo, so it reads on every shade. */
 .heatmap__crown {
 	width: 11px;
 	height: 11px;
@@ -34,7 +29,6 @@
 	filter: drop-shadow(0 0 0.75px #041534);
 	pointer-events: none;
 }
-/* A crown under a week's column: the heatmap's darkest shade, which both themes define. */
 .heatmap__week-crown {
 	display: grid;
 	place-items: center;
@@ -75,7 +69,6 @@ button.heatmap__day {
 	overflow-wrap: anywhere;
 	pointer-events: none;
 }
-/* "Ad hoc": a Salience tag, a 10px grey square before an uppercase label in the text colour. */
 .entry__origin {
 	display: inline-flex;
 	align-items: center;

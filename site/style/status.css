@@ -1,16 +1,12 @@
-/* The focus ring is a box shadow, and a transparent outline beside it: high contrast modes (Windows' forced colours)
-   drop shadows but draw an outline in the system's colour, so the ring still shows there. */
 :focus-visible {
 	outline: 2px solid transparent;
 	box-shadow: var(--focus-ring);
 	border-radius: 6px;
 }
-/* A text field in focus keeps its own corners; its outline turns the text colour (.comment-editor textarea:focus). */
 textarea:focus-visible {
 	border-radius: 8px;
 }
 
-/* Status: coloured icon plus a word in text colour. Never red: errors are burnt orange. */
 .status {
 	display: flex;
 	align-items: center;
@@ -40,15 +36,10 @@ main > .status,
 .empty {
 	margin-top: 32px;
 }
-/* Entries the page left out: a warning status line that unfolds to what each one was and why, with no fill or bar of
-   its own (Salience: a status is its icon and its words). The disclosure marker stays, so it reads as something to
-   open; ids are long URLs, so they may break anywhere. */
 .skipped {
 	overflow-wrap: anywhere;
 	margin-top: 8px;
 }
-/* The summary is one row: the fold arrow, the warning sign and the text, which may wrap. On a 20px line the 16px sign
-   sits 2px down and the 10px arrow 5px down, so both are centred on the first line. */
 .skipped > summary {
 	cursor: pointer;
 	display: flex;

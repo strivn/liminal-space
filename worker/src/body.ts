@@ -1,7 +1,3 @@
-// Reading a request's body: its bytes within a limit, then the JSON they hold. Shared by the sync, owner and mcp routes.
-
-// The body's bytes, or null when it is larger than `maxBytes`. Content-Length is trusted only to refuse early:
-// the bytes are counted as they arrive, so a body longer than its header says is still caught.
 export async function readBody(
 	request: Request,
 	maxBytes: number,
@@ -29,7 +25,6 @@ export async function readBody(
 		}
 		chunks.push(chunk.value);
 	}
-	// Join the chunks into one block of bytes.
 	const bytes = new Uint8Array(total);
 	let offset = 0;
 	for (const chunk of chunks) {
@@ -39,8 +34,6 @@ export async function readBody(
 	return bytes;
 }
 
-// What a body's bytes hold as JSON. Throws for bytes that aren't UTF-8 (fatal: they never turn into replacement
-// characters) or text that isn't JSON.
 export function jsonOf(bytes: Uint8Array): unknown {
 	const text = new TextDecoder("utf-8", {
 		fatal: true,
