@@ -2,6 +2,7 @@
 import { decodeHTML } from "entities";
 import { isUsableDescription } from "../../../shared/entry-checks.ts";
 import { isJsonObject } from "../../../shared/narrow.ts";
+import { stripTags } from "../../lib/html.ts";
 import { request } from "../../lib/http.ts";
 
 // A new source's first run, and any run, takes items from this far back; older ones were a past run's to take.
@@ -70,7 +71,7 @@ export function rawText(value: unknown): string {
 
 // Markup removed, entities decoded, whitespace collapsed.
 export function markupToText(text: string): string {
-	const withoutMarkup = text.replace(/<[^>]*>/g, " ");
+	const withoutMarkup = stripTags(text, " ");
 	return decodeHTML(decodeHTML(withoutMarkup)).replace(/\s+/g, " ").trim();
 }
 

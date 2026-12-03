@@ -508,7 +508,3 @@ describe("commands that write nothing", () => {
 		expect(result.stdout).toContain("papers today: 2\n");
 	});
 });
-
-test.todo(
-	"in a scout run, an added item carrying its own unlabelled description is refused",
-);

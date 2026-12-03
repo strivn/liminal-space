@@ -506,6 +506,19 @@ test("security: A paper page whose PDF link is not a web address gives the paper
 	assert.equal(pagePaper(html, "https://petsymposium.org/p.php")?.pdf, null);
 });
 
-test.todo(
-	"a proceedings page with a 200,000-character unclosed abstract block is read in under one second",
-);
+test("a proceedings page with a 200,000-character unclosed abstract block is read in under one second", async () => {
+	const { pagePaper }: typeof Proceedings = await import(SCRIPT.href);
+	const meta = '<meta name="citation_title" content="Fixture paper 1" />';
+	for (const opening of [
+		'<div class="card-body acl-abstract"><span>',
+		"<p><b>Abstract:</b><p>",
+	]) {
+		const html = meta + opening.repeat(Math.ceil(200_000 / opening.length));
+		const started = performance.now();
+		assert.equal(
+			pagePaper(html, "https://petsymposium.org/p.php")?.abstract,
+			"",
+		);
+		assert.ok(performance.now() - started < 1000, "read in under 1 second");
+	}
+});

@@ -21,6 +21,7 @@ import { normaliseTitle, titlesMatch } from "../plan/title-match.ts";
 import {
 	crossrefApi,
 	doiBase,
+	doiPath,
 	firstMeta,
 	metaTags,
 	metaValues,
@@ -192,14 +193,9 @@ async function versionPage(entry: JsonObject, url: string) {
 	return page;
 }
 
-// A DOI as a path: each part escaped, so "#" and "?" never end it.
-function doiPath(doi: string) {
-	return doi.split("/").map(encodeURIComponent).join("/");
-}
-
 // Crossref's record for a DOI.
-async function crossrefRecord(doi: string) {
-	const answer = await fetchJson(`${crossrefApi()}/works/${doiPath(doi)}`);
+async function crossrefRecord(path: string) {
+	const answer = await fetchJson(`${crossrefApi()}/works/${path}`);
 	if (!isJsonObject(answer) || !isJsonObject(answer.message)) {
 		return null;
 	}
@@ -412,17 +408,22 @@ export async function findVersions(entry: JsonObject): Promise<Versions> {
 	}
 	let isPreprint = false;
 	if (doi !== null) {
-		const record = await crossrefRecord(doi);
+		const path = doiPath(doi);
+		const record = path === null ? null : await crossrefRecord(path);
 		if (record?.type === "posted-content") {
 			isPreprint = true;
 			const preprint = recordPreprint(doi, record);
 			if (entry.preprint === undefined && preprint !== null) {
 				found.preprint = preprint;
 			}
-		} else if (record !== null && entry.camera_ready_pdf === undefined) {
+		} else if (
+			path !== null &&
+			record !== null &&
+			entry.camera_ready_pdf === undefined
+		) {
 			const pdf =
 				crossrefPdf(record) ??
-				(await versionPage(entry, `${doiBase()}/${doiPath(doi)}`))?.pdf;
+				(await versionPage(entry, `${doiBase()}/${path}`))?.pdf;
 			if (storable(pdf)) {
 				found.camera_ready_pdf = pdf;
 			}

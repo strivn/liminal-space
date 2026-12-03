@@ -1495,4 +1495,25 @@ test("the session's first message holds no disliked paper", async () => {
 	assert.ok(!prompt.includes(disliked.abstract), prompt);
 });
 
-test.todo("a scout command carrying --ad-hoc is refused");
+test("a scout command carrying --ad-hoc is refused", async () => {
+	const { shellSyntaxProblem }: typeof Scout = await import(SCRIPT.href);
+
+	for (const command of [
+		"node scripts/digests/digests.ts add site/digests.js items.json --ad-hoc",
+		"node scripts/scout/arxiv/arxiv.ts --append site/digests.js --ad-hoc -- 2507.11473",
+		"node scripts/scout/proceedings/proceedings.ts --append site/digests.js --crossref '--ad-hoc' -- 10.1/x",
+		'node scripts/scout/web/paper.ts --append site/digests.js "--ad-hoc" claim.json',
+		"node scripts/digests/digests.ts add site/digests.js items.json --ad''-hoc",
+		'node scripts/digests/digests.ts add site/digests.js items.json --ad""-hoc',
+		"node scripts/digests/digests.ts add site/digests.js items.json -'-ad-hoc'",
+		"node scripts/digests/digests.ts add site/digests.js items.json --ad-ho'c'",
+	]) {
+		assert.equal(shellSyntaxProblem(command), '"--ad-hoc"', command);
+	}
+	assert.equal(
+		shellSyntaxProblem(
+			"node scripts/scout/arxiv/arxiv.ts --append site/digests.js -- 2507.11473",
+		),
+		null,
+	);
+});

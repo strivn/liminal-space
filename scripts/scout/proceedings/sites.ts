@@ -3,7 +3,7 @@ import { decodeHTML } from "entities";
 import { isHttpUrl } from "../../../shared/entry-checks.ts";
 import { isJsonObject } from "../../../shared/narrow.ts";
 import CONSTANTS from "../../lib/constants.json" with { type: "json" };
-import { attribute, htmlToText, tagsNamed } from "../../lib/html.ts";
+import { attribute, between, htmlToText, tagsNamed } from "../../lib/html.ts";
 import { request } from "../../lib/http.ts";
 
 // The proceedings' sites, each overridable for tests.
@@ -266,14 +266,16 @@ export function pagePaper(html: string, pageUrl: string): PagePaper | null {
 	}
 	let abstract = firstMeta(tags, ["citation_abstract", "DC.Description"]);
 	if (abstract === null) {
-		const block = html.match(
-			/<div class="card-body acl-abstract">[\s\S]*?<span>([\s\S]*?)<\/span>/,
-		);
-		const paragraph = html.match(/<p><b>Abstract:<\/b>([\s\S]*?)<\/p>/);
+		const blockStart = html.indexOf('<div class="card-body acl-abstract">');
+		const block =
+			blockStart === -1
+				? null
+				: between(html.slice(blockStart), "<span>", "</span>");
+		const paragraph = between(html, "<p><b>Abstract:</b>", "</p>");
 		if (block !== null) {
-			abstract = htmlText(block[1] || "");
+			abstract = htmlText(block);
 		} else if (paragraph !== null) {
-			abstract = htmlText(paragraph[1] || "");
+			abstract = htmlText(paragraph);
 		}
 	}
 	let pdf = firstMeta(tags, ["citation_pdf_url"]);
@@ -461,9 +463,23 @@ export function siteOf(url: string): string | null {
 	return host.replace(/^www\./, "");
 }
 
+// A DOI as a path: each part escaped, so "#" and "?" never end it. null when a part is "." or "..", which a request
+// would read as another path.
+export function doiPath(doi: string): string | null {
+	const parts = doi.split("/");
+	if (parts.some((part) => part === "." || part === "..")) {
+		return null;
+	}
+	return parts.map(encodeURIComponent).join("/");
+}
+
 // The site a DOI opens, after the resolver's redirects; null when the resolver doesn't send the DOI anywhere.
 async function doiSite(doi: string): Promise<string | null> {
-	const resolver = `${doiBase()}/${doi.split("/").map(encodeURIComponent).join("/")}`;
+	const path = doiPath(doi);
+	if (path === null) {
+		return null;
+	}
+	const resolver = `${doiBase()}/${path}`;
 	const response = await request(resolver);
 	if ("problem" in response || new URL(response.finalUrl).href === resolver) {
 		return null;
@@ -471,13 +487,18 @@ async function doiSite(doi: string): Promise<string | null> {
 	return siteOf(response.finalUrl);
 }
 
-// One DOI's record from Crossref, read as an entry. The DOI's parts are escaped one by one, so its "/" stays a "/".
+// One DOI's record from Crossref, read as an entry. The DOI's parts are escaped one by one, so its "/" stays a "/";
+// a DOI with a "." or ".." part is not found without asking.
 // A record with no journal gets its source from the site its DOI opens, unless `withSite` is false.
 export async function crossrefPaper(
 	doi: string,
 	withSite = true,
 ): Promise<CrossrefAnswer> {
-	const url = `${crossrefApi()}/works/${doi.split("/").map(encodeURIComponent).join("/")}`;
+	const path = doiPath(doi);
+	if (path === null) {
+		return { missing: "not found" };
+	}
+	const url = `${crossrefApi()}/works/${path}`;
 	const response = await request(url);
 	if ("problem" in response) {
 		return { problem: `${response.problem} (${url})` };

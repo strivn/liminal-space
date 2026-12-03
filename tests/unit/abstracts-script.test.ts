@@ -151,6 +151,19 @@ describe("abstracts from Semantic Scholar", () => {
 		);
 	});
 
+	test("a DOI with a . or .. path segment is not asked about at Semantic Scholar", async () => {
+		const s2 = await semanticScholar({
+			"10.1000/real": { body: { paperId: "abc", abstract: ABSTRACT } },
+		});
+		const lines = [
+			digestText(TODAY, [paper("doi:10.1/../../paper/DOI:10.1000/real")]),
+		];
+		const ran = await fill(lines, s2.base);
+
+		expect(s2.asked).toEqual([]);
+		expect(ran.after).toEqual(lines);
+	});
+
 	test("without a Semantic Scholar key nothing is asked, the missing key is named and the run exits 1", async () => {
 		const s2 = await semanticScholar({});
 		const lines = [digestText(TODAY, [paper("doi:10.1000/bare")])];
