@@ -68,12 +68,13 @@ const SCRATCH = "/private/var/folders/xy/T/liminal-scout-AbC123";
 const CACHE = "/Users/ada/liminal-cache";
 process.env.LIMINAL_CACHE = CACHE;
 
-// The deny rules of every run: no cd, and no read of the owner's read marks, of feedback.json or of /proc. No Edit deny:
+// The deny rules of every run: no cd, and no read of the owner's read marks, of the marked papers, of feedback.json or of /proc. No Edit deny:
 // Claude Code's sandbox would make its path unwritable for the scout's scripts too. "//" starts an absolute path in a
 // permission rule.
 const DENY = [
 	"Bash(cd *)",
 	`Read(/${REPO}/site/digests.read.json)`,
+	`Read(/${REPO}/site/digests.standouts.json)`,
 	"Read(//Users/ada/liminal-cache/feedback.json)",
 	"Read(//proc/**)",
 ];

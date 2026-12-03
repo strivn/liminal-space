@@ -268,11 +268,12 @@ export function scoutOptions(run: OptionsRun): Options {
 				// No Edit deny: Claude Code's sandbox makes each Edit deny unwritable for the commands too. The Write and
 				// Edit tools reach only the scratch folder through the allow list, shellSyntaxProblem refuses a redirect,
 				// and the sandbox keeps the commands out of scripts/, .github/, .claude/, package.json and .git's hooks.
-				// The Read denies keep the owner's marks (read marks, likes, dislikes) from a session that can fetch any
+				// The Read denies keep the owner's marks (read marks, marked papers, likes, dislikes) from a session that can fetch any
 				// address; the scripts read them as child processes. /proc holds the session's own environment.
 				deny: [
 					"Bash(cd *)",
 					`Read(/${join(run.repo, "site", "digests.read.json")})`,
+					`Read(/${join(run.repo, "site", "digests.standouts.json")})`,
 					`Read(/${resolve(feedbackPath())})`,
 					"Read(//proc/**)",
 				],
