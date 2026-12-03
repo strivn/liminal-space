@@ -37,7 +37,12 @@ type Site = {
 	pages: Record<string, { status?: number; body: string }>;
 	crossref?: Record<
 		string,
-		{ title: string; subtitle?: string; authors: string[] }
+		{
+			title: string;
+			subtitle?: string;
+			authors: string[];
+			abstract?: string;
+		}
 	>;
 };
 
@@ -67,6 +72,7 @@ async function serveSite(site: Site) {
 						title: [record.title],
 						subtitle: record.subtitle === undefined ? [] : [record.subtitle],
 						author: record.authors.map(crossrefAuthor),
+						abstract: record.abstract,
 						"container-title": ["Journal of Privacy Studies"],
 					},
 				}),
@@ -345,7 +351,12 @@ test("the appended line has a doi: id when a DOI is given, else a url: id, and p
 		);
 		assert.deepEqual(entryProblems(entry, "check"), [], name);
 		assert.equal(entry?.type, "paper");
-		assert.equal(entry?.venue, "Journal of Privacy Studies 2026");
+		assert.equal(
+			entry?.venue,
+			name === "with-doi"
+				? "Journal of Privacy Studies"
+				: "Journal of Privacy Studies 2026",
+		);
 		assert.equal(entry?.venue_source, claim.url);
 		// A DOI paper links to the DOI's address; one without a DOI, to its page.
 		assert.equal(
@@ -546,9 +557,45 @@ test("a published version on a private or local address is refused before any re
 	assert.deepEqual(asked, []);
 });
 
-test.todo(
-	"a paper with a DOI is stored with Crossref's abstract and venue, whatever the scout claimed",
-);
-test.todo(
-	"a paper with a DOI whose Crossref record has no abstract is stored without one",
-);
+// The entry the script appends for a claim with the DOI, against a Crossref record holding `record`.
+async function appendedWithDoi(
+	record: Partial<NonNullable<Site["crossref"]>[string]>,
+) {
+	const stand = await serveSite({
+		pages: {},
+		crossref: { [DOI]: { ...RECORD, ...record } },
+	});
+	const claim = {
+		...claimAt(stand.base, "/paper"),
+		doi: DOI,
+		abstract: "The scout's own abstract.",
+		venue: "The scout's own venue 2026",
+	};
+	const file = join(tempFolder("liminal-unit-paper-"), "digests.js");
+	const claimFile = join(tempFolder("liminal-unit-paper-"), "paper.json");
+	writeFileSync(claimFile, JSON.stringify(claim));
+	const ran = await runScript(PAPER, ["--append", file, claimFile], {
+		CROSSREF_API: process.env.CROSSREF_API ?? "",
+		LIMINAL_TODAY: TODAY,
+	});
+	assert.equal(ran.code, 0, ran.stderr);
+	const [entry] = entriesOfLine(
+		readFileSync(file, "utf8").split("\n")[0] ?? "",
+	);
+	return entry;
+}
+
+test("a paper with a DOI is stored with Crossref's abstract and venue, whatever the scout claimed", async () => {
+	const entry = await appendedWithDoi({
+		abstract: "<jats:p>Crossref's own abstract.</jats:p>",
+	});
+
+	assert.equal(entry?.abstract, "Crossref's own abstract.");
+	assert.equal(entry?.venue, "Journal of Privacy Studies");
+});
+
+test("a paper with a DOI whose Crossref record has no abstract is stored without one", async () => {
+	const entry = await appendedWithDoi({});
+
+	assert.equal(entry?.abstract, "");
+});
