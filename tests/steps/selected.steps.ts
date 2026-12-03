@@ -73,9 +73,9 @@ Then(
 	async ({ world, browser }, position: string, note: string) => {
 		const page = await pageOf(world, browser, "visitor");
 		const paper = nthPaper(world, world.today, Number(position));
-		await expect(
-			page.locator('#selected-view .label[aria-pressed="true"]'),
-		).toContainText(OPENALEX_TOPIC);
+		await page
+			.locator("#selected-view .label", { hasText: OPENALEX_TOPIC })
+			.click();
 		const listed = page.locator("#selected-view .standout", {
 			hasText: paper.title,
 		});

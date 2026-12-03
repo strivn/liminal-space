@@ -8,6 +8,7 @@ export const VIEW_NAMES: Record<View, string> = {
 export const SELECTED_TEXT = {
 	mark: "Select",
 	noTopic: "No topic yet",
+	filterByTopic: "Filter by topic",
 	note: "Note",
 	addNote: "Add a note",
 	noteHint: "Shown on the public Selected page.",
