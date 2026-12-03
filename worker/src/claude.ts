@@ -60,17 +60,26 @@ const SYSTEM_PROMPT = [
 	"Write Markdown: short paragraphs, bold sparingly, a bullet list only for steps or parallel items, no headings. Put math in $...$.",
 ].join(" ");
 
+// A publisher's text with every web address made unfetchable but still readable: "https://a.org/x" becomes
+// "hxxps[://]a.org/x", since web fetch takes the addresses it finds in the user message.
+function unfetchable(text: string): string {
+	return text.replace(
+		/\b([a-z][a-z0-9+.-]*):\/\//gi,
+		(_match, scheme: string) => `${scheme.replace(/^http/i, "hxxp")}[://]`,
+	);
+}
+
 // The user message: the entry, where the paper is, the passage when the thread is on one, and the thread oldest first.
 function questionOf(context: AskContext): string {
-	const lines = ["The paper:", `Title: ${context.title}`];
+	const lines = ["The paper:", `Title: ${unfetchable(context.title)}`];
 	if (context.authors.length > 0) {
-		lines.push(`Authors: ${context.authors.join(", ")}`);
+		lines.push(`Authors: ${unfetchable(context.authors.join(", "))}`);
 	}
 	if (context.venue !== null) {
-		lines.push(`Venue: ${context.venue}`);
+		lines.push(`Venue: ${unfetchable(context.venue)}`);
 	}
 	if (context.abstract !== null) {
-		lines.push(`Abstract: ${context.abstract}`);
+		lines.push(`Abstract: ${unfetchable(context.abstract)}`);
 	}
 	lines.push(`The paper's full text is at: ${context.paperUrls.join(" or ")}`);
 	if (context.passage === null) {
