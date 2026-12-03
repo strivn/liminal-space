@@ -101,11 +101,14 @@ const OWNER_PAGE_CLASS = {
 	from: 'class="page page--with-contents"',
 	to: 'class="page page--with-contents page--owner"',
 };
-// Scripts only from the page's own files and Cloudflare's Web Analytics beacon, named by its host: its file path
-// carries a hash. Images also come from data: addresses and arXiv (Figure 1). The manifest comes from the site.
+// The page's public address, the one a search engine should list.
+const PAGE_URL = `https://ivan.wiryadi.com/${PAGE_PATH}/`;
+// Scripts only from the page's own folder and Cloudflare's Web Analytics beacon, named by its host: its file path
+// carries a hash. Styles come from the page's files, plus style attributes, which KaTeX sets. Images also come from
+// data: addresses and arXiv (Figure 1). The manifest comes from the site.
 const LAB_IMAGES = [...new Set(Object.values(LAB_FIGURE_ADDRESSES).flat())];
 const CONTENT_SECURITY_POLICY =
-	"default-src 'none'; script-src 'self' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; " +
+	`default-src 'none'; script-src ${PAGE_URL} https://static.cloudflareinsights.com; style-src 'self'; style-src-attr 'unsafe-inline'; ` +
 	`img-src 'self' data: https://arxiv.org ${LAB_IMAGES.join(" ")}; ` +
 	"font-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; " +
 	// Only DOMPurify may write HTML.
@@ -158,13 +161,12 @@ const HEADERS = [
 	`  Content-Security-Policy: ${CONTENT_SECURITY_POLICY}`,
 	"/*",
 	"  Strict-Transport-Security: max-age=31536000",
+	"  Cross-Origin-Opener-Policy: same-origin",
 	"  X-Content-Type-Options: nosniff",
 	"  Referrer-Policy: strict-origin-when-cross-origin",
 	"  Permissions-Policy: camera=(), microphone=(), geolocation=()",
 	"",
 ].join("\n");
-// The page's public address, the one a search engine should list.
-const PAGE_URL = `https://ivan.wiryadi.com/${PAGE_PATH}/`;
 // The sitemap beside the page (sitemaps.org's protocol): the page is the site's one address worth listing.
 const SITEMAP_FILE = "sitemap.xml";
 const SITEMAP = [
@@ -206,10 +208,11 @@ const ROBOTS = [
 // ever lets through. Every robot keeps out of every path, no sitemap names the host, and every file tells search
 // engines not to index it. The page's title starts with "Staging", and a strip across its top names the develop commit.
 const STAGING_ROBOTS = "User-agent: *\nDisallow: /\n";
+// Staging's host is a secret the build doesn't know, so its scripts come from 'self'.
 const STAGING_HEADERS = HEADERS.replace(
 	"\n/*\n",
 	"\n/*\n  X-Robots-Tag: noindex\n",
-);
+).replace(`script-src ${PAGE_URL}`, "script-src 'self'");
 // A commit id, the only text a staging build writes into the page.
 const COMMIT_ID = /^[0-9a-f]{7,40}$/;
 
