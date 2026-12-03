@@ -107,13 +107,15 @@ function readListing(body: string, fileUrl: string) {
 	const item =
 		/<a title="paper title" href="([^"]+)">([\s\S]*?)<\/a>\s*<span class="paper-authors">([\s\S]*?)<\/span>/g;
 	for (const match of body.matchAll(item)) {
+		const url = URL.parse(decodeHTML(match[1] ?? ""), fileUrl)?.href;
+		if (url === undefined) continue;
 		papers.push({
 			title: htmlToText(match[2] ?? "").trim(),
 			authors: htmlToText(match[3] ?? "")
 				.split(",")
 				.map((name) => name.trim())
 				.filter((name) => name !== ""),
-			url: new URL(decodeHTML(match[1] ?? ""), fileUrl).href,
+			url: url,
 		});
 	}
 	return papers;
@@ -125,6 +127,8 @@ function readPopets(body: string, fileUrl: string) {
 	const item =
 		/<b><a href="([^"]+\.php)">([\s\S]*?)<\/a><\/b>[\s\S]*?<i>([\s\S]*?)<\/i>/g;
 	for (const match of body.matchAll(item)) {
+		const url = URL.parse(decodeHTML(match[1] ?? ""), fileUrl)?.href;
+		if (url === undefined) continue;
 		papers.push({
 			title: htmlToText(match[2] ?? "").trim(),
 			authors: htmlToText(match[3] ?? "")
@@ -132,7 +136,7 @@ function readPopets(body: string, fileUrl: string) {
 				.split(",")
 				.map((name) => name.trim())
 				.filter((name) => name !== ""),
-			url: new URL(match[1] ?? "", fileUrl).href,
+			url: url,
 		});
 	}
 	return papers;
@@ -164,7 +168,12 @@ function readOai(body: string) {
 }
 
 function readCrossref(body: string) {
-	const answer: unknown = JSON.parse(body);
+	let answer: unknown;
+	try {
+		answer = JSON.parse(body);
+	} catch {
+		return [];
+	}
 	if (!isJsonObject(answer) || !isJsonObject(answer.message)) return [];
 	const items = Array.isArray(answer.message.items)
 		? answer.message.items
@@ -259,7 +268,12 @@ function isPublishedAddress(url: string, fileUrl: string) {
 }
 
 function inContainer(body: string, container: string) {
-	const answer: unknown = JSON.parse(body);
+	let answer: unknown;
+	try {
+		answer = JSON.parse(body);
+	} catch {
+		return "";
+	}
 	if (!isJsonObject(answer) || !isJsonObject(answer.message)) return body;
 	const items = Array.isArray(answer.message.items) ? answer.message.items : [];
 	answer.message.items = items.filter(

@@ -13,7 +13,9 @@ const ONLY_HAN = /^\p{Script=Han}+$/u;
 const CUT_WORD = /\p{Script=Han}+…$/u;
 
 export function splitSentences(text: string): string[] {
-	return text.split(/(?<=[。！？；][」』”’）)]*)/u).filter((s) => s !== "");
+	return text
+		.split(/(?<=[。！？；][」』”’）)]*)(?![」』”’）)])/u)
+		.filter((s) => s !== "");
 }
 
 export function withOmitted(

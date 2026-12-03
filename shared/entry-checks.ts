@@ -115,10 +115,20 @@ export function hasText(value: unknown): value is string {
 	return typeof value === "string" && value.trim() !== "";
 }
 
+const WORD_SEGMENTER = new Intl.Segmenter(undefined, { granularity: "word" });
+
 export function isUsableDescription(text: string): boolean {
 	const withoutUrls = text.replace(/https?:\/\/\S+/g, " ");
-	const words = withoutUrls.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w));
-	return words.length >= USABLE_DESCRIPTION_WORDS;
+	let words = 0;
+	for (const part of WORD_SEGMENTER.segment(withoutUrls)) {
+		if (part.isWordLike) {
+			words += 1;
+			if (words >= USABLE_DESCRIPTION_WORDS) {
+				return true;
+			}
+		}
+	}
+	return false;
 }
 
 function isAbsent(value: unknown) {

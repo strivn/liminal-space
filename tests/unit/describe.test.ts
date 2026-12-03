@@ -674,3 +674,24 @@ test("security: readPageBody returns null once more than 2 MB arrive without a C
 		await served.close();
 	}
 });
+
+test("a Chinese description of eight or more segmented words is usable without spaces", async () => {
+	const { pageDescription }: typeof Describe = await import(SCRIPT.href);
+	const chinese = "研究人员今天公布了最新语言模型安全评估结果与详细实验数据。";
+	assert.equal(
+		pageDescription(
+			page(`<meta property="og:description" content="${chinese}">`),
+		),
+		chinese,
+	);
+	assert.equal(
+		pageDescription(page('<meta property="og:description" content="简介">')),
+		null,
+	);
+	assert.equal(
+		pageDescription(
+			page('<meta property="og:description" content="文章简介">'),
+		),
+		null,
+	);
+});
