@@ -265,6 +265,14 @@ test("A paper whose OpenAlex title differs from its own, once case, TeX, HTML an
 	expect(ran.stderr).toContain("arxiv:1706.03762");
 });
 
+test.todo(
+	"A paper whose title is OpenAlex's title without its subtitle gets OpenAlex's topics",
+);
+
+test.todo(
+	"A paper whose title is only the first words of OpenAlex's title, with no subtitle break after them, gets nothing and is named on stderr",
+);
+
 test("A paper OpenAlex has not classified gets no openalex field, so a later run fills it", async () => {
 	const unclassified: Work = {
 		...ATTENTION_WORK,

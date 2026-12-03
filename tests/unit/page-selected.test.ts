@@ -84,17 +84,6 @@ const labels = () =>
 		(label) =>
 			`${label.firstChild?.textContent} ${label.querySelector(".label__n")?.textContent}`,
 	);
-const pickedLabels = () =>
-	[...selectedView().querySelectorAll(".label")]
-		.filter((label) => label.getAttribute("aria-pressed") === "true")
-		.map((label) => label.firstChild?.textContent);
-const label = (name: string) => {
-	const found = [
-		...selectedView().querySelectorAll<HTMLElement>(".label"),
-	].find((one) => one.firstChild?.textContent === name);
-	if (found === undefined) throw new Error(`no label ${name}`);
-	return found;
-};
 const listedTitles = () =>
 	[...selectedView().querySelectorAll(".standout__title")].map(
 		(title) => title.textContent,
@@ -176,24 +165,28 @@ async function publicPageWithMarks() {
 	return site;
 }
 
-test("Selected has one label per main OpenAlex topic of the marked papers, with its count, and one is always picked", async () => {
+test("Selected has one label per main OpenAlex topic of the marked papers, with its count", async () => {
 	await publicPageWithMarks();
 	expect(labels()).toEqual([
 		"Alignment 2",
 		"Interpretability 1",
 		"No topic yet 1",
 	]);
-	expect(pickedLabels()).toEqual(["Alignment"]);
-	label("Interpretability").click();
-	expect(pickedLabels()).toEqual(["Interpretability"]);
 });
 
-test("Selected lists only the marked papers of the picked topic, newest mark first", async () => {
-	await publicPageWithMarks();
-	expect(listedTitles()).toEqual(["Alignment B", "Alignment A"]);
-	label("Interpretability").click();
-	expect(listedTitles()).toEqual(["Interpretability C"]);
-});
+test.todo(
+	"Selected opens under Filter by topic with no topic picked, listing every marked paper, newest mark first",
+);
+
+test.todo(
+	"Picking a topic lists only its marked papers, newest mark first, and moves the pick from any other topic",
+);
+
+test.todo("Picking the picked topic again lists every marked paper");
+
+test.todo(
+	"When the picked topic's last paper is unmarked, Selected lists every marked paper with no topic picked",
+);
 
 test("A marked paper with no OpenAlex topic yet is under No topic yet", async () => {
 	const withEmptyTopics = {
