@@ -1,5 +1,4 @@
 {
-	// The owner's service worker: browser worker code that tsc checks and esbuild bundles into site/sw.js
 	"extends": "../tsconfig.json",
 	"compilerOptions": {
 		"module": "preserve",

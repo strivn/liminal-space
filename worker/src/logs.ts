@@ -1,6 +1,3 @@
-// The scout's run logs in D1's scout_logs: stored through the sync route, listed on the owner route
-// (shared/log-protocol.ts).
-
 import type { ScoutLog } from "../../shared/log-protocol.ts";
 import {
 	LOG_DAYS,
@@ -20,14 +17,20 @@ import {
 	tryAgain,
 } from "./respond.ts";
 
-// The date `days` days before the YYYY-MM-DD date `date`.
 function daysBefore(date: string, days: number): string {
 	const day = new Date(`${date}T00:00:00Z`);
 	day.setUTCDate(day.getUTCDate() - days);
 	return day.toISOString().slice(0, 10);
 }
 
-// A real calendar date written YYYY-MM-DD.
+const JAKARTA_OFFSET_MS = 7 * 60 * 60 * 1000;
+const MAX_RUNS_PER_DATE = 20;
+const MAX_LISTED_RUNS = 200;
+
+function jakartaToday(): string {
+	return new Date(Date.now() + JAKARTA_OFFSET_MS).toISOString().slice(0, 10);
+}
+
 function isDate(text: unknown): text is string {
 	return (
 		typeof text === "string" &&
@@ -36,7 +39,6 @@ function isDate(text: unknown): text is string {
 	);
 }
 
-// The run a POST body names, or a BodyProblem saying what is wrong with it.
 export function logOf(body: unknown): Omit<ScoutLog, "updated"> {
 	if (!isJsonObject(body)) {
 		throw new BodyProblem("body is not a JSON object");
@@ -47,6 +49,10 @@ export function logOf(body: unknown): Omit<ScoutLog, "updated"> {
 	if (!isDate(body.date)) {
 		throw new BodyProblem("date is not YYYY-MM-DD");
 	}
+	const today = jakartaToday();
+	if (body.date < daysBefore(today, 1) || body.date > daysBefore(today, -1)) {
+		throw new BodyProblem("date is more than a day from today");
+	}
 	if (typeof body.log !== "string") {
 		throw new BodyProblem("log is not text");
 	}
@@ -56,31 +62,40 @@ export function logOf(body: unknown): Omit<ScoutLog, "updated"> {
 	return { id: body.id, date: body.date, log: body.log };
 }
 
-// Store one run's log, replacing the run's earlier one, and remove the logs dated more than LOG_DAYS days before it.
-// One batch, so both happen or neither does.
 export async function saveLog(
 	db: D1Database,
 	run: Omit<ScoutLog, "updated">,
 	count: (cost: QueryCost) => void,
 ): Promise<void> {
-	await runBatch(
+	const [saved] = await runBatch(
 		db,
 		[
 			db
 				.prepare(
-					"INSERT INTO scout_logs (id, date, log, updated) VALUES (?1, ?2, ?3, ?4) " +
+					"INSERT INTO scout_logs (id, date, log, updated) " +
+						"SELECT ?1, ?2, ?3, ?4 WHERE (SELECT COUNT(*) FROM scout_logs WHERE date = ?2 AND id <> ?1) < ?5 " +
 						"ON CONFLICT (id) DO UPDATE SET date = excluded.date, log = excluded.log, updated = excluded.updated",
 				)
-				.bind(run.id, run.date, run.log, new Date().toISOString()),
+				.bind(
+					run.id,
+					run.date,
+					run.log,
+					new Date().toISOString(),
+					MAX_RUNS_PER_DATE,
+				),
 			db
 				.prepare("DELETE FROM scout_logs WHERE date < ?1")
 				.bind(daysBefore(run.date, LOG_DAYS)),
 		],
 		count,
 	);
+	if (saved?.meta.changes === 0) {
+		throw new BodyProblem(
+			`${run.date} already holds ${MAX_RUNS_PER_DATE} runs`,
+		);
+	}
 }
 
-// Every stored run's log, newest date first, then the one stored last first.
 export async function readLogs(
 	db: D1Database,
 	count: (cost: QueryCost) => void,
@@ -88,15 +103,15 @@ export async function readLogs(
 	const answer = await countOne(
 		db
 			.prepare(
-				"SELECT id, date, log, updated FROM scout_logs ORDER BY date DESC, updated DESC",
+				"SELECT id, date, log, updated FROM scout_logs ORDER BY date DESC, updated DESC LIMIT ?1",
 			)
+			.bind(MAX_LISTED_RUNS)
 			.all<ScoutLog>(),
 		count,
 	);
 	return { logs: answer.results };
 }
 
-// POST /liminal-space/api/sync/logs: one run's log, stored.
 export async function answerLogs(
 	request: Request,
 	env: Env,
@@ -112,7 +127,6 @@ export async function answerLogs(
 		}
 		return refuseBody(log, error);
 	}
-	// A log too large answers its own reason as the text, unlike a body too large.
 	try {
 		await saveLog(env.DB, logOf(body), counter(log));
 		return Response.json({});

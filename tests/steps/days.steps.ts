@@ -1,4 +1,3 @@
-// The days a scenario starts from: their papers and the owner's read marks on them.
 import {
 	dateOf,
 	Given,
@@ -9,7 +8,6 @@ import {
 	type World,
 } from "./world.ts";
 
-// Each day's papers get their own block of ids: yesterday 1, today 2, the day 2 months ago 3.
 const ID_BLOCKS: Record<string, number> = {
 	yesterday: 1,
 	today: 2,
@@ -31,7 +29,6 @@ Given(
 
 const TODAY_BLOCK = ID_BLOCKS.today ?? 0;
 
-// Today's `n`th paper (from 1) replaced by `paper`.
 function replaceTodays(world: World, n: number, paper: Paper) {
 	const papers = world.days.get(world.today) ?? [];
 	papers[n - 1] = paper;
@@ -100,7 +97,7 @@ Given(
 	},
 );
 
-// Read marks go on today's papers from the end of the list, the 15th first, so the papers steps act on stay unread.
+// Mark from the list's end
 Given(
 	/^(\d+) of today's papers (?:are|is) read to the (Abstract|Paper)$/,
 	({ world }, count: string, depth: string) => {

@@ -1,4 +1,3 @@
-// The lab post figure script, scripts/scout/web/post-figure.ts: listing a post's images and writing the scout's pick.
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -21,7 +20,6 @@ const SPACE = "https://images.ctfassets.net/kftzwdyauwt9";
 afterEach(closeServers);
 afterAll(removeTempFolders);
 
-// A post page: a cover in the header, a diagram with a caption in the article.
 function postPage(article: string) {
 	return `<!doctype html><html><body>
 <header><img src="${SPACE}/logo.svg" alt="OpenAI logo"></header>
@@ -36,7 +34,6 @@ const ARTICLE = `<p>Distillation copies a model's behaviour through its API, and
 <figure><img src="${SPACE}/diagram.png" alt="Two layers of anti-distillation safeguards.">
 <figcaption>Figure 1: Model behaviour and API protections.</figcaption></figure>`;
 
-// A digests file holding the post, in a new temp folder.
 function digestsWith(entry: Record<string, unknown>) {
 	const file = join(tempFolder("post-figure-"), "digests.js");
 	writeFileSync(file, `${digestText("2026-11-20", [entry])}\n`);
@@ -55,7 +52,6 @@ function post(extra: Record<string, unknown> = {}) {
 	};
 }
 
-// A stand-in for openai.com serving `page`, counting requests.
 async function standIn(page: string) {
 	const seen = { requests: 0 };
 	const base = await serve((_incoming, outgoing) => {

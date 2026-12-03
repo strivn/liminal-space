@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-// Passages in a title (site/page/comments/passage.ts): what a selection offers to comment on, and highlights.
 import { afterEach, expect, test } from "vitest";
 import {
 	selectedPassage,
@@ -7,7 +6,6 @@ import {
 	wrapPassage,
 } from "../../site/page/comments/passage.ts";
 
-// A title in the page, drawn from `html`.
 function title(html: string): HTMLElement {
 	const field = document.createElement("h3");
 	field.className = "entry__title";
@@ -16,7 +14,6 @@ function title(html: string): HTMLElement {
 	return field;
 }
 
-// The page's selection, set from one point to another.
 function select(
 	startNode: Node,
 	startOffset: number,
@@ -33,7 +30,6 @@ function select(
 	return selection;
 }
 
-// The nth text node of an element.
 function textNode(element: Element, n: number): Text {
 	const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
 	let node = walker.nextNode();
@@ -50,7 +46,6 @@ test("a selection in a title gives its words without the outer spaces, where the
 	const field = title(
 		"Learning to learn by <em>gradient</em> descent by gradient descent",
 	);
-	// " gradient" in the last text node, " descent by gradient descent": the space before it is selected too.
 	const last = textNode(field, 2);
 	const found = selectedPassage(select(last, 11, last, 20));
 	if (found === null) throw new Error("the selection offers nothing");

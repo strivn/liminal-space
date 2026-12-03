@@ -1,4 +1,3 @@
-// The study word for a word the model found: its pinyin and meaning come from the dictionaries.
 import type { StudyWord } from "../../../shared/study-protocol.ts";
 import {
 	type Dictionary,
@@ -11,7 +10,6 @@ import {
 import type { ModelWord } from "./cut.ts";
 import { chooseReading } from "./pinyin.ts";
 
-// The words with each plain word that CC-CEDICT does not list split into dictionary words, and how many were split.
 export function splitUnlisted(
 	dictionary: Dictionary,
 	words: ModelWord[],
@@ -35,7 +33,6 @@ export function splitUnlisted(
 	return { words: result, splits: splits };
 }
 
-// inSentence is pinyin-pro's reading of the word's characters in their sentence.
 export function studyWord(
 	word: ModelWord,
 	inSentence: string[],

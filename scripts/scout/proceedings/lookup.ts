@@ -1,4 +1,3 @@
-// Looking up the lists' papers not on arXiv in their conference's proceedings, and adding them to the pool.
 import { setTimeout as pause } from "node:timers/promises";
 import type { Lookup, ReadList, Run } from "../arxiv/search.ts";
 import {
@@ -20,19 +19,14 @@ import {
 } from "./sites.ts";
 import { download, downloadProblem } from "./venue-lists.ts";
 
-// Paper pages read from the proceedings sites in one run, at most; the rest wait for the next run.
 const PROCEEDINGS_PAGES_PER_RUN = 30;
-// The pause between two requests to the proceedings sites, which ask for no faster pace but are small sites.
 const PROCEEDINGS_PAUSE_MS = Number(process.env.PROCEEDINGS_PAUSE_MS || 1000);
 
-// One kept answer of proceedings.json, by a paper's first list name normalised: the paper found in its proceedings,
-// or null for "not in the proceedings", and when it was asked.
 export type ProceedingsAnswer = {
 	paper: ProceedingsPaper | null;
 	checked: string;
 };
 
-// True when a list paper's proceedings answer is due: never asked, or "not in the proceedings" for over 30 days.
 function proceedingsDue(
 	names: string[],
 	kept: Record<string, ProceedingsAnswer>,
@@ -49,11 +43,8 @@ function proceedingsDue(
 	return Number.isNaN(age) || age > NOT_ON_ARXIV_KEPT_DAYS;
 }
 
-// What one run asks of the proceedings sites: whether a request was made yet (each later one waits
-// PROCEEDINGS_PAUSE_MS), and how many paper pages were read.
 type ProceedingsRun = { asked: boolean; pages: number };
 
-// Download one proceedings page, after the pause when it isn't the run's first request.
 async function proceedingsPage(url: string, visits: ProceedingsRun) {
 	if (visits.asked) {
 		await pause(PROCEEDINGS_PAUSE_MS);
@@ -62,8 +53,6 @@ async function proceedingsPage(url: string, visits: ProceedingsRun) {
 	return download(url, {});
 }
 
-// The papers of a site's index pages, in page order; [] when its proceedings aren't out (every index page answers
-// 404), null when a page failed, which is named on stderr. An OJS archive leads to the issues of the list's year.
 async function readIndex(
 	site: ProceedingsSite,
 	visits: ProceedingsRun,
@@ -110,10 +99,6 @@ async function readIndex(
 	return papers;
 }
 
-// Look for the lists' papers not on arXiv in their conference's proceedings, and keep each answer in `kept` under the
-// paper's first name normalised: the paper, copied from its own page, or null for "not in the proceedings". A site's
-// index is read once a run, and only when one of its titles is due; a site whose proceedings aren't out yet keeps no
-// answer, so the next run asks again. At most 30 paper pages a run. Returns true when an answer was kept.
 export async function lookUpProceedings(
 	read: ReadList[],
 	lookups: Record<string, Lookup>,
@@ -122,7 +107,7 @@ export async function lookUpProceedings(
 	run: Run,
 ): Promise<boolean> {
 	const visits: ProceedingsRun = { asked: false, pages: 0 };
-	const indexes = new Map<string, IndexPaper[] | null>(); // a site's index pages joined -> its papers
+	const indexes = new Map<string, IndexPaper[] | null>();
 	let changed = false;
 	for (const list of read) {
 		const site = proceedingsOf(list.venue, list.url);
@@ -201,9 +186,6 @@ export async function lookUpProceedings(
 	return changed;
 }
 
-// Add each list paper found in its proceedings to the pool, under its "doi:" or "url:" id, for every topic whose
-// phrase one of its names holds, with its venue note and `listed` naming the venue, as addListedToPool does for list
-// papers on arXiv. A paper in the digests stays out.
 export function addProceedingsToPool(
 	pool: Pool,
 	lists: ReadList[],

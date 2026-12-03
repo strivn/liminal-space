@@ -1,4 +1,3 @@
-// The shelf at the end of the newest day on the owner's page: the papers with no read mark that have waited longest.
 import type { IndexDay } from "../../shared/site-data-shape.ts";
 import type { MonthLoader } from "./data.ts";
 import { DAY_MONTH } from "./days.ts";
@@ -7,12 +6,9 @@ import type { PageModel } from "./page-model.ts";
 import type { Day, ReadState } from "./types.ts";
 import { typeset } from "./typeset.ts";
 
-// A paper waits this long before the shelf lists it; the shelf lists at most this many.
 const WAITING_DAYS = 10;
 const SHELF_SIZE = 10;
 
-// A paper the shelf may list: its id, the day it appeared, its month's name in the index, and its title, null while
-// its month isn't loaded.
 export type ShelfPaper = {
 	id: string;
 	date: string;
@@ -20,7 +16,6 @@ export type ShelfPaper = {
 	title: string | null;
 };
 
-// The papers the shelf lists: no read mark, appeared 10 or more days before `today`, oldest first, at most 10.
 export function waitingPapers(
 	papers: ShelfPaper[],
 	state: ReadState,
@@ -32,15 +27,11 @@ export function waitingPapers(
 	const waiting = papers.filter(
 		(paper) => state[paper.id] === undefined && paper.date <= latest,
 	);
-	// sort() is stable: papers of one day keep the order they were given in.
+	// Stable sort keeps day order
 	waiting.sort((a, b) => a.date.localeCompare(b.date));
 	return waiting.slice(0, SHELF_SIZE);
 }
 
-// The shelf's <aside>: a button, "Unread for 10 days or more · N", that folds and unfolds the list of each paper's
-// title, linked to the paper, and " since <day>". It is a button, not a <details>, so the page's day rows stay
-// the only <details> in the reading column. Papers whose title isn't loaded yet are left out until their month loads.
-// `open` says whether the list shows; onToggle runs on a press.
 export function shelfNode(
 	papers: ShelfPaper[],
 	open: boolean,
@@ -72,7 +63,6 @@ export function shelfNode(
 	return el("aside", { class: "shelf" }, toggle, body);
 }
 
-// What the shelf needs from the rest of the page: the index's older days, the read state, and the month loading.
 export type ShelfDeps = {
 	olderMonthDays: IndexDay[];
 	readState: ReadState;
@@ -80,9 +70,6 @@ export type ShelfDeps = {
 	fillMonth: (month: string, monthLines: unknown[]) => void;
 };
 
-// The owner's page ends the newest day with the shelf: the unread papers that have waited longest, folded. A paper
-// of a month not loaded has only its id and day from the index. Its month loads only once the shelf is opened, so
-// opening the page loads no more than before; the shelf is drawn again when the month has loaded.
 export function createShelf(model: PageModel, deps: ShelfDeps) {
 	const indexDays = new Map(deps.olderMonthDays.map((day) => [day.date, day]));
 	let shelf: HTMLElement | null = null;
@@ -130,7 +117,6 @@ export function createShelf(model: PageModel, deps: ShelfDeps) {
 		shelf = node;
 		if (shelfOpen) loadShelfMonths(waiting);
 	}
-	// Load the months holding the titles an open shelf still lacks; fillMonth draws their days and the shelf again.
 	function loadShelfMonths(waiting: ShelfPaper[]) {
 		const months = new Set<string>();
 		for (const paper of waiting) {

@@ -1,6 +1,3 @@
-// Tests of scripts/digests/digests-file.ts's readDigests and writeChangedLines, the one place describe.ts and figure.ts rewrite
-// the digests file, in a temp folder.
-
 import assert from "node:assert/strict";
 import {
 	chmodSync,
@@ -40,12 +37,10 @@ function entry(n: number, description?: string) {
 	return fields;
 }
 
-// Never reached: the writes here succeed, or the test checks what the stop was told.
 function noStop(): never {
 	throw new Error("the write stopped");
 }
 
-// A file of three lines, the middle one given a description through writeChangedLines.
 function describeSecondLine(
 	file: string,
 	stop: (real: string, code: string | undefined) => never = noStop,
@@ -70,7 +65,7 @@ test("Only the changed line is rewritten: the other lines, the file's mode and t
 	for (const mode of [0o600, 0o664]) {
 		const folder = tempFolder("liminal-unit-write-");
 		const file = join(folder, "digests.js");
-		// The last line has no line break, as a hand edit can leave it.
+		// No trailing line break
 		writeFileSync(file, THREE.join("\n"));
 		chmodSync(file, mode);
 		describeSecondLine(file);

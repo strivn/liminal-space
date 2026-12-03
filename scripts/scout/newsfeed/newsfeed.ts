@@ -1,11 +1,4 @@
-// Collect the day's newsfeed: every new item from the sources in feeds.json, as each source published it, with no
-// model choosing. Reads RSS, Atom, LessWrong's GraphQL API, OpenRouter's model list and the post links on a lab's
-// blog page, never the posts themselves. Writes the new items as an items file
-// for `digests.ts add`; with nothing new it writes none and prints "nothing new". With a describe list it also writes
-// the links of the new items that came without a description, one per line, for `describe.ts`; none when every item
-// has one.
-// Usage: node scripts/scout/newsfeed/newsfeed.ts <feeds file> <digests file> <items file> [<describe list>]
-// A source that can't be read is named on stderr and the run goes on; the exit code is then 1.
+// Collect the day's newsfeed
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import {
 	ADDED_TYPES,
@@ -36,9 +29,8 @@ const fail: Fail = failer("newsfeed.ts");
 
 const USAGE =
 	"usage: node scripts/scout/newsfeed/newsfeed.ts <feeds file> <digests file> <items file> [<describe list>]";
-// LessWrong posts off the frontpage get their tags days after posting (all tagged by day 4).
+// Tags arrive days after posting
 const LATE_TAG_WINDOW_MS = 7 * 24 * 3600 * 1000;
-// The most characters of a description that are kept; a longer one is cut at a word and ends in "…".
 const DESCRIPTION_MAX = 300;
 const JAKARTA_DATE = new Intl.DateTimeFormat("en-CA", {
 	timeZone: CONSTANTS.timeZone,
@@ -48,7 +40,6 @@ function isTextList(value: unknown): value is string[] {
 	return Array.isArray(value) && value.every((v) => typeof v === "string");
 }
 
-// True for a non-empty string that compiles as a regular expression.
 function isPattern(value: unknown): value is string {
 	if (typeof value !== "string" || value === "") {
 		return false;
@@ -61,7 +52,6 @@ function isPattern(value: unknown): value is string {
 	}
 }
 
-// What is wrong with source `entry`, or null when it can be read.
 function sourceProblem(entry: unknown): string | null {
 	if (!isJsonObject(entry)) {
 		return "is not an object";
@@ -129,7 +119,6 @@ function sourceProblem(entry: unknown): string | null {
 	return null;
 }
 
-// The sources in a feeds file; stops at the first source that can't be read, before any request.
 function readSources(file: string): Source[] {
 	let parsed: unknown;
 	try {
@@ -151,7 +140,7 @@ function readSources(file: string): Source[] {
 	return sources as Source[];
 }
 
-// LessWrong and the Alignment Forum share posts under one id; any other link is its own key.
+// One id for both sites
 function repeatKey(url: string): string {
 	const match =
 		/(?:lesswrong|alignmentforum)\.(?:org|com)\/posts\/([A-Za-z0-9]+)/.exec(
@@ -163,7 +152,6 @@ function repeatKey(url: string): string {
 	return normalizeUrl(url);
 }
 
-// The repeat keys of every entry the digests file already has.
 function knownKeys(file: string): Set<string> {
 	const keys = new Set<string>();
 	if (!existsSync(file)) {
@@ -183,7 +171,6 @@ function knownKeys(file: string): Set<string> {
 	return keys;
 }
 
-// A source's items in its window and kept categories, none in a left-out one.
 async function readSource(source: Source, now: number): Promise<Item[]> {
 	let items: Item[];
 	let windowMs = WINDOW_MS;
@@ -225,7 +212,6 @@ async function readSource(source: Source, now: number): Promise<Item[]> {
 	);
 }
 
-// The `count` items with the most karma.
 function mostKarma(items: Item[], count: number): Item[] {
 	return items
 		.slice()
@@ -233,7 +219,6 @@ function mostKarma(items: Item[], count: number): Item[] {
 		.slice(0, count);
 }
 
-// `count` of `items` picked at random (Fisher-Yates on a copy); all of them when there are no more than `count`.
 function pickAtRandom(items: Item[], count: number): Item[] {
 	const shuffled = items.slice();
 	for (let k = shuffled.length - 1; k > 0; k--) {
@@ -246,7 +231,6 @@ function pickAtRandom(items: Item[], count: number): Item[] {
 	return shuffled.slice(0, count);
 }
 
-// An item as a digests entry from `source`.
 function entryOf(item: Item, source: Source): JsonObject {
 	const entry: JsonObject = {
 		type: source.type,
@@ -264,7 +248,6 @@ function entryOf(item: Item, source: Source): JsonObject {
 	return entry;
 }
 
-// The links of the entries that have no description.
 export function undescribed(entries: JsonObject[]): string[] {
 	return entries
 		.filter((entry) => entry.description === undefined)
@@ -286,11 +269,9 @@ async function main(args: string[]) {
 	const known = knownKeys(digestsFile);
 	const now = Date.now();
 
-	// Every source at once; one that fails is named and the rest go on.
 	const results = await Promise.allSettled(
 		sources.map((s) => readSource(s, now)),
 	);
-	// Each outlet's new items, pooled across its sources and in the order feeds.json lists them; each item once.
 	const outlets = new Map<string, { source: Source; items: Item[] }>();
 	results.forEach((result, k) => {
 		const source = sources[k] as Source;
@@ -319,7 +300,6 @@ async function main(args: string[]) {
 		}
 	});
 
-	// Then each outlet's daily number of them: LessWrong's with the most karma, any other's at random.
 	const entries: JsonObject[] = [];
 	for (const { source, items } of outlets.values()) {
 		let picked = items;
@@ -347,7 +327,6 @@ async function main(args: string[]) {
 	}
 }
 
-// Run only when called as a script, not when imported.
 if (import.meta.main) {
 	await main(process.argv.slice(2));
 }

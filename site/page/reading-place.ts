@@ -1,11 +1,7 @@
-// Where the reader was, so coming back from a link or Refresh returns there.
-
 export type ReadingPlace = { entryId: string; offset: number; savedAt: number };
 
-// A saved place older than this is not restored.
 export const PLACE_MAX_AGE_MS = 30 * 60 * 1000;
 
-// The entry at the top of the screen and how far into it (negative while it is still under the bar).
 export function readingPlace(
 	entries: { id: string; top: number; bottom: number }[],
 	barBottom: number,
@@ -16,7 +12,6 @@ export function readingPlace(
 	return { entryId: here.id, offset: barBottom - here.top, savedAt: now };
 }
 
-// The scroll position that puts the place back under the bar.
 export function placeScrollTop(
 	place: ReadingPlace,
 	entryTop: number,
@@ -26,8 +21,6 @@ export function placeScrollTop(
 	return Math.max(0, entryTop + scrollY + place.offset - barBottom);
 }
 
-// Whether to restore a saved place, from how the page was opened. Back and Forward return to the place even when the
-// address names an entry, since a contents click left that name there; any other open follows the permalink.
 export function restoresPlace(
 	navigationType: string,
 	refreshAsked: boolean,
@@ -46,14 +39,10 @@ export function restoresPlace(
 	);
 }
 
-// The place is kept per page path, since the public and the owner's copy share an origin.
 const placeKey = () => `liminal-space:reading-place:${location.pathname}`;
-// Refresh's mark for the next load, in this tab only.
 const REFRESH_KEY = "liminal-space:refresh-asked";
-// How long after the last scroll event the place is measured, in ms.
 const SETTLE_MS = 200;
 
-// A stored place if the text is one; storage is shared, so its shape is checked.
 export function parsePlace(raw: string | null): ReadingPlace | null {
 	if (raw === null) return null;
 	let value: unknown;
@@ -70,7 +59,6 @@ export function parsePlace(raw: string | null): ReadingPlace | null {
 	return { entryId: entryId, offset: offset, savedAt: savedAt };
 }
 
-// The place on the page now, measured from the visible entries (a folded day has none), or null.
 function measuredPlace(
 	main: HTMLElement,
 	barBottom: number,
@@ -88,16 +76,14 @@ function measuredPlace(
 	return null;
 }
 
-// Write a place to localStorage; a refusing storage loses the place and nothing else.
 function storePlace(place: ReadingPlace): void {
 	try {
 		localStorage.setItem(placeKey(), JSON.stringify(place));
 	} catch {
-		/* the place is lost, the page is not */
+		// Place is lost
 	}
 }
 
-// Measure the place and write it now.
 export function savePlace(
 	main: HTMLElement,
 	barBottom: number,
@@ -107,7 +93,6 @@ export function savePlace(
 	if (place !== null) storePlace(place);
 }
 
-// Measure the place as scrolling settles, write it on leaving; returns a function that does both at once.
 export function startSavingPlace(
 	main: HTMLElement,
 	barBottom: () => number,
@@ -129,7 +114,6 @@ export function startSavingPlace(
 		},
 		{ passive: true, signal: signal },
 	);
-	// Leaving only writes: Chrome lays the page out differently as it unloads, so a measure then is off.
 	window.addEventListener("pagehide", write, { signal: signal });
 	document.addEventListener(
 		"visibilitychange",
@@ -145,7 +129,6 @@ export function startSavingPlace(
 	};
 }
 
-// Refresh: keep the place, mark it for the next load, reload; the mark ends with the tab.
 export function refreshKeepingPlace(
 	keepPlace: () => void,
 	reload: () => void = () => location.reload(),
@@ -154,12 +137,11 @@ export function refreshKeepingPlace(
 	try {
 		sessionStorage.setItem(REFRESH_KEY, "1");
 	} catch {
-		/* Refresh then starts at the top, like a plain reload */
+		// Refresh starts at the top
 	}
 	reload();
 }
 
-// Whether Refresh asked for this load; the mark is removed as it is read.
 function takeRefreshMark(): boolean {
 	try {
 		const asked = sessionStorage.getItem(REFRESH_KEY) !== null;
@@ -170,7 +152,6 @@ function takeRefreshMark(): boolean {
 	}
 }
 
-// Scroll to the saved place if the page was opened in a way that restores it; whether it scrolled.
 export function restoreReadingPlace(
 	barBottom: number,
 	hasPermalink: boolean,
@@ -181,7 +162,7 @@ export function restoreReadingPlace(
 	try {
 		place = parsePlace(localStorage.getItem(placeKey()));
 	} catch {
-		/* no storage: no place */
+		// No storage, no place
 	}
 	const navigationType = window.navigation?.activation?.navigationType ?? "";
 	if (!restoresPlace(navigationType, refreshAsked, hasPermalink, place, now))
@@ -197,11 +178,8 @@ export function restoreReadingPlace(
 	return true;
 }
 
-// How long a restored place is held while the page still grows, in ms.
 const HOLD_MS = 3000;
 
-// Scroll back to `target` each time the page's height changes, until the reader scrolls or HOLD_MS pass: content that
-// loads after the restore (a month file, the owner's state) can make the page taller than it was at the first scroll.
 function holdPlace(target: number): void {
 	if (typeof ResizeObserver === "undefined") return;
 	const observer = new ResizeObserver(() => {

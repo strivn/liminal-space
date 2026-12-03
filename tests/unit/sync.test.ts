@@ -1,7 +1,3 @@
-// Unit tests for the pure exports of scripts/deploy/sync.ts (changedEntries, requestsOf), on small hand-written digest lines.
-// Checks of push: which entries push sends, where each sits in the file, and how they are
-// split into requests.
-
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import fs from "node:fs";
@@ -22,13 +18,10 @@ const SITE_REQUESTS = new URL(
 	import.meta.url,
 );
 
-// The script reads its retry second when it loads, after this top level has run: 1 ms instead of 1 s.
+// 1 ms retry second
 process.env.SYNC_RETRY_SECOND_MS = "1";
 afterEach(closeServers);
 
-// ---- Fixtures ----
-
-// A paper as scripts/scout/arxiv/arxiv.ts writes it; n picks its id. `abstractLength` pads its abstract to that many characters.
 function paper(n: number, abstractLength?: number): JsonObject {
 	const arxivId = `2610.${String(n).padStart(5, "0")}`;
 	let abstract = "We report what we measured.";
@@ -48,12 +41,10 @@ function paper(n: number, abstractLength?: number): JsonObject {
 	};
 }
 
-// One digest line as the scripts write it, ending in a line break.
 function digestLine(date: string, entries: unknown[]) {
 	return `digest(${JSON.stringify({ date: date, entries: entries })});\n`;
 }
 
-// Where push found each entry, as "<id> line <n> position <p> <date>", so a failure shows all of it at once.
 function places(outgoing: Sync.Outgoing[]): string[] {
 	return outgoing.map(
 		(each) =>
@@ -61,7 +52,6 @@ function places(outgoing: Sync.Outgoing[]): string[] {
 	);
 }
 
-// What push would send for these entries: an outgoing item for each, all on line 1.
 function outgoingOf(entries: JsonObject[]): Sync.Outgoing[] {
 	return entries.map((entry, k) => ({
 		item: { date: "2026-10-16", entry: entry },
@@ -70,13 +60,10 @@ function outgoingOf(entries: JsonObject[]): Sync.Outgoing[] {
 	}));
 }
 
-// The size of a request's body as push sends it: {"entries": [...]} in UTF-8.
 function bodyBytes(request: Sync.Outgoing[]): number {
 	const body = JSON.stringify({ entries: request.map((each) => each.item) });
 	return Buffer.byteLength(body, "utf8");
 }
-
-// ---- changedEntries ----
 
 test("Without a pulled copy, push sends every entry in file order with its line, position and date", async () => {
 	const { changedEntries }: typeof Sync = await import(SCRIPT.href);
@@ -165,9 +152,6 @@ test("A line that does not load stops the push with an error naming the line", a
 	);
 });
 
-// ---- requestsOf ----
-
-// Small entries, so only the entry limit cuts them: two full requests and the rest.
 test("Many small entries are split into requests of at most the entry limit, in order", async () => {
 	const { requestsOf }: typeof Sync = await import(SCRIPT.href);
 	const entries: JsonObject[] = [];
@@ -183,7 +167,6 @@ test("Many small entries are split into requests of at most the entry limit, in 
 	assert.deepEqual(requests.flat(), outgoing);
 });
 
-// MAX_ENTRIES entries of 50,000 characters are over MAX_BODY_BYTES together, so the size has to cut them.
 test("Entries of 50,000 characters are split into requests under the body size limit, each sent once, in order", async () => {
 	const { requestsOf }: typeof Sync = await import(SCRIPT.href);
 	const entries: JsonObject[] = [];
@@ -211,9 +194,6 @@ test("Entries of 50,000 characters are split into requests under the body size l
 	assert.deepEqual(requests.flat(), outgoing);
 });
 
-// ---- requestWithRetry ----
-
-// A request to a local server that answers 200 is returned as its text, and each try is given 60 seconds.
 test("limit: A request is given 60 seconds to be answered", async () => {
 	const { requestWithRetry }: typeof SiteRequests = await import(
 		SITE_REQUESTS.href
@@ -234,7 +214,6 @@ test("limit: A request is given 60 seconds to be answered", async () => {
 	}
 });
 
-// A redirect is an answer other than 2xx: it is tried again, never followed to the address it names.
 test("security: A redirect is never followed and counts as a failed try, so the request fails after six tries", async () => {
 	const { requestWithRetry }: typeof SiteRequests = await import(
 		SITE_REQUESTS.href
@@ -262,9 +241,6 @@ test("security: A redirect is never followed and counts as a failed try, so the 
 	}
 });
 
-// ---- the marked papers ----
-
-// The file pull wrote, from one marked and one unmarked paper.
 async function pulledStandouts() {
 	const db = migratedDatabase();
 	for (const [n, marked] of [

@@ -1,5 +1,3 @@
-// Unit tests for scripts/deploy/add-requests.ts scriptTimeoutMs, which reads the time limit of each script a run starts from
-// ADD_SCRIPT_TIMEOUT_MS: each script add-requests.ts runs has a time limit. These are the values it takes.
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -22,7 +20,6 @@ test("A positive whole number of milliseconds is the limit", () => {
 	assert.equal(scriptTimeoutMs("1"), 1);
 });
 
-// spawnSync takes a 32-bit timer: a larger number would run with no limit at all.
 test("A limit larger than a timer can hold is refused, naming ADD_SCRIPT_TIMEOUT_MS", () => {
 	assert.throws(() => scriptTimeoutMs("2147483648"), /ADD_SCRIPT_TIMEOUT_MS/);
 });
@@ -39,7 +36,6 @@ afterAll(() => {
 	rmSync(FOLDER, { recursive: true, force: true });
 });
 
-// A script file in the test's folder; the address runScript takes for it.
 function scriptWith(name: string, code: string) {
 	const file = join(FOLDER, name);
 	writeFileSync(file, code);
@@ -62,7 +58,6 @@ await new Promise((resolve) => setTimeout(resolve, 30000));`,
 	expect(ran.timedOut).toBe(true);
 	expect(Date.now() - started).toBeLessThan(10_000);
 	expect(said.join("\n")).toContain("took longer than 500 ms and was stopped");
-	// The script's process no longer exists: signal 0 only asks whether it does.
 	expect(() => process.kill(Number(readFileSync(marker, "utf8")), 0)).toThrow(
 		/ESRCH/,
 	);

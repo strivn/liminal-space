@@ -1,6 +1,4 @@
 // @vitest-environment jsdom
-// The owner's page start() draws from an in-memory site: read toggles, tags, likes, the heatmap and the header's
-// progress line (site/page/render.ts, state.ts, read-board.ts, tag-board.ts).
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { SIGNED_IN_AGAIN, signInAgainOnce } from "../../site/page/owner.ts";
 import {
@@ -16,7 +14,7 @@ import {
 
 beforeEach(() => {
 	vi.useFakeTimers({ toFake: ["Date"] });
-	// 12:00 on Sunday 27 September 2026 in Jakarta.
+	// Sunday noon in Jakarta
 	vi.setSystemTime(new Date("2026-09-27T05:00:00Z"));
 });
 
@@ -40,7 +38,6 @@ type Saved = {
 	comments?: Record<string, unknown>;
 };
 
-// Papers 2609.00001 to 2609.0000n titled "P1" to "Pn", unless a prefix says otherwise.
 const papers = (count: number, prefix = "2609") =>
 	Array.from({ length: count }, (_, i) =>
 		paperEntry(
@@ -49,7 +46,6 @@ const papers = (count: number, prefix = "2609") =>
 		),
 	);
 
-// The owner's page over `site`, which holds `saved` as the owner's state.
 async function owner(site: FakeSite, saved: Saved = {}) {
 	site.owner = {
 		read: saved.read ?? {},
@@ -81,7 +77,7 @@ const posts = (site: FakeSite, route: string) =>
 		.filter((one) => one.path === `api/owner/${route}`)
 		.map((one) => one.body);
 
-// ---- Read toggles ----
+// Read toggles
 
 test("an id with %, ? and # keeps its read state over a reload", async () => {
 	const id = "doi:10.5555/a?b=50%25#c";
@@ -136,11 +132,10 @@ test("when the owner's state can't be read the page draws as the public page and
 	expect(document.querySelector(".entry__rail")).toBeNull();
 });
 
-// ---- Signing in again ----
+// Signing in again
 
 const BANNER = "Couldn't load your reading state";
 const guard = () => sessionStorage.getItem(SIGNED_IN_AGAIN);
-// A stand-in for the page's address, whose assign records where the page went.
 function addressAt(href: string) {
 	const url = new URL(href);
 	const assign = vi.fn();
@@ -221,7 +216,7 @@ test("security: the fresh sign-in returns only to the owner page on the page's o
 	expect(back.href).toBe(owners);
 });
 
-// ---- Tags ----
+// Tags
 
 test("a tag is saved under the entry's id, and clearing it is saved as off", async () => {
 	const site = siteOf([{ date: TODAY, entries: papers(1) }]);
@@ -268,7 +263,7 @@ test("a tag set on another device shows, with its count, when the page comes bac
 	);
 });
 
-// ---- Likes and dislikes ----
+// Likes and dislikes
 
 test("Like replaces OK, and pressing Like again clears it", async () => {
 	const site = siteOf([
@@ -341,9 +336,8 @@ test("a Like saved on another device shows when the page comes back into view", 
 	await vi.waitFor(() => expect(pressed("news:a", "Like")).toBe(true));
 });
 
-// ---- Presses the site refuses ----
+// Refused presses
 
-// What the page's status region, which a screen reader speaks, says now.
 const said = () =>
 	(document.querySelector('[role="status"]')?.textContent ?? "").trim();
 
@@ -410,7 +404,7 @@ test("the app's badge counts today's unread papers, and reading one lowers it", 
 	await vi.waitFor(() => expect(setAppBadge).toHaveBeenLastCalledWith(1));
 });
 
-// ---- Heatmap and the header's line ----
+// Heatmap, header line
 
 const square = (date: string) => {
 	const found = document.querySelector<HTMLElement>(
@@ -511,7 +505,7 @@ test("the header names the newest digest's day, and warns when it is 2 or more d
 	expect(texts("#freshness .status")).toEqual(["No new digest for 2 days"]);
 });
 
-// ---- Comments and links ----
+// Comments and links
 
 const CREATED = "2026-09-27T16:20:00.000Z";
 
@@ -585,7 +579,7 @@ test("a comment on part of a link keeps the link whole, and its highlight is dra
 	expect(highlighted()).toBe("at https://github");
 });
 
-// ---- The heatmap's caption ----
+// The heatmap's caption
 
 test("a heatmap square's caption shows on hover and hides with Escape, and a focused square keeps focus when the heatmap redraws", async () => {
 	const site = siteOf([{ date: TODAY, entries: papers(2) }]);
@@ -606,9 +600,9 @@ test("a heatmap square's caption shows on hover and hides with Escape, and a foc
 	expect(document.activeElement).toBe(square(TODAY));
 });
 
-// ---- A crown under a week ----
+// Week crown
 
-// Every day from `from` to `to` of September 2026 has 2 papers, the first of them read "abstract", except `unread`.
+// First of two papers read
 async function weekOfReads(from: number, to: number, unread: number[] = []) {
 	const lines = [];
 	const read: Record<string, unknown> = {};

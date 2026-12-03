@@ -1,5 +1,3 @@
-/* The owner's line under the day: a thin track filled in one colour by the share of the newest digest's papers read,
-   and its words under it (site/page/progress.ts). */
 .progress:not(:empty) {
 	margin-top: 8px;
 }
@@ -19,8 +17,6 @@
 	font-size: 13px;
 	line-height: 16px;
 }
-/* "Turn on notifications", under the progress line while this browser hasn't been asked (site/page/notifications.ts):
-   a quiet text button. */
 .notify-button {
 	margin: 8px 0 0 -6px;
 	padding: 2px 6px;

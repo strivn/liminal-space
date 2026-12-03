@@ -1,5 +1,3 @@
-/* Word tooltips on Chinese entries (site/page/study.ts): the word under the mouse is highlighted, and a tooltip shows
-   its pinyin, meaning, and each character's strokes and parts. */
 ::highlight(study-word) {
 	background-color: var(--surface);
 }
@@ -35,7 +33,7 @@
 		--tag-sound: #f0d58a;
 	}
 }
-/* Covers the gap around the tooltip, so the pointer can cross from the word to it. */
+/* Bridges the pointer's path */
 .study-tip::before {
 	content: "";
 	position: absolute;

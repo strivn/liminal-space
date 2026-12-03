@@ -1,9 +1,8 @@
-// Hides what the Search sentence doesn't show.
+// Hides non-matching entries
 import { el } from "./dom.ts";
 import { hrefId, type OlderDay, olderDayIds } from "./older-day.ts";
 import type { Day } from "./types.ts";
 
-// What the filter acts on.
 export type FilterLayout = {
 	main: HTMLElement;
 	newest: Day;
@@ -13,7 +12,6 @@ export type FilterLayout = {
 	onFilter: () => void;
 };
 
-// A narrowed sentence unfolds the days it shows.
 export function createFeedFilter(layout: FilterLayout, reset: () => void) {
 	let hidden: HTMLElement[] = [];
 	let openBefore: boolean[] | null = null;
@@ -47,7 +45,7 @@ export function createFeedFilter(layout: FilterLayout, reset: () => void) {
 			openBefore = layout.older.map((pair) => pair.details.open);
 		if (!narrowedNow) restoreOpen();
 
-		// Entries and their contents titles.
+		// Entries and contents titles
 		for (const article of layout.main.querySelectorAll("article.entry")) {
 			if (!shownNow.has(article.id)) hide(article);
 		}
@@ -106,7 +104,7 @@ export function createFeedFilter(layout: FilterLayout, reset: () => void) {
 		apply();
 	}
 
-	// Apply again after a month draws.
+	// Reapply after a month draws
 	function refresh() {
 		apply();
 	}

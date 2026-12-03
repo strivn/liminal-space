@@ -1,5 +1,3 @@
-// Tests of scripts/scout/web/paper.ts: claimProblems against a stand-in for the paper's page and for Crossref, and the
-// command that appends a paper to a digests file. The pages are in tests/fixtures; nothing here reaches another host.
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -31,17 +29,20 @@ const TODAY = "2026-11-27";
 const fixture = (name: string) =>
 	readFileSync(new URL(`../fixtures/${name}`, import.meta.url), "utf8");
 
-// A stand-in for a publisher's pages and for Crossref: pages by path, each with a status and a body, and Crossref's
-// records by DOI (in lower case, as Crossref keeps it) under /crossref. It keeps the path of each request.
 type Site = {
 	pages: Record<string, { status?: number; body: string }>;
 	crossref?: Record<
 		string,
-		{ title: string; subtitle?: string; authors: string[] }
+		{
+			title: string;
+			subtitle?: string;
+			authors: string[];
+			abstract?: string;
+			containerTitle?: string[];
+		}
 	>;
 };
 
-// "Given Family" as Crossref's author object.
 function crossrefAuthor(name: string) {
 	const space = name.lastIndexOf(" ");
 	return { given: name.slice(0, space), family: name.slice(space + 1) };
@@ -67,7 +68,10 @@ async function serveSite(site: Site) {
 						title: [record.title],
 						subtitle: record.subtitle === undefined ? [] : [record.subtitle],
 						author: record.authors.map(crossrefAuthor),
-						"container-title": ["Journal of Privacy Studies"],
+						abstract: record.abstract,
+						"container-title": record.containerTitle ?? [
+							"Journal of Privacy Studies",
+						],
 					},
 				}),
 			);
@@ -82,7 +86,6 @@ async function serveSite(site: Site) {
 	return { base: base, hits: hits };
 }
 
-// The usual site: the paper's page.
 async function serveUsual() {
 	return serveSite({
 		pages: { "/paper": { status: 200, body: fixture("paper-page.html") } },
@@ -114,7 +117,6 @@ function claimAt(base: string, path: string): PaperClaim {
 	};
 }
 
-// What Crossref holds for the usual paper.
 const RECORD = {
 	title: "Measuring Privacy Harms in Everyday Software",
 	authors: ["Yann LeCun", "Geoffrey Hinton"],
@@ -151,7 +153,7 @@ test("a paper with a DOI is appended when Crossref's record for the DOI has its 
 		false,
 	);
 
-	// A record that keeps its subtitle in a field of its own matches the title alone, and the title with the subtitle.
+	// Subtitle in its own field
 	const split = await serveSite({
 		pages: {},
 		crossref: {
@@ -309,7 +311,7 @@ test("a claim with an arXiv id is refused and sent to arxiv.ts", async () => {
 });
 
 test("a plain http address is refused before any request", async () => {
-	// A public address as a number: nothing to look up, and a request would be a page check.
+	// Address as a number
 	const problems = await claimProblems({
 		...claimAt("http://93.184.216.34", "/paper"),
 	});
@@ -345,9 +347,14 @@ test("the appended line has a doi: id when a DOI is given, else a url: id, and p
 		);
 		assert.deepEqual(entryProblems(entry, "check"), [], name);
 		assert.equal(entry?.type, "paper");
-		assert.equal(entry?.venue, "Journal of Privacy Studies 2026");
+		assert.equal(
+			entry?.venue,
+			name === "with-doi"
+				? "Journal of Privacy Studies"
+				: "Journal of Privacy Studies 2026",
+		);
 		assert.equal(entry?.venue_source, claim.url);
-		// A DOI paper links to the DOI's address; one without a DOI, to its page.
+		// DOI address, else the page
 		assert.equal(
 			entry?.url,
 			name === "with-doi" ? `https://doi.org/${DOI}` : claim.url,
@@ -405,7 +412,6 @@ test("the claim's text reaches no shell: a title with quotes and $() is appended
 
 const PUBLISHER = "https://publisher.example.org";
 
-// A claim whose published version is at an https address, read from the stand-in's /published page.
 function claimWithPublished(base: string): PaperClaim {
 	process.env.PUBLISHED_BASE = base;
 	allowHost(new URL(PUBLISHER).host + ":443");
@@ -458,7 +464,7 @@ test("a published version whose page holds the title and first author's surname 
 		false,
 	);
 
-	// Without a PDF only camera_ready is stored.
+	// No PDF: only camera_ready
 	const noPdfFile = join(folder, "no-pdf.js");
 	writeFileSync(
 		claimFile,
@@ -544,4 +550,53 @@ test("a published version on a private or local address is refused before any re
 		/^published version address check: .*not on the public internet/,
 	);
 	assert.deepEqual(asked, []);
+});
+
+async function appendedWithDoi(
+	record: Partial<NonNullable<Site["crossref"]>[string]>,
+) {
+	const stand = await serveSite({
+		pages: {},
+		crossref: { [DOI]: { ...RECORD, ...record } },
+	});
+	const claim = {
+		...claimAt(stand.base, "/paper"),
+		doi: DOI,
+		abstract: "The scout's own abstract.",
+		venue: "The scout's own venue 2026",
+	};
+	const file = join(tempFolder("liminal-unit-paper-"), "digests.js");
+	const claimFile = join(tempFolder("liminal-unit-paper-"), "paper.json");
+	writeFileSync(claimFile, JSON.stringify(claim));
+	const ran = await runScript(PAPER, ["--append", file, claimFile], {
+		CROSSREF_API: process.env.CROSSREF_API ?? "",
+		LIMINAL_TODAY: TODAY,
+	});
+	assert.equal(ran.code, 0, ran.stderr);
+	const [entry] = entriesOfLine(
+		readFileSync(file, "utf8").split("\n")[0] ?? "",
+	);
+	return entry;
+}
+
+test("a paper with a DOI is stored with Crossref's abstract and venue, whatever the scout claimed", async () => {
+	const entry = await appendedWithDoi({
+		abstract: "<jats:p>Crossref's own abstract.</jats:p>",
+	});
+
+	assert.equal(entry?.abstract, "Crossref's own abstract.");
+	assert.equal(entry?.venue, "Journal of Privacy Studies");
+});
+
+test("a paper with a DOI whose Crossref record has no abstract is stored without one", async () => {
+	const entry = await appendedWithDoi({});
+
+	assert.equal(entry?.abstract, "");
+});
+
+test("a paper with a DOI whose Crossref record names no container title is stored without a venue", async () => {
+	const entry = await appendedWithDoi({ containerTitle: [] });
+
+	assert.equal(entry?.venue, undefined);
+	assert.equal(entry?.venue_source, undefined);
 });

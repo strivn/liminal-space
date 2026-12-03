@@ -1,6 +1,10 @@
-// What Discuss and Talk about it type into a new chat for each kind of entry (site/page/text.ts).
 import { expect, test } from "vitest";
-import { discussLink, discussText, talkLink } from "../../site/page/text.ts";
+import {
+	discussLink,
+	discussText,
+	referenceText,
+	talkLink,
+} from "../../site/page/text.ts";
 
 const entry = (type: string) => ({
 	id: `url:https://example.com/${type}`,
@@ -44,4 +48,18 @@ test("Talk about it opens a new ChatGPT chat holding the same text Discuss gives
 	expect(new URL(talkLink(paper)).searchParams.get("q")).toBe(
 		discussText(paper),
 	);
+});
+
+test("a title's line breaks and control characters become single spaces in the copied reference and the chat prompt", () => {
+	const messy = {
+		...entry("paper"),
+		title: "First\r\n\nline\u0000\u0007 second\t\tpart  end",
+	};
+	const clean = "First line second part end; ID/DOI:";
+	expect(referenceText(messy)).toContain(clean);
+	expect(referenceText(messy)).not.toMatch(/[\p{Cc}]/u);
+	const prompt = new URL(discussLink(messy)).searchParams.get("q") ?? "";
+	expect(prompt.startsWith(clean)).toBe(true);
+	expect(prompt.split("\n\n")[0]).toBe(referenceText(messy));
+	expect(new URL(talkLink(messy)).searchParams.get("q")).toBe(prompt);
 });

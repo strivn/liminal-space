@@ -1,5 +1,3 @@
-// What each saved arXiv answer in tests/fixtures parses to, recorded as snapshots: Atom feeds, paired OAI-PMH records,
-// and the error answers. Reading the XML another way must leave every snapshot as it is.
 import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 import {
@@ -24,7 +22,6 @@ const ATOM_FEEDS = [
 	"arxiv-venue-entities.xml",
 ];
 
-// The id each saved OAI-PMH pair is for: the "arXiv" record, then the "arXivRaw" record.
 const OAI_PAIRS: [string, string][] = [
 	["2507.11473", "2507.11473"],
 	["1706.03762", "1706.03762"],
@@ -45,7 +42,6 @@ test.each(OAI_PAIRS)(
 	},
 );
 
-// An answer as arxivRequest gives it for a body and an HTTP status.
 function answered(body: string, status: number): ArxivAnswer {
 	return {
 		url: "https://example.test/api",
@@ -88,7 +84,6 @@ test("The OAI-PMH answers are read as these errors", () => {
 	).toMatchSnapshot();
 });
 
-// A page that isn't XML at all (a proxy's or portal's HTML) can stop the XML reader halfway.
 const BROKEN_PAGES = [
 	"<html><!-- a comment that never closes",
 	"<a><![CDATA[text that never closes",

@@ -1,7 +1,4 @@
 // @vitest-environment jsdom
-// The contents sidebar, its day rows, "Collapse all", links to entries and the arrow keys, on the page start() draws
-// (site/page/contents.ts, older-day.ts, permalinks.ts). jsdom lays nothing out, so the entry being read is the one a
-// jump last named.
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
 	hashIds,
@@ -21,7 +18,7 @@ import {
 
 beforeEach(() => {
 	vi.useFakeTimers({ toFake: ["Date"] });
-	// 12:00 on Sunday 27 September 2026 in Jakarta.
+	// Sunday noon in Jakarta
 	vi.setSystemTime(new Date("2026-09-27T05:00:00Z"));
 });
 
@@ -39,7 +36,6 @@ const TODAY = "2026-09-27";
 const SATURDAY = "2026-09-26";
 const THURSDAY = "2026-09-24";
 
-// Entries with ids and titles a test can tell apart.
 const papers = (prefix: string, count: number) =>
 	Array.from({ length: count }, (_, i) =>
 		paperEntry(
@@ -48,7 +44,6 @@ const papers = (prefix: string, count: number) =>
 		),
 	);
 
-// Today with 8 papers, Saturday with 3 and Thursday with 2: all in September, so all drawn from one month file.
 function eightThreeTwo() {
 	return siteOf([
 		{ date: TODAY, entries: papers("2609", 8) },
@@ -84,10 +79,10 @@ const pageDay = (date: string) => {
 	if (day === null) throw new Error(`no day ${date}`);
 	return day;
 };
-// The settled toggle of a day, which jsdom fires after `open` changes.
+// Fires after `open` changes
 const settle = () => new Promise((done) => setTimeout(done, 0));
 
-// Click a title in the contents and wait for the hash change the click makes, so no late hashchange moves the mark again.
+// Wait for the hashchange
 async function goTo(title: string) {
 	const link = contentsLink(title);
 	let changed: Promise<unknown> | null = null;

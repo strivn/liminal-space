@@ -1,9 +1,3 @@
-// Unit tests for the exports of scripts/scout/scout.ts: scoutOptions and scoutPrompt, which build the options and the
-// prompt a scout run hands the Agent SDK, shellSyntaxProblem and refuseShellSyntax, which refuse a Bash command
-// holding shell syntax before the allow list reads it, logSection, which writes a run's section of
-// .scout-logs/<date>.md, and stderrFailure, which decides what stderr may say about a failed session.
-// Every input is written out here, and so is every expected value.
-
 import assert from "node:assert/strict";
 import {
 	existsSync,
@@ -43,11 +37,9 @@ import {
 
 const SCRIPT = new URL("../../scripts/scout/scout.ts", import.meta.url);
 
-// Importing the script must not start a run. If it did, the run would see this argument, which the runner refuses: it
-// prints its usage line and exits 1, failing this file, instead of starting a real run that asks a model.
+// Stops import starting a run
 process.argv.push("--refused-by-the-scout-unit-tests");
 
-// scoutOptions reads scripts/scout/scout.md under the repo it is given, so each repo here is a real folder holding one.
 const INSTRUCTIONS = "# The Liminal scout\n\nUnit-test instructions.\n";
 const REPOS = mkdtempSync(join(tmpdir(), "liminal-unit-scout-repos-"));
 afterAll(() => {
@@ -63,22 +55,18 @@ const REPO = makeRepo("liminal-space");
 const HOME = "/Users/ada";
 const SCRATCH = "/private/var/folders/xy/T/liminal-scout-AbC123";
 
-// The cache folder feedback.json is in (scripts/lib/feedback.ts feedbackPath reads LIMINAL_CACHE), so the options name a
-// path written out here and never the owner's own .cache/.
 const CACHE = "/Users/ada/liminal-cache";
 process.env.LIMINAL_CACHE = CACHE;
 
-// The deny rules of every run: no cd, and no read of the owner's read marks, of feedback.json or of /proc. No Edit deny:
-// Claude Code's sandbox would make its path unwritable for the scout's scripts too. "//" starts an absolute path in a
-// permission rule.
+// Rule syntax: // is absolute
 const DENY = [
 	"Bash(cd *)",
 	`Read(/${REPO}/site/digests.read.json)`,
+	`Read(/${REPO}/site/digests.standouts.json)`,
 	"Read(//Users/ada/liminal-cache/feedback.json)",
 	"Read(//proc/**)",
 ];
 
-// A process environment holding the five variables the scout keeps and three it must not get.
 const ENV = {
 	HOME: "/Users/ada",
 	PATH: "/opt/homebrew/bin:/usr/bin:/bin",
@@ -90,7 +78,6 @@ const ENV = {
 	SECRET_TOKEN: "unit-test-secret-token-6b0d",
 };
 
-// The same environment without LANG.
 const ENV_WITHOUT_LANG = {
 	HOME: "/Users/ada",
 	PATH: "/opt/homebrew/bin:/usr/bin:/bin",
@@ -99,21 +86,18 @@ const ENV_WITHOUT_LANG = {
 	SECRET_TOKEN: "unit-test-secret-token-6b0d",
 };
 
-// The options' settings: an object, never the path to a settings file.
 function settingsOf(options: Options): Settings {
 	const settings = options.settings;
 	assert.ok(typeof settings === "object", "the options hold a settings object");
 	return settings;
 }
 
-// The permission rules in the options' settings.
 function permissionsOf(options: Options) {
 	const permissions = settingsOf(options).permissions;
 	assert.ok(permissions !== undefined, "the settings hold permissions");
 	return permissions;
 }
 
-// The environment the options hand the session.
 function envOf(options: Options) {
 	const env = options.env;
 	assert.ok(env !== undefined, "the options hold an environment");
@@ -142,7 +126,6 @@ test("security: The scout runs with the project's settings only, and none of the
 	assert.equal(options.permissionMode, "dontAsk");
 });
 
-// Scenario "The scout can't change folder": the deny rules, a list in settings.permissions.deny, hold "Bash(cd *)".
 test("security: The scout can't change folder", async () => {
 	const { scoutOptions }: typeof Scout = await import(SCRIPT.href);
 	const options = scoutOptions({
@@ -161,7 +144,6 @@ test("security: The scout can't change folder", async () => {
 	);
 });
 
-// Scenario "Only a few environment variables reach the scout".
 test("privacy: Only HOME, PATH, USER, TMPDIR and LANG pass from the environment to the scout, next to three variables the scout sets itself", async () => {
 	const { scoutOptions }: typeof Scout = await import(SCRIPT.href);
 	const options = scoutOptions({
@@ -200,7 +182,6 @@ test("privacy: Only HOME, PATH, USER, TMPDIR and LANG pass from the environment 
 	);
 });
 
-// The contract: LANG defaults to en_US.UTF-8 when the environment has none.
 test("LANG is en_US.UTF-8 when the environment has none", async () => {
 	const { scoutOptions }: typeof Scout = await import(SCRIPT.href);
 	const options = scoutOptions({
@@ -222,7 +203,6 @@ test("LANG is en_US.UTF-8 when the environment has none", async () => {
 	});
 });
 
-// The value is the scout's own, not the process's: a process environment that sets it to '0' still gives '1'.
 test("CLAUDE_CODE_DISABLE_BACKGROUND_TASKS is 1 even when the environment sets it to 0", async () => {
 	const { scoutOptions }: typeof Scout = await import(SCRIPT.href);
 	const env = Object.assign({}, ENV, {
@@ -238,9 +218,6 @@ test("CLAUDE_CODE_DISABLE_BACKGROUND_TASKS is 1 even when the environment sets i
 	assert.equal(envOf(options).CLAUDE_CODE_DISABLE_BACKGROUND_TASKS, "1");
 });
 
-// Scenario "A scratch folder for each run": the scratch folder is the only path outside the repo the options allow.
-// A rule path starting with "//" is absolute in Claude Code's rule syntax. The two deny rules allow nothing: no cd,
-// and no edit of a file in the repo (scenario "The options deny editing any file in the repo").
 test("security: The options allow the scratch folder and no other path outside the repo", async () => {
 	const { scoutOptions }: typeof Scout = await import(SCRIPT.href);
 	const options = scoutOptions({
@@ -262,7 +239,6 @@ test("security: The options allow the scratch folder and no other path outside t
 	});
 });
 
-// Two runs, two scratch folders: each run's options name its own folder only.
 test("Each run's options name its own scratch folder", async () => {
 	const { scoutOptions }: typeof Scout = await import(SCRIPT.href);
 	const first = scoutOptions({
@@ -300,9 +276,6 @@ test("Each run's options name its own scratch folder", async () => {
 	);
 });
 
-// Rule "The scout reads no file outside the repo and its scratch folder": feedback.json is denied where LIMINAL_CACHE
-// puts it, also when that is outside the repo, and a relative LIMINAL_CACHE is written as an absolute path (a rule
-// path with one "/" would be read from the repo).
 test("security: Reading feedback.json is denied in the LIMINAL_CACHE folder, and a relative LIMINAL_CACHE is made absolute", async () => {
 	const { scoutOptions }: typeof Scout = await import(SCRIPT.href);
 	const run = { repo: REPO, home: HOME, scratch: SCRATCH, env: ENV };
@@ -327,19 +300,16 @@ test("security: Reading feedback.json is denied in the LIMINAL_CACHE folder, and
 	}
 });
 
-// Rule "A command can't set a variable for the script it runs": a leading NAME=value is refused, whatever follows.
 const ASSIGNMENTS = [
 	"NODE_OPTIONS=--require=/tmp/x.js node scripts/digests/digests.ts status site/digests.js",
 	"LIMINAL_ALLOW_LOCAL=127.0.0.1:80 scripts/scout/web/fulltext.sh http://127.0.0.1/ /tmp/out",
 	"ARXIV_API=https://example.com node scripts/scout/arxiv/arxiv.ts --append site/digests.js 2507.11473",
 	"TZ=UTC date +%F",
 	"A=1 B=2 node scripts/digests/digests.ts status site/digests.js",
-	// The forms a shell also reads as an assignment: leading blanks, "+=", an array element, an empty value.
 	"  NODE_OPTIONS=x node scripts/digests/digests.ts status site/digests.js",
 	"NODE_OPTIONS+=x node scripts/digests/digests.ts status site/digests.js",
 	"a[0]=1 node scripts/digests/digests.ts status site/digests.js",
 	"NODE_OPTIONS= node scripts/digests/digests.ts status site/digests.js",
-	// The date command with anything changed is no longer the one the Scout part names.
 	"TZ=Asia/Jakarta date +%F -u",
 	"TZ=Asia/Jakarta  date +%F",
 ];
@@ -352,7 +322,6 @@ for (const command of ASSIGNMENTS) {
 	});
 }
 
-// An "=" that doesn't start the command is text: an argument, quoted or not.
 const NOT_ASSIGNMENTS = [
 	"TZ=Asia/Jakarta date +%F",
 	"node scripts/scout/web/describe.ts site/digests.js --summary 'https://example.com/a' 'x=1 holds'",
@@ -368,8 +337,6 @@ for (const command of NOT_ASSIGNMENTS) {
 	});
 }
 
-// The contract: --dry-run prints the options exactly as listed, so the whole object is compared, with no other key.
-// The one hook is the exported refuseShellSyntax itself (compared by reference), on PreToolUse for Bash only.
 test("The scout's options hold exactly these settings, with the shell-syntax check on Bash calls, and no other key", async () => {
 	const { scoutOptions, refuseShellSyntax }: typeof Scout = await import(
 		SCRIPT.href
@@ -409,7 +376,6 @@ test("The scout's options hold exactly these settings, with the shell-syntax che
 		mcpServers: {},
 		plugins: [],
 		permissionMode: "dontAsk",
-		// Which model and effort is a setting, not a rule: only their keys are checked.
 		model: options.model,
 		effort: options.effort,
 		env: {
@@ -425,7 +391,6 @@ test("The scout's options hold exactly these settings, with the shell-syntax che
 	});
 });
 
-// Scenario "The prompt": it starts with the scout's role line and names the date and the scratch folder it was given.
 test("The prompt gives the scout's role, the day and the scratch folder", async () => {
 	const { scoutPrompt }: typeof Scout = await import(SCRIPT.href);
 	const prompt = scoutPrompt({ today: "2026-10-06", scratch: SCRATCH });
@@ -437,7 +402,6 @@ test("The prompt gives the scout's role, the day and the scratch folder", async 
 	);
 });
 
-// Another day and another folder give another prompt: neither is fixed in the script.
 test("The prompt names the day and folder it is given", async () => {
 	const { scoutPrompt }: typeof Scout = await import(SCRIPT.href);
 	const prompt = scoutPrompt({
@@ -452,16 +416,8 @@ test("The prompt names the day and folder it is given", async () => {
 	);
 });
 
-// =====================================================================================================
-// shellSyntaxProblem and refuseShellSyntax (Rule "The scout can't use shell syntax in a command, and can't edit a
-// file in the repo"). shellSyntaxProblem(command) returns null when the command may go on, else what was found; the
-// PreToolUse hook refuseShellSyntax runs it on every Bash call.
-// =====================================================================================================
-
-// A refused command of the feature's outline, with the "what" column: what the problem must name.
 type RefusedRow = { command: string; what: string };
 
-// The rows of "A command with shell syntax outside quotes is refused: <what>", as the feature writes them.
 const REFUSED: RefusedRow[] = [
 	{
 		command: "node scripts/digests/digests.ts status site/digests.js > out.txt",
@@ -529,7 +485,6 @@ const REFUSED: RefusedRow[] = [
 	},
 ];
 
-// The rows of "Text in quotes is inert: <command>", as the feature writes them.
 const INERT: string[] = [
 	"node scripts/scout/web/describe.ts site/digests.js 'https://example.com/a?b=1&c=2'",
 	"node scripts/scout/web/describe.ts site/digests.js --summary 'https://example.com/a' 'A sentence (with brackets); a $5 figure.'",
@@ -540,9 +495,6 @@ const INERT: string[] = [
 	"TZ=Asia/Jakarta date +%F",
 ];
 
-// Whether a problem names what the feature's "what" column says, read loosely: a quoted token ("&&", "$(", "{") must
-// appear in the problem as it is; a noun phrase ("a redirect", "an unbalanced quote") is matched on its first word
-// after the article, in any case, so "redirect to out.txt" and "an unbalanced single quote" both pass.
 function namesWhat(problem: string, what: string): boolean {
 	const quoted = what.match(/^"(.+)"( in quotes)?$/);
 	if (quoted !== null && quoted[1] !== undefined) {
@@ -575,7 +527,6 @@ for (const row of REFUSED) {
 	});
 }
 
-// Scenario "A command over two lines is refused": the newline is shell syntax too (a second command).
 test("security: A command over two lines is refused, naming a newline", async () => {
 	const { shellSyntaxProblem }: typeof Scout = await import(SCRIPT.href);
 	const problem = shellSyntaxProblem(
@@ -601,8 +552,6 @@ for (const command of INERT) {
 	});
 }
 
-// The command lines are read from scripts/scout/scout.md, the scout's instructions, by the readers in
-// tests/unit/allow-list-readers.ts.
 const SCOUT_MD = new URL("../../scripts/scout/scout.md", import.meta.url);
 
 test("Every command scripts/scout/scout.md names passes the shell-syntax check", async () => {
@@ -622,7 +571,6 @@ test("Every command scripts/scout/scout.md names passes the shell-syntax check",
 	assert.deepEqual(refused, [], "commands the shell-syntax check refuses");
 });
 
-// A PreToolUse hook input as the SDK sends it for one tool call, with the fields PreToolUseHookInput requires.
 function preToolUse(toolName: string, toolInput: unknown): PreToolUseHookInput {
 	return {
 		hook_event_name: "PreToolUse",
@@ -636,7 +584,6 @@ function preToolUse(toolName: string, toolInput: unknown): PreToolUseHookInput {
 	};
 }
 
-// The hook's answer to an input, called as the SDK calls a HookCallback.
 async function hookAnswer(input: PreToolUseHookInput): Promise<HookJSONOutput> {
 	const { refuseShellSyntax }: typeof Scout = await import(SCRIPT.href);
 	return refuseShellSyntax(input, input.tool_use_id, {
@@ -644,7 +591,6 @@ async function hookAnswer(input: PreToolUseHookInput): Promise<HookJSONOutput> {
 	});
 }
 
-// The PreToolUse-specific part of a hook's answer; fails when the answer has none.
 function preToolUseOutput(answer: HookJSONOutput) {
 	assert.ok(
 		"hookSpecificOutput" in answer && answer.hookSpecificOutput !== undefined,
@@ -659,7 +605,6 @@ function preToolUseOutput(answer: HookJSONOutput) {
 	return output;
 }
 
-// Scenario "A Bash call the check refuses is denied with the reason".
 test("security: A Bash call the check refuses is denied with the reason", async () => {
 	const answer = await hookAnswer(
 		preToolUse("Bash", {
@@ -678,7 +623,6 @@ test("security: A Bash call the check refuses is denied with the reason", async 
 	);
 });
 
-// Scenario Outline "The hook leaves <call> to the allow list": an empty answer, so the allow list decides.
 test("The shell-syntax check leaves a Bash call without shell syntax to the allow list", async () => {
 	const answer = await hookAnswer(
 		preToolUse("Bash", {
@@ -708,7 +652,6 @@ test("The shell-syntax check leaves a WebFetch call to the allow list", async ()
 	assert.deepEqual(answer, {});
 });
 
-// Scenario "A Bash call without command text is denied": nothing to check, so nothing may run.
 test("security: A Bash call without command text is denied", async () => {
 	const answer = await hookAnswer(preToolUse("Bash", { description: "hm" }));
 
@@ -716,17 +659,9 @@ test("security: A Bash call without command text is denied", async () => {
 	assert.equal(output.permissionDecision, "deny");
 });
 
-// =====================================================================================================
-// logSection: a run's section of .scout-logs/<date>.md (@manual scenarios "A real run" and "Refused tool calls are in
-// the log"). It is called as logSection(started, ended, outcome, failure), where outcome is
-// { result, problem } and result is the SDK's final result message, or null.
-// =====================================================================================================
-
 const STARTED = new Date("2026-10-06T00:30:00.000Z");
 const ENDED = new Date("2026-10-06T00:52:10.000Z");
 const SESSION_ID = "8f14e45f-ceea-467f-a8e9-2a1c3b5d7e90";
-// The scout's final message has one line per entry. The contract doesn't say how the section sets it out (as it is,
-// quoted, in a code block), so the tests look for each line rather than for the two lines joined.
 const FINAL_FIRST_LINE =
 	"paper · Attention Is All You Need · https://arxiv.org/abs/1706.03762";
 const FINAL_LAST_LINE =
@@ -735,8 +670,6 @@ const FINAL_MESSAGE = `${FINAL_FIRST_LINE}\n${FINAL_LAST_LINE}`;
 const FINAL_HEADING = "### Final message";
 const REFUSED_HEADING = "### Refused by the allow list";
 
-// A final result message shaped as the Agent SDK sends it at the end of a run, refusing the tool calls given.
-// Only the fields logSection reads are built; the SDK's timing and usage fields are left out, so the type is asserted.
 function finalResult(
 	permissionDenials: SDKPermissionDenial[],
 ): SDKResultSuccess {
@@ -752,9 +685,6 @@ function finalResult(
 	} as SDKResultSuccess;
 }
 
-// The lines after the section's "### Refused by the allow list" heading, which the contract puts at the section's end.
-// The heading must be a line of its own and appear once. Blank lines at the very end are dropped: they separate this
-// section from the next run's, and the contract leaves them open.
 function linesAfterRefusedHeading(section: string) {
 	const lines = section.split("\n");
 	const headingAt = lines.indexOf(REFUSED_HEADING);
@@ -779,17 +709,12 @@ function linesAfterRefusedHeading(section: string) {
 	return after;
 }
 
-// The part reads "(none)": the one non-blank line after the heading. (The contract doesn't say whether a blank line
-// comes between them, so this doesn't check that.)
 function assertRefusedNone(section: string) {
 	const after = linesAfterRefusedHeading(section);
 	const nonBlank = after.filter((line) => line.trim() !== "");
 	assert.deepEqual(nonBlank, ["(none)"], `the section was:\n${section}`);
 }
 
-// Scenario "Refused tool calls are in the log": each refused call gets a line "- <tool_name>: <what>", in the order of
-// permission_denials, after a blank line. <what> is the command, else the file path, else the URL, else the whole input
-// as JSON. The order given here is not alphabetical, so a sorted list would fail.
 test('The run\'s log lists the refused tool calls under "Refused by the allow list", one line each, in order', async () => {
 	const { logSection }: typeof Scout = await import(SCRIPT.href);
 	const result = finalResult([
@@ -839,8 +764,6 @@ test('The run\'s log lists the refused tool calls under "Refused by the allow li
 	]);
 });
 
-// The contract: "After the '### Final message' part, the section ends with" the refused part. So the final message's
-// heading and text come first, and the refused heading after them.
 test("The run's log puts the refused tool calls after the final message", async () => {
 	const { logSection }: typeof Scout = await import(SCRIPT.href);
 	const result = finalResult([
@@ -897,8 +820,6 @@ test("The run's log puts the refused tool calls after the final message", async 
 	]);
 });
 
-// The log holds the run's final message and its cost, and no line to reopen the session: nobody reopens a session that
-// ran on a GitHub runner. The contract leaves the cost's format open, so only the number is looked for.
 test("The run's log holds the final message and the cost, and no line to reopen the session", async () => {
 	const { logSection }: typeof Scout = await import(SCRIPT.href);
 	const result = finalResult([]);
@@ -936,8 +857,6 @@ test("The run's log holds the final message and the cost, and no line to reopen 
 	);
 });
 
-// Which field names a refused call, when an input has more than one: the command, if it is a string, before the file
-// path; the file path, if it is a string, before the URL. No real tool sends these inputs; they pin down the order.
 test("The run's log shows a refused call by its command, else its file path, else its URL", async () => {
 	const { logSection }: typeof Scout = await import(SCRIPT.href);
 	const result = finalResult([
@@ -978,8 +897,6 @@ test("The run's log shows a refused call by its command, else its file path, els
 	]);
 });
 
-// A command over several lines, or with runs of spaces and tabs, stays on its one list line: each whitespace run
-// becomes one space.
 test("The run's log turns each stretch of spaces, tabs and line breaks in a refused call into one space", async () => {
 	const { logSection }: typeof Scout = await import(SCRIPT.href);
 	const result = finalResult([
@@ -1011,9 +928,6 @@ test("The run's log turns each stretch of spaces, tabs and line breaks in a refu
 	]);
 });
 
-// A refused call longer than 200 characters is cut at 200, followed by "…"; one of exactly 200 is kept whole. The
-// long command is "echo " (5 characters) and 25 words of 9 with a space between them, so its first 200 characters end
-// in "word-", the start of word-0020.
 test('The run\'s log cuts a refused call longer than 200 characters to 200 and adds "…"', async () => {
 	const { logSection }: typeof Scout = await import(SCRIPT.href);
 	const longCommand =
@@ -1051,8 +965,6 @@ test('The run\'s log cuts a refused call longer than 200 characters to 200 and a
 	]);
 });
 
-// The contract collapses whitespace, then cuts. This command is 207 characters as sent, 150 of them one run of spaces,
-// and 58 once collapsed, so it is kept whole. Cutting first would end it in "251…".
 test("The run's log collapses the spaces in a refused call before cutting it to 200 characters", async () => {
 	const { logSection }: typeof Scout = await import(SCRIPT.href);
 	const spacedCommand =
@@ -1079,7 +991,6 @@ test("The run's log collapses the spaces in a refused call before cutting it to 
 	]);
 });
 
-// A run the allow list refused nothing.
 test('The run\'s log reads "(none)" under "Refused by the allow list" when permission_denials is empty', async () => {
 	const { logSection }: typeof Scout = await import(SCRIPT.href);
 	const result = finalResult([]);
@@ -1093,11 +1004,10 @@ test('The run\'s log reads "(none)" under "Refused by the allow list" when permi
 	assertRefusedNone(section);
 });
 
-// A result message with no permission_denials field at all.
 test('The run\'s log reads "(none)" under "Refused by the allow list" when the result has no permission_denials field', async () => {
 	const { logSection }: typeof Scout = await import(SCRIPT.href);
 	const result = finalResult([]);
-	// The SDK's type makes the field required, so tsc refuses `delete`; Reflect.deleteProperty removes it the same way.
+	// tsc refuses delete
 	Reflect.deleteProperty(result, "permission_denials");
 	const section = logSection(
 		STARTED,
@@ -1109,8 +1019,6 @@ test('The run\'s log reads "(none)" under "Refused by the allow list" when the r
 	assertRefusedNone(section);
 });
 
-// A run that never gets a session or a result (offline, say): the section says what failed. The refused part is still
-// there and reads "(none)".
 test('The log of a run with no result says what failed, and reads "(none)" under "Refused by the allow list"', async () => {
 	const { logSection }: typeof Scout = await import(SCRIPT.href);
 	const failure = "Error: getaddrinfo ENOTFOUND api.anthropic.com";
@@ -1129,8 +1037,6 @@ test('The log of a run with no result says what failed, and reads "(none)" under
 	assertRefusedNone(section);
 });
 
-// Every arXiv request answered HTTP 429 or 503 is kept for the run's log: logRun
-// lists the refusal record in one run's section, then removes it, so the next run's section lists none.
 test("An arXiv request that was refused is listed in the next run's log only, and then cleared", async () => {
 	const { logRun, logSection }: typeof Scout = await import(SCRIPT.href);
 	const { recordRefusal }: typeof Arxiv = await import(
@@ -1184,19 +1090,9 @@ test("An arXiv request that was refused is listed in the next run's log only, an
 	}
 });
 
-// =====================================================================================================
-// stderrFailure: what stderr may say about a failed session
-// =====================================================================================================
-// What a failed session said stays out of the job log: stderr is the GitHub job
-// log, public once the repository is, so a session's own words (its final message, the SDK's error texts) stay in
-// .scout-logs/<today>.md, and stderr names only the kind of failure and that file. The failure texts given here are the
-// ones runInProcess builds (whatFailed, the stop handler), so the tests pin what each becomes.
-
 const TODAY = "2026-11-05";
 const SECRET_LINE = "SECRET-LINE: a sentence quoted from a page the scout read";
 
-// A "success" result with is_error set, as the SDK ends a session whose last turn hit an API error: its result text is
-// the error's. Only the fields the scout reads are built, so the type is asserted.
 function errorResult(text: string): SDKResultSuccess {
 	return {
 		type: "result",
@@ -1210,7 +1106,6 @@ function errorResult(text: string): SDKResultSuccess {
 	} as SDKResultSuccess;
 }
 
-// A result of a non-success subtype, as the SDK ends a session it stopped early, with its errors.
 function stoppedResult(
 	subtype: SDKResultError["subtype"],
 	errors: string[],
@@ -1259,7 +1154,6 @@ test("privacy: A session the SDK stopped early is reported on stderr by its subt
 	assert.equal(shown.includes("SECRET-LINE"), false, `stderr's text: ${shown}`);
 });
 
-// A session that stopped early and whose SDK then threw: both are in the log's failure; stderr still quotes neither.
 test("privacy: A session that stopped early and then threw is reported on stderr without either error text", async () => {
 	const { stderrFailure }: typeof Scout = await import(SCRIPT.href);
 	const outcome = {
@@ -1283,8 +1177,6 @@ test("privacy: A session that stopped early and then threw is reported on stderr
 	);
 });
 
-// The SDK threw before any session ran (no login, offline): there are no session words to hide, and the failure is the
-// SDK's own message, which stderr prints as it is.
 test("A run the SDK couldn't start has its failure printed as it is", async () => {
 	const { stderrFailure }: typeof Scout = await import(SCRIPT.href);
 	const failure = "no Claude login found";
@@ -1293,7 +1185,6 @@ test("A run the SDK couldn't start has its failure printed as it is", async () =
 	assert.equal(stderrFailure(outcome, failure, TODAY), failure);
 });
 
-// A stopped run: the SDK throws its abort error, the result is null, and the stop handler names the signal.
 test("A stopped run has its failure printed as it is", async () => {
 	const { stderrFailure }: typeof Scout = await import(SCRIPT.href);
 	const failure = "the run was stopped (SIGTERM)";
@@ -1305,7 +1196,6 @@ test("A stopped run has its failure printed as it is", async () => {
 	assert.equal(stderrFailure(outcome, failure, TODAY), failure);
 });
 
-// A run whose session ended with no result and no thrown error (whatFailed's first case) has nothing to hide either.
 test("A session that ended without a final result has its failure printed as it is", async () => {
 	const { stderrFailure }: typeof Scout = await import(SCRIPT.href);
 	const failure = "the session ended without a final result";
@@ -1316,8 +1206,6 @@ test("A session that ended without a final result has its failure printed as it 
 	);
 });
 
-// A session that cost nothing never reached the model: no tool ran and no page was read, so its error is Claude Code's
-// own (measured 2026-11-09 with an empty HOME: "Not logged in · Please run /login", $0.00, 1 turn) and stderr prints it.
 test("A session that never reached the model has its error printed as it is", async () => {
 	const { stderrFailure }: typeof Scout = await import(SCRIPT.href);
 	const text = "Not logged in · Please run /login";
@@ -1330,7 +1218,6 @@ test("A session that never reached the model has its error printed as it is", as
 	);
 });
 
-// The scout's session is set up from the repo alone: the scout's own instructions.
 test("The options append scripts/scout/scout.md to Claude Code's own system prompt", async () => {
 	const { scoutOptions }: typeof Scout = await import(SCRIPT.href);
 	const options = scoutOptions({
@@ -1347,8 +1234,6 @@ test("The options append scripts/scout/scout.md to Claude Code's own system prom
 	});
 });
 
-// The scout leaves out every instruction file and reads only scripts/scout/scout.md.
-// One pattern matching every path, so no instruction file is named and none can be missed.
 test("The options leave out every instruction file: CLAUDE.md, AGENTS.md and any other", async () => {
 	const { scoutOptions }: typeof Scout = await import(SCRIPT.href);
 	const options = scoutOptions({
@@ -1361,8 +1246,6 @@ test("The options leave out every instruction file: CLAUDE.md, AGENTS.md and any
 	assert.deepEqual(settingsOf(options).claudeMdExcludes, ["**"]);
 });
 
-// The allow-list checks. The instructions are read
-// from the repo's own scripts/scout/scout.md, whole.
 test("Every command scripts/scout/scout.md names is on the allow list", () => {
 	const instructions = readFileSync(SCOUT_MD, "utf8");
 	const commands = commandLinesIn(instructions.split("\n")).map((command) =>
@@ -1380,7 +1263,6 @@ test("Every command scripts/scout/scout.md names is on the allow list", () => {
 	assert.deepEqual(unmatched, [], "commands no Bash rule allows");
 });
 
-// An allow rule matches the command's text, so a date command that reads a file is refused (2026-11-03).
 for (const command of [
 	"TZ=Asia/Jakarta date -f /proc/self/environ",
 	"TZ=Asia/Jakarta date +%F -f /proc/self/environ",
@@ -1403,7 +1285,6 @@ test("The date command reading today's date in Jakarta is allowed", () => {
 	);
 });
 
-// A dry run of the script, with a token, its scratch folder and cache in a temp folder, and no SDK to load.
 async function dryRun(token: string) {
 	const folder = tempFolder("liminal-unit-scout-dry-run-");
 	const ran = await runScript(scriptPath("scout/scout.ts"), ["--dry-run"], {
@@ -1430,7 +1311,7 @@ test("security: a dry run with the subscription token set is printed with [token
 test("security: a dry run whose output holds the subscription token twice is printed with every copy removed", async () => {
 	const token = "sk-ant-oat01-unit-test-token-7d21";
 	const folder = tempFolder("liminal-unit-scout-dry-run-");
-	// LANG is passed on to the session, so its value is printed a second time.
+	// LANG is printed twice
 	const ran = await runScript(scriptPath("scout/scout.ts"), ["--dry-run"], {
 		CLAUDE_CODE_OAUTH_TOKEN: token,
 		LANG: token,
@@ -1470,6 +1351,19 @@ test("security: a subscription token holding a line break is refused with 'CLAUD
 	}
 });
 
+test("security: on Linux, a sandbox tool that no PATH folder holds as an executable file is named missing", async () => {
+	const { missingSandboxTools }: typeof Scout = await import(SCRIPT.href);
+	const bin = join(REPOS, "sandbox-bin");
+	mkdirSync(bin);
+	writeFileSync(join(bin, "socat"), "#!/bin/sh\n", { mode: 0o755 });
+	writeFileSync(join(bin, "bwrap"), "#!/bin/sh\n", { mode: 0o644 });
+
+	assert.deepEqual(
+		missingSandboxTools("linux", `${join(REPOS, "no-such-folder")}:${bin}`),
+		["bwrap"],
+	);
+});
+
 test("the session's first message holds no disliked paper", async () => {
 	const folder = tempFolder("liminal-unit-scout-dislikes-");
 	const disliked = {
@@ -1500,30 +1394,29 @@ test("scout.yml runs post-scout enrichment and push only after Pull the database
 		new URL("../../.github/workflows/scout.yml", import.meta.url),
 		"utf8",
 	);
-	const scoutStart = workflow.indexOf("\n  scout:\n");
-	const backfillStart = workflow.indexOf("\n  backfill:\n");
-	assert.ok(scoutStart > -1 && backfillStart > scoutStart);
-	const job = workflow.slice(scoutStart, backfillStart);
-
-	const stepOf = (name: string) => {
+	const jobOf = (name: string, next: string) => {
+		const from = workflow.indexOf(`\n  ${name}:\n`);
+		const to = workflow.indexOf(`\n  ${next}:\n`);
+		assert.ok(from > -1 && to > from, `missing job: ${name}`);
+		return workflow.slice(from, to);
+	};
+	const stepOf = (job: string, name: string) => {
 		const header = `      - name: ${name}\n`;
 		const from = job.indexOf(header);
 		assert.notEqual(from, -1, `missing step: ${name}`);
 		const next = job.indexOf("\n      - ", from + header.length);
 		return job.slice(from, next === -1 ? job.length : next);
 	};
+	const scout = jobOf("scout", "publish");
+	const publish = jobOf("publish", "backfill");
 
-	assert.match(stepOf("Pull the database"), /\n {8}id: pull\n/);
+	assert.match(stepOf(scout, "Pull the database"), /\n {8}id: pull\n/);
+	assert.match(scout, /\n {6}pulled: \$\{\{ steps\.pull\.outcome \}\}\n/);
 	for (const name of [
-		"Study the Chinese entries",
-		"Fill in the DOI papers' abstracts",
-		"Link papers to their published versions",
-		"Find papers' published and preprint versions",
-		"Add OpenAlex topics to papers",
-		"Push the scout's entries",
-		"Remove feedback.json from .cache/",
+		"Pack the scout's files for publish",
+		"Hand the files to publish",
 	]) {
-		const step = stepOf(name);
+		const step = stepOf(scout, name);
 		assert.match(
 			step,
 			/\n {8}if: [^\n]*steps\.pull\.outcome == 'success'/,
@@ -1531,7 +1424,34 @@ test("scout.yml runs post-scout enrichment and push only after Pull the database
 		);
 	}
 	assert.match(
-		stepOf("Send the scout's log to the owner's page"),
-		/\n {8}if: [^\n]*steps\.scout\.outcome != 'skipped'/,
+		publish,
+		/\n {4}if: [^\n]*needs\.scout\.outputs\.pulled == 'success'/,
+	);
+	assert.match(
+		stepOf(publish, "Send the scout's log to the owner's page"),
+		/\n {8}if: [^\n]*needs\.scout\.outputs\.scout != 'skipped'/,
+	);
+});
+
+test("a scout command carrying --ad-hoc is refused", async () => {
+	const { shellSyntaxProblem }: typeof Scout = await import(SCRIPT.href);
+
+	for (const command of [
+		"node scripts/digests/digests.ts add site/digests.js items.json --ad-hoc",
+		"node scripts/scout/arxiv/arxiv.ts --append site/digests.js --ad-hoc -- 2507.11473",
+		"node scripts/scout/proceedings/proceedings.ts --append site/digests.js --crossref '--ad-hoc' -- 10.1/x",
+		'node scripts/scout/web/paper.ts --append site/digests.js "--ad-hoc" claim.json',
+		"node scripts/digests/digests.ts add site/digests.js items.json --ad''-hoc",
+		'node scripts/digests/digests.ts add site/digests.js items.json --ad""-hoc',
+		"node scripts/digests/digests.ts add site/digests.js items.json -'-ad-hoc'",
+		"node scripts/digests/digests.ts add site/digests.js items.json --ad-ho'c'",
+	]) {
+		assert.equal(shellSyntaxProblem(command), '"--ad-hoc"', command);
+	}
+	assert.equal(
+		shellSyntaxProblem(
+			"node scripts/scout/arxiv/arxiv.ts --append site/digests.js -- 2507.11473",
+		),
+		null,
 	);
 });

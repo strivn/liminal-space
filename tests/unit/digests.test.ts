@@ -1,6 +1,3 @@
-// Unit tests for the pure exports of scripts/digests/digests.ts and shared/entry-checks.ts (normalizeUrl, entryProblems, checkText, statusText, missingDays), on small
-// hand-written entries and digest lines.
-
 import assert from "node:assert/strict";
 import { test } from "vitest";
 import type * as Digests from "../../scripts/digests/digests.ts";
@@ -10,9 +7,8 @@ import type { JsonObject } from "../../shared/narrow.ts";
 const SCRIPT = new URL("../../scripts/digests/digests.ts", import.meta.url);
 const CHECKS = new URL("../../shared/entry-checks.ts", import.meta.url);
 
-// ---- Fixtures ----
+// Fixtures
 
-// A news entry that follows the schema in scripts/scout/scout.md, with every optional field.
 function fullNews() {
 	return {
 		id: "url:https://example.com/news/9",
@@ -44,7 +40,6 @@ function newsWithout(fields: string[]) {
 	return entry;
 }
 
-// A paper as scripts/scout/arxiv/arxiv.ts writes it; n picks its id. `extra` adds or changes fields.
 function paper(n: number, extra?: JsonObject) {
 	const arxivId = `2601.${String(n).padStart(5, "0")}`;
 	const entry = {
@@ -70,10 +65,8 @@ function paperWithout(n: number, fields: string[]) {
 	return entry;
 }
 
-// The three kinds of entry that aren't papers.
 type ItemType = "news" | "article" | "report";
 
-// A news, article or report entry with n in its url and title, published on `published`.
 function item(type: ItemType, n: number | string, published: string) {
 	const folders = { news: "news", article: "articles", report: "reports" };
 	const titles = {
@@ -93,7 +86,6 @@ function item(type: ItemType, n: number | string, published: string) {
 	};
 }
 
-// The papers numbered from `from`, `count` of them.
 function papers(from: number, count: number) {
 	const list: JsonObject[] = [];
 	for (let n = from; n < from + count; n++) {
@@ -102,12 +94,10 @@ function papers(from: number, count: number) {
 	return list;
 }
 
-// One digest line as the scripts write it, ending in a line break.
 function digestLine(date: string, entries: unknown[]) {
 	return `digest(${JSON.stringify({ date: date, entries: entries })});\n`;
 }
 
-// Some problem holds `reason`, the contract's wording for it (tests match these as substrings).
 function assertHasReason(problems: string[], reason: string, what: string) {
 	let found = false;
 	for (const problem of problems) {
@@ -121,7 +111,6 @@ function assertHasReason(problems: string[], reason: string, what: string) {
 	);
 }
 
-// Some problem starts with `prefix`, has text after it, and holds `reason`.
 function assertHasProblem(problems: string[], prefix: string, reason: string) {
 	let found = false;
 	for (const problem of problems) {
@@ -140,8 +129,6 @@ function assertHasProblem(problems: string[], prefix: string, reason: string) {
 	);
 }
 
-// Some problem is exactly "line <n>: doesn't load", or that and " (at column <c>)": the line is named, its text is not
-// quoted. Any column passes, since the contract leaves open whether it counts from the line's start or its JSON's.
 function assertNamesLineNotLoading(
 	problems: string[],
 	lineNumber: number,
@@ -163,7 +150,6 @@ function assertNamesLineNotLoading(
 	);
 }
 
-// No problem holds `text`, which only the file holds.
 function assertQuotesNothing(problems: string[], text: string, what: string) {
 	for (const problem of problems) {
 		assert.ok(
@@ -173,7 +159,6 @@ function assertQuotesNothing(problems: string[], text: string, what: string) {
 	}
 }
 
-// The text without its final line break, if it has one.
 function withoutFinalLineBreak(text: string) {
 	if (text.endsWith("\n")) {
 		return text.slice(0, -1);
@@ -181,14 +166,13 @@ function withoutFinalLineBreak(text: string) {
 	return text;
 }
 
-// ---- entryProblems: add's schema ----
+// EntryProblems: add's schema
 
 test("A news, article or report entry that follows the schema has no problems on add", async () => {
 	const { entryProblems }: typeof EntryChecks = await import(CHECKS.href);
 	assert.deepEqual(entryProblems(fullNews(), "add"), []);
 	assert.deepEqual(entryProblems(newsWith({ type: "article" }), "add"), []);
 	assert.deepEqual(entryProblems(newsWith({ type: "report" }), "add"), []);
-	// http is allowed as well as https, for the url and for links.
 	const plainHttp = newsWith({
 		id: "url:http://example.com/news/9",
 		url: "http://example.com/news/9",
@@ -201,7 +185,6 @@ test("Optional fields may be left out", async () => {
 	const { entryProblems }: typeof EntryChecks = await import(CHECKS.href);
 	const required = newsWithout(["id", "authors", "links", "description"]);
 	assert.deepEqual(entryProblems(required, "add"), []);
-	// Empty lists are lists.
 	assert.deepEqual(
 		entryProblems(newsWith({ authors: [], links: [] }), "add"),
 		[],
@@ -379,7 +362,6 @@ test("An entry without a usable url is refused", async () => {
 		"url must be http or https",
 		"an ftp url",
 	);
-	// An https url is still refused when it holds a space or a line break.
 	const spaced = newsWith({
 		id: "url:https://example.com/news 1",
 		url: "https://example.com/news 1",
@@ -415,7 +397,7 @@ test("An entry that breaks several rules is refused with every broken rule named
 	);
 });
 
-// ---- entryProblems: check ----
+// EntryProblems: check
 
 test("On check, a stored news entry follows the same rules as on add", async () => {
 	const { entryProblems }: typeof EntryChecks = await import(CHECKS.href);
@@ -459,7 +441,6 @@ test("On check, a paper may carry venue, pick, category and arXiv fields, and ma
 		comment: "12 pages, 3 figures",
 	};
 	assert.deepEqual(entryProblems(paper(1, extras), "check"), []);
-	// published is checked only when present.
 	assert.deepEqual(entryProblems(paperWithout(2, ["published"]), "check"), []);
 });
 
@@ -514,8 +495,6 @@ test("On check, a paper without a title or id, or with a bad date, authors or li
 	}
 });
 
-// Every address an entry holds is a web address: every field of a paper
-// that holds an address, in every form that isn't one.
 test("security: On check, every address field of a paper must be an http or https address, and a figure must come from arXiv", async () => {
 	const { entryProblems }: typeof EntryChecks = await import(CHECKS.href);
 	const figure = {
@@ -599,7 +578,6 @@ test("security: On check, every address field of a paper must be an http or http
 	for (const each of cases) {
 		assertHasReason(entryProblems(each.entry, "check"), each.reason, each.what);
 	}
-	// A paper with none of the optional addresses, and one with all of them, pass.
 	assert.deepEqual(
 		entryProblems(paperWithout(2, ["url", "links"]), "check"),
 		[],
@@ -619,8 +597,6 @@ test("security: On check, every address field of a paper must be an http or http
 	);
 });
 
-// A link holds a label and a url, and nothing else: for every kind
-// of entry, in both modes.
 test("A link with a third field is refused, for news and for papers", async () => {
 	const { entryProblems }: typeof EntryChecks = await import(CHECKS.href);
 	const link = {
@@ -653,9 +629,7 @@ test("A link with a third field is refused, for news and for papers", async () =
 	assert.deepEqual(entryProblems(newsWithout(["id"]), "add"), []);
 });
 
-// Rule "A title, a source and an author's name hold no control characters": refused when taken in (add), and left
-// alone in what is stored (check), where arXiv's wrapped titles live.
-test("security: A control character in a title, a source or an author's name is refused on add only", async () => {
+test("security: A control character in a title, a source or an author's name is refused on add, and left alone in a stored news, article or report on check", async () => {
 	const { entryProblems }: typeof EntryChecks = await import(CHECKS.href);
 	const cases: [JsonObject, string][] = [
 		[{ title: "Fixture\npapers today: 9" }, "title holds a control character"],
@@ -679,13 +653,9 @@ test("security: A control character in a title, a source or an author's name is 
 			`stored: ${JSON.stringify(fields)}`,
 		);
 	}
-	assert.deepEqual(
-		entryProblems(paper(1, { title: "Probing\nfor deception" }), "check"),
-		[],
-	);
 });
 
-// ---- normalizeUrl ----
+// NormalizeUrl
 
 test("The same story's URL with tracking parameters, www, http, a trailing slash or a fragment counts as a repeat", async () => {
 	const { normalizeUrl }: typeof EntryChecks = await import(CHECKS.href);
@@ -717,12 +687,10 @@ test("A different query is a different page", async () => {
 		normalizeUrl("https://example.com/item?id=1"),
 		normalizeUrl("https://example.com/item"),
 	);
-	// Tracking parameters go; the others stay.
 	assert.equal(
 		normalizeUrl("https://example.com/item?id=1&utm_source=rss"),
 		normalizeUrl("https://example.com/item?id=1"),
 	);
-	// A different path is a different page too.
 	assert.notEqual(
 		normalizeUrl("https://example.com/story/43"),
 		normalizeUrl("https://example.com/story/42"),
@@ -737,9 +705,8 @@ test("A paper's URL counts as a repeat too", async () => {
 	);
 });
 
-// ---- checkText ----
+// CheckText
 
-// Three lines with papers (one a surprise), news, articles and reports: 12 entries.
 function wellFormedText() {
 	return (
 		digestLine("2026-09-25", [paper(1), paper(2), paper(3), fullNews()]) +
@@ -758,7 +725,6 @@ function wellFormedText() {
 	);
 }
 
-// The valid line every broken file starts with.
 const VALID_FIRST_LINE = digestLine("2026-09-26", [
 	paper(1),
 	item("news", 30, "2026-09-26"),
@@ -771,7 +737,6 @@ test("A well-formed file passes check with its lines and entries counted, blank 
 		entries: 12,
 		problems: [],
 	});
-	// Blank lines are not counted.
 	assert.deepEqual(checkText(`${wellFormedText()}\n\n`), {
 		lines: 3,
 		entries: 12,
@@ -806,7 +771,6 @@ test("A line that does not load is named by its number, and the valid line befor
 			what: "a trailing comma after the last entry",
 			second: `digest({"date":"2026-09-27","entries":[${newsJson},]});\n`,
 		},
-		// Node's parser gives a position for this one ("Bad escaped character ... (line 1 column 48)", measured).
 		{
 			what: "a \\' escape inside a title",
 			second:
@@ -904,7 +868,6 @@ test("A line with a bad date, entries that are not a list or a bad entry is name
 			prefix: "line 2: arxiv:2601.00037: ",
 			reason: "title is missing",
 		},
-		// Named "entry k"; whether k counts within the line or the file is left open, so only the line is checked.
 		{
 			what: "a paper without an id",
 			second: digestLine("2026-09-27", [paperWithout(38, ["id"])]),
@@ -966,7 +929,6 @@ test("Every problem is named, not only the first", async () => {
 test("privacy: A digests line that doesn't load is named without quoting it", async () => {
 	const { checkText }: typeof Digests = await import(SCRIPT.href);
 
-	// The scenario's line: not a digest line at all.
 	const notADigest = checkText(
 		`${VALID_FIRST_LINE}SECRET-7f3a(not a digest)\n`,
 	).problems;
@@ -981,12 +943,10 @@ test("privacy: A digests line that doesn't load is named without quoting it", as
 		"a line reading SECRET-7f3a(not a digest)",
 	);
 
-	// A digest line whose JSON breaks just after the marker: a trailing comma follows the entry that ends in it.
 	const entry = Object.assign(item("news", 44, "2026-09-27"), {
 		description: "Ends in SECRET-7f3a",
 	});
 	const json = `{"date":"2026-09-27","entries":[${JSON.stringify(entry)},]}`;
-	// Node's own message for this JSON quotes the text around the error, marker included, so passing it on fails below.
 	assert.throws(
 		() => JSON.parse(json),
 		(error: unknown) =>
@@ -1024,7 +984,7 @@ test("An id on two lines is named with both line numbers", async () => {
 	);
 });
 
-// ---- statusText ----
+// StatusText
 
 test("status counts the papers on all of today's lines, not the lines", async () => {
 	const { statusText }: typeof Digests = await import(SCRIPT.href);
@@ -1109,8 +1069,6 @@ test("News, articles and reports today are counted", async () => {
 	);
 });
 
-// Today is 3 October, so the 7 days reach back to 27 September across the month's end. The lines are out of date
-// order (3 days ago was appended after today), and the day is the line's date, never "published".
 test("News, articles and reports from the last 7 days are listed", async () => {
 	const { statusText }: typeof Digests = await import(SCRIPT.href);
 	const text =
@@ -1140,10 +1098,8 @@ test("News, articles and reports from the last 7 days are listed", async () => {
 
 test("Lines older than the last 7 days do not change the status output", async () => {
 	const { statusText }: typeof Digests = await import(SCRIPT.href);
-	// 30 days ending 5 October, oldest first, each with 3 papers and 2 news items of its own.
 	const lines = [];
 	for (let daysAgo = 29; daysAgo >= 0; daysAgo--) {
-		// Date.UTC counts months from 0 (9 is October) and rolls a day below 1 back into September.
 		const day = new Date(Date.UTC(2026, 9, 5 - daysAgo));
 		const date = day.toISOString().slice(0, 10);
 		const entries = papers(daysAgo * 3 + 1, 3);
@@ -1152,13 +1108,11 @@ test("Lines older than the last 7 days do not change the status output", async (
 		lines.push(digestLine(date, entries));
 	}
 	const allDays = lines.join("");
-	// Today and the 7 days before: the missing-days line reads those 7 days, the list the last 7 including today.
 	const lastEightDays = lines.slice(lines.length - 8).join("");
 	assert.equal(
 		statusText(allDays, "2026-10-05", null),
 		statusText(lastEightDays, "2026-10-05", null),
 	);
-	// The 7 listed days' 14 news items are listed, so the two texts are not equal by being empty.
 	const listed = withoutFinalLineBreak(
 		statusText(allDays, "2026-10-05", null),
 	).split("\n");
@@ -1184,8 +1138,6 @@ test("An empty or missing digests file has nothing today", async () => {
 	);
 });
 
-// ---- statusText with --date: today is the real today (for the missing days), date the day being filled in ----
-
 test("status with --date counts that day", async () => {
 	const { statusText }: typeof Digests = await import(SCRIPT.href);
 	const filledDay = papers(1, 3);
@@ -1207,8 +1159,6 @@ test("status with --date counts that day", async () => {
 	);
 });
 
-// Filling in 10 October on 12 October: the list runs from 4 October (the week before the 10th) through the newest
-// digest, 12 October, so the news of 3 October is left out.
 test("status with --date lists news from the week before that day through the newest digest", async () => {
 	const { statusText }: typeof Digests = await import(SCRIPT.href);
 	const text =
@@ -1235,7 +1185,7 @@ test("status with --date lists news from the week before that day through the ne
 	);
 });
 
-// ---- missingDays ----
+// MissingDays
 
 test("Days without papers in the last 7 are listed, oldest first", async () => {
 	const { missingDays }: typeof Digests = await import(SCRIPT.href);
@@ -1298,8 +1248,6 @@ test("A file that doesn't exist yet misses all 7 days", async () => {
 	]);
 });
 
-// Today is 3 October, so the 7 days reach back to 26 September. Lines out of date order count, and lines older than the
-// 7 days or after today don't fill a day.
 test("The 7 days count back across a month's end, whatever the order of the lines", async () => {
 	const { missingDays }: typeof Digests = await import(SCRIPT.href);
 	const text =
@@ -1316,7 +1264,6 @@ test("The 7 days count back across a month's end, whatever the order of the line
 	]);
 });
 
-// The line dated 10 October has a trailing comma after its last entry, so it doesn't load and doesn't fill its day.
 test("A line that does not load does not fill its day", async () => {
 	const { missingDays }: typeof Digests = await import(SCRIPT.href);
 	let text = "";
@@ -1332,7 +1279,6 @@ test("A line that does not load does not fill its day", async () => {
 	assert.deepEqual(missingDays(text, "2026-10-12"), ["2026-10-10"]);
 });
 
-// isUsableDescription(text), backing "A description is usable when it holds 8 or more words once links are taken out".
 test("A description is usable when it holds 8 or more words once links are taken out", async () => {
 	const { isUsableDescription }: typeof EntryChecks = await import(CHECKS.href);
 	const cases: [string, boolean][] = [
@@ -1357,21 +1303,17 @@ test("A description is usable when it holds 8 or more words once links are taken
 	}
 });
 
-// cutAtWord(text, max), the cut the newsfeed (300) and describe.ts (500) share: at most `max` characters, the "…"
-// included, cut where a word ends; a text with no space in reach is cut where it stands.
 test('A text is cut at a word and ends in "…"; one that fits is left alone', async () => {
 	const { cutAtWord }: typeof EntryChecks = await import(CHECKS.href);
 
 	assert.equal(cutAtWord("Sparse probes", 13), "Sparse probes");
 	assert.equal(cutAtWord("Sparse probes find features", 13), "Sparse…");
-	// A word that ends exactly where the cut falls goes too, as in the newsfeed's descriptions.
 	assert.equal(cutAtWord("Sparse probes find features", 14), "Sparse…");
 	assert.equal(cutAtWord("Sparse probes find features", 15), "Sparse probes…");
 	assert.equal(cutAtWord("Sparseprobesfindfeatures", 10), "Sparsepro…");
 	assert.equal(cutAtWord("", 10), "");
 });
 
-// withoutControlCharacters(text), backing "Control characters in a description are dropped": a terminal escape sequence goes whole, not only its first character.
 test("security: Escape sequences and control characters are taken out of a text", async () => {
 	const { withoutControlCharacters }: typeof EntryChecks = await import(
 		CHECKS.href
@@ -1394,8 +1336,6 @@ test("security: Escape sequences and control characters are taken out of a text"
 	);
 });
 
-// hasControlCharacter counts every character a reader may take for a line break or a control: the C0 range and DEL,
-// the C1 range (U+0085 is "next line") and the line and paragraph separators.
 test("security: A control character is any of C0, DEL, C1, U+2028 and U+2029", async () => {
 	const { hasControlCharacter, entryProblems }: typeof EntryChecks =
 		await import(CHECKS.href);
@@ -1440,7 +1380,6 @@ test("an entry with a field over its cap is refused", async () => {
 	const link = (label: string, address: string) => [
 		{ label: label, url: address },
 	];
-	// At-cap and over-cap values.
 	const fields: {
 		fits: JsonObject;
 		over: JsonObject;
@@ -1517,7 +1456,6 @@ test("an entry with a field over its cap is refused", async () => {
 			assert.match(problems, refusal, mode);
 		}
 	}
-	// Paper fields too.
 	const figureSite = "https://arxiv.org/html/";
 	const figureAddress = (length: number) =>
 		`${figureSite}${"a".repeat(length - figureSite.length)}`;
@@ -1575,7 +1513,6 @@ test("an entry with a field over its cap is refused", async () => {
 	}
 });
 
-// An OpenAI blog post with a figure from OpenAI's own image addresses.
 function labPost(figure: JsonObject) {
 	const url = "https://openai.com/index/combatting-adversarial-distillation/";
 	return newsWith({
@@ -1953,4 +1890,36 @@ test("An openalex field on news, an article or a report is refused", async () =>
 			);
 		}
 	}
+});
+
+test("an entry whose id has no arxiv:, doi: or url: prefix is refused", async () => {
+	const { entryProblems }: typeof EntryChecks = await import(CHECKS.href);
+	for (const id of ["2601.00001", "ftp:2601.00001", "ARXIV:2601.00001", "x"]) {
+		assertHasReason(
+			entryProblems(paper(1, { id }), "check"),
+			"id must start with arxiv:, doi: or url:",
+			id,
+		);
+	}
+	for (const id of [
+		"arxiv:2601.00001",
+		"doi:10.1000/x",
+		"url:https://a.org/p",
+	]) {
+		assert.deepEqual(entryProblems(paper(1, { id }), "check"), [], id);
+	}
+});
+
+test("a stored paper whose title holds a control character is refused by the check", async () => {
+	const { entryProblems }: typeof EntryChecks = await import(CHECKS.href);
+	assertHasReason(
+		entryProblems(paper(1, { title: "Fixture\npapers today: 9" }), "check"),
+		"title holds a control character",
+		"title",
+	);
+	assertHasReason(
+		entryProblems(paper(1, { authors: ["Ada\u001b[2J"] }), "check"),
+		"an author's name holds a control character",
+		"author",
+	);
 });

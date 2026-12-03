@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-// Mentions in a comment: what holds that the reader can't see.
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { createCommentBoard } from "../../site/page/comment-board.ts";
 import {
@@ -10,7 +9,6 @@ import {
 import { createSender } from "../../site/page/owner.ts";
 import { linkAddresses } from "../../site/page/typeset.ts";
 
-// The real board with a comment box open and "what is this @" typed, on a touch screen or a mouse screen.
 function boxWithAt(touchScreen: boolean) {
 	vi.stubGlobal("matchMedia", (query: string) => ({
 		matches: touchScreen && query === "(pointer: coarse)",
@@ -99,7 +97,7 @@ describe("the mention's colour", () => {
 	test("an @Claude inside a link is not coloured", () => {
 		const comment = document.createElement("p");
 		comment.textContent = "See https://example.com/@Claude, then @Claude.";
-		// A saved comment is drawn the way comment-board.ts draws it: links first, then the mentions.
+		// Links first, then mentions
 		linkAddresses(comment);
 		colourMentions(comment);
 		const link = comment.querySelector("a");

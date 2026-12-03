@@ -1,9 +1,7 @@
-// What the model is asked, and its answer read into words.
 import { isJsonObject } from "../../../shared/narrow.ts";
 import { MAX_MEANING_CHARS } from "../../../shared/study-protocol.ts";
 import type { ModelWord } from "./cut.ts";
 
-// A sentence of an entry's title or description, numbered across the entry.
 export type SentenceRef = {
 	index: number;
 	field: "title" | "description";
@@ -45,7 +43,6 @@ export const STUDY_SCHEMA = {
 	additionalProperties: false,
 };
 
-// The question: every sentence with Han text.
 export function studyPrompt(sentences: SentenceRef[]): string {
 	const lines = [
 		"Split each numbered sentence into words, in order, and answer for every number.",
@@ -74,7 +71,6 @@ function isModelWord(value: unknown): value is ModelWord {
 	);
 }
 
-// The words of each numbered sentence in the model's answer; a string says what is wrong with the answer.
 export function parseStudyAnswer(
 	answer: unknown,
 	indexes: number[],

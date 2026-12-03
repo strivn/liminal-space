@@ -1,4 +1,3 @@
-// Select: the mark in the icon rail's own band, and the note under each marked paper in Selected.
 import type { StandoutChange } from "../../shared/owner-protocol.ts";
 import { jakartaToday } from "./days.ts";
 import { railToggles } from "./icons.ts";
@@ -7,18 +6,15 @@ import { SELECTED_TEXT } from "./selected.ts";
 import { takeSiteState } from "./state.ts";
 import type { Entry, Standouts } from "./types.ts";
 
-// What createStandoutBoard hands the rest of the page.
 export type StandoutBoard = {
 	toggles: (entry: Entry) => HTMLElement;
 	marks: () => Standouts;
 	setNote: (id: string, note: string) => void;
 	replace: (fresh: Standouts) => void;
-	// Runs after the marks changed, by a press or a state read.
 	onChange: (listener: () => void) => void;
 };
 
-// A copy of the marks, each its own object, in an object without a prototype, so an entry id "__proto__" is an
-// ordinary key.
+// Prototype-free, so __proto__ is safe
 function copyMarks(marks: Standouts): Standouts {
 	const copy: Standouts = Object.create(null);
 	for (const id of Object.keys(marks)) {
@@ -28,11 +24,6 @@ function copyMarks(marks: Standouts): Standouts {
 	return copy;
 }
 
-// The owner's marks on papers and their notes. `saved` is the site's rows: a marked paper's date, an unmarked one's
-// null, each with its note. Each press and each note goes to the site through `sender`, and one the site refuses is
-// undone and `notice` says so. An unmarked paper keeps its note, which comes back with the next mark, as the site
-// keeps it. replace(fresh) takes the site's rows when the page reads its state again; a paper with a change still on
-// its way keeps what the page shows.
 export function createStandoutBoard(
 	saved: Standouts,
 	sender: Sender,
@@ -40,7 +31,7 @@ export function createStandoutBoard(
 ): StandoutBoard {
 	let marks = copyMarks(saved);
 	let siteMarks = copyMarks(saved);
-	const views: (() => void)[] = []; // each entry's toggle redraw
+	const views: (() => void)[] = [];
 	const listeners: (() => void)[] = [];
 
 	function changed() {
@@ -48,8 +39,6 @@ export function createStandoutBoard(
 		for (const listener of listeners) listener();
 	}
 
-	// Send a change; when the site doesn't save it, and no later change to the paper is still on its way, the paper
-	// goes back to what the site holds.
 	function send(id: string, change: StandoutChange, stored: () => void) {
 		sendOrRollBack(
 			sender,
@@ -75,7 +64,6 @@ export function createStandoutBoard(
 	function press(id: string) {
 		const current = marks[id];
 		const today = jakartaToday(new Date());
-		// An unmarked paper keeps its row and note, as the site does.
 		const note = current?.note ?? "";
 		const date = current?.date ? null : today;
 		marks[id] = { date: date, note: note };

@@ -1,4 +1,3 @@
-// Adding from Claude: the connector's add_papers on the real Worker, then the add run's scripts in add.yml's order.
 import fs from "node:fs";
 import path from "node:path";
 import { expect } from "@playwright/test";
@@ -6,7 +5,6 @@ import { connectorToken, sendToWorker } from "../support/cloud.ts";
 import { arxivStandIn } from "./morning.steps.ts";
 import { runScript, Then, When, type World } from "./world.ts";
 
-// What the connector answered each scenario's add.
 const answers = new WeakMap<World, string>();
 
 When("Claude adds it through the connector", async ({ world }) => {
@@ -44,8 +42,7 @@ Then(
 	},
 );
 
-// add.yml's steps: pull the database, handle the queue, push, report each request's result; then deploy.yml's pull,
-// which the site is built from.
+// Mirrors add.yml steps in order
 When("the add run carries the request out", async ({ world }) => {
 	const arxiv = arxivStandIn(world);
 	const digests = path.join(world.dir, "add", "digests.js");
