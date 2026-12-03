@@ -1,9 +1,7 @@
-// The newsfeed's reader for a lab's blog page that has no feed: each dated link to a post becomes an item.
 import { cutAtWord } from "../../../shared/entry-checks.ts";
 import { attribute, tagsNamed } from "../../lib/html.ts";
 import { type Item, markupToText, ReadProblem } from "./item.ts";
 
-// The most characters of a post's title that are kept.
 const TITLE_MAX = 200;
 const MONTHS = [
 	"jan",
@@ -19,11 +17,9 @@ const MONTHS = [
 	"nov",
 	"dec",
 ];
-// A date as a page writes it: "Nov 13, 2026", "November 17, 2026".
 const WRITTEN_DATE =
 	/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.? (\d{1,2}), (\d{4})\b/;
 
-// The day a written date names, at midnight UTC; null when it names no real day.
 function writtenDay(text: string): Date | null {
 	const match = WRITTEN_DATE.exec(text);
 	if (match === null) {
@@ -38,7 +34,6 @@ function writtenDay(text: string): Date | null {
 	return at;
 }
 
-// A link's date: its <time datetime>, else a date written in its text; null when it has neither.
 function linkDate(inner: string, text: string): Date | null {
 	for (const tag of tagsNamed(inner, ["time"])) {
 		const value = attribute(tag.text, "datetime");
@@ -49,7 +44,6 @@ function linkDate(inner: string, text: string): Date | null {
 	return writtenDay(text);
 }
 
-// A link's title: its first heading when it has one, else its text with the date taken out.
 function linkTitle(inner: string, text: string): string {
 	const tags = tagsNamed(inner, ["h1", "h2", "h3", "h4", "h5", "h6"]);
 	const open = tags.find((tag) => !tag.closing);
@@ -63,7 +57,6 @@ function linkTitle(inner: string, text: string): string {
 	return cutAtWord(title.replace(/\s+/g, " ").trim(), TITLE_MAX);
 }
 
-// The posts a page links to: links whose absolute URL matches `links`, each URL once, its first dated link kept.
 export function pageItems(
 	html: string,
 	pageUrl: string,

@@ -1,5 +1,3 @@
-// The page's data files: which page this is, where its files are, data/index.json and the month files.
-
 import { FIELD_CAPS, hasText, isDay } from "../../shared/entry-checks.ts";
 import { isJsonObject } from "../../shared/narrow.ts";
 import { OPENALEX_CAPS } from "../../shared/openalex.ts";
@@ -13,9 +11,6 @@ import {
 	STUDY_WORDS_PATH,
 } from "../../shared/site-data-shape.ts";
 
-// The owner's page is the same page in the owner's folder, behind Cloudflare Access: it reads and saves read
-// marks, tags and comments on the site. Anywhere else the page is the public page: entries
-// only, and it never calls the site's API. The page knows which it is from where it was opened.
 export function isOwnerPage() {
 	if (typeof location === "undefined") return false;
 	return (
@@ -24,21 +19,16 @@ export function isOwnerPage() {
 	);
 }
 
-// The address of one of the page's own files (data, images), relative to the page: the owner's page sits one folder
-// below them.
 export function siteFile(path: string) {
 	if (isOwnerPage()) return `../${path}`;
 	return path;
 }
 
-// Loads a month's lines (as its file holds them) the first time it is asked, and gives the same promise after that.
-// A load that failed is forgotten, so the next ask tries again.
 export type MonthLoader = (month: string) => Promise<unknown[]>;
 
-// A file's answer: its status (0 when no answer came) and its JSON, or null when it isn't JSON.
 type JsonAnswer = { status: number; json: unknown };
 
-// Fetch a data file at an address relative to the page, so the page works under /liminal-space/.
+// Relative paths work under /liminal-space/
 export async function fetchJson(path: string): Promise<JsonAnswer> {
 	let response: Response;
 	try {
@@ -55,8 +45,6 @@ export async function fetchJson(path: string): Promise<JsonAnswer> {
 	return { status: response.status, json: json };
 }
 
-// data/index.json as the page can use it, or null when it isn't an index. A day is kept only with a date, a month
-// with a file name, and a list of entries; within it, only entries with a text id and type.
 export function readIndex(json: unknown): SiteIndex | null {
 	if (
 		!isJsonObject(json) ||
@@ -65,7 +53,7 @@ export function readIndex(json: unknown): SiteIndex | null {
 	) {
 		return null;
 	}
-	// No prototype, so a month named "__proto__" or "constructor" is only ever one the index lists.
+	// No prototype keeps __proto__ safe
 	const months: Record<string, string> = Object.create(null);
 	for (const month of Object.keys(json.months)) {
 		const name = json.months[month];
@@ -94,13 +82,10 @@ export function readIndex(json: unknown): SiteIndex | null {
 	return { days: days, months: months };
 }
 
-// The month loader for an index. A month file that answers 404 was replaced by a newer deploy: the page reads
-// data/index.json once more and tries the month's new name.
 export function createMonthLoader(index: SiteIndex): MonthLoader {
 	let months = index.months;
 	const loads = new Map<string, Promise<unknown[]>>();
 
-	// One month's lines; throws when its file can't be read or isn't a month file.
 	async function fetchMonth(month: string): Promise<unknown[]> {
 		const name = months[month];
 		if (name === undefined)
@@ -134,14 +119,13 @@ export function createMonthLoader(index: SiteIndex): MonthLoader {
 		if (pending === undefined) {
 			pending = fetchMonth(month);
 			loads.set(month, pending);
-			// Forget a failed load, so the next ask fetches again; the caller still gets the failure.
+			// Forget failed loads
 			pending.catch(() => loads.delete(month));
 		}
 		return pending;
 	};
 }
 
-// The search file as the page reads it; null when it is not the search shape.
 export function readSearchFile(json: unknown): SearchFile | null {
 	if (!isJsonObject(json) || !Array.isArray(json.entries)) return null;
 	const entries: SearchEntry[] = [];
@@ -153,7 +137,6 @@ export function readSearchFile(json: unknown): SearchFile | null {
 	return { entries: entries };
 }
 
-// The index as search entries, bare.
 export function searchEntriesOf(index: SiteIndex): SearchEntry[] {
 	return index.days.flatMap((day) =>
 		day.entries.map((entry) => ({

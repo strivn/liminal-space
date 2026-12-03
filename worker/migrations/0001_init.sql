@@ -1,6 +1,3 @@
--- Every table Liminal space keeps, with an index for every lookup: D1 bills rows examined, not rows returned.
-
--- One row per entry. seq is the order entries were added in; json is the entry exactly as a digests line holds it.
 CREATE TABLE entries (
 	id TEXT PRIMARY KEY,
 	date TEXT NOT NULL,
@@ -10,7 +7,6 @@ CREATE TABLE entries (
 );
 CREATE INDEX entries_date ON entries(date);
 
--- The owner's read marks, tags and comments, one row per entry or thread so two devices never overwrite each other.
 CREATE TABLE read_state (entry_id TEXT PRIMARY KEY, depth TEXT NOT NULL, date TEXT NOT NULL);
 CREATE TABLE tags (entry_id TEXT PRIMARY KEY, to_read INTEGER NOT NULL, learn_first INTEGER NOT NULL);
 CREATE TABLE threads (
@@ -31,7 +27,6 @@ CREATE TABLE comments (
 );
 CREATE INDEX comments_thread ON comments(thread_id);
 
--- Adds asked for from a Claude app, waiting for or done by add.yml.
 CREATE TABLE add_requests (
 	id TEXT PRIMARY KEY,
 	kind TEXT NOT NULL,

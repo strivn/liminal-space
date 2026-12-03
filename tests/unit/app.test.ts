@@ -1,5 +1,3 @@
-// Unit tests for the pure functions in site/page/.
-// Run the process in a zone far from Jakarta so date logic that leans on the machine's zone fails.
 process.env.TZ = "America/Los_Angeles";
 
 import assert from "node:assert/strict";
@@ -64,12 +62,10 @@ import type {
 	Thread,
 } from "../../site/page/types.ts";
 
-// [entry id, depth, date]: one read mark, as readState() takes it.
 type ReadTriple = [string, Depth, string];
 
 const TODAY = "2026-09-27";
 
-// Minimal entries: only the fields the pure functions read.
 const paper = (n: number): Entry => ({
 	id: `arxiv:2601.${String(n).padStart(5, "0")}`,
 	type: "paper",
@@ -94,9 +90,6 @@ const papers = (from: number, count: number) =>
 	Array.from({ length: count }, (_, i) => paper(from + i));
 const ids = (entries: Entry[]) => entries.map((entry) => entry.id);
 
-// A value with every object in it rebuilt as a plain object from its own keys, in order. The page builds its read
-// state and tags maps without a prototype (Object.create(null)), and node:assert/strict's deepEqual tells those
-// apart from object literals; compared through this, only the keys and values count.
 function plain(value: unknown): unknown {
 	if (Array.isArray(value)) {
 		return value.map(plain);
@@ -111,7 +104,6 @@ function plain(value: unknown): unknown {
 	return copy;
 }
 
-// The item at `index`; the test fails here when the list is shorter.
 function itemAt<T>(list: T[], index: number): T {
 	const item = list[index];
 	assert.ok(item !== undefined, `an item at index ${index}`);
@@ -119,12 +111,10 @@ function itemAt<T>(list: T[], index: number): T {
 }
 
 test('Today is the date in Jakarta, days come newest first, and a day reads like "Sunday 27 September"', () => {
-	// "Today" is the date in Asia/Jakarta (UTC+7), whatever the machine's zone.
 	assert.equal(jakartaToday(new Date("2026-09-26T17:30:00Z")), "2026-09-27");
 	assert.equal(jakartaToday(new Date("2026-09-27T16:59:59Z")), "2026-09-27");
 	assert.equal(jakartaToday(new Date("2026-09-27T17:00:00Z")), "2026-09-28");
 
-	// Days come back newest first, whatever order the lines were appended in.
 	const days = mergeDays([
 		{ date: "2026-09-24", entries: papers(20, 2) },
 		{ date: TODAY, entries: papers(1, 2) },
@@ -139,7 +129,6 @@ test('Today is the date in Jakarta, days come newest first, and a day reads like
 		[2, 3, 2],
 	);
 
-	// Each day's label is "<weekday> <day> <month>".
 	assert.equal(dayLabel(TODAY), "Sunday 27 September");
 	assert.equal(dayLabel("2026-09-26"), "Saturday 26 September");
 	assert.equal(dayLabel("2026-09-24"), "Thursday 24 September");
@@ -181,7 +170,6 @@ test("The header names the newest digest's day", () => {
 		warning: null,
 	});
 
-	// A digest from yesterday is named by its own day, without a warning.
 	const newestYesterday = mergeDays([
 		{ date: "2026-09-26", entries: papers(1, 3) },
 	]);
@@ -198,7 +186,6 @@ test('When the newest digest is 2 or more days old, the header says "No new dige
 		warning: "No new digest for 2 days",
 	});
 
-	// Whole days are counted across a month boundary.
 	const acrossMonths = mergeDays([
 		{ date: "2026-08-30", entries: papers(1, 1) },
 	]);
@@ -209,7 +196,6 @@ test('When the newest digest is 2 or more days old, the header says "No new dige
 });
 
 test("The progress line counts the papers read at depth abstract or paper", () => {
-	// The scenario: 6 papers and 2 news items, the 1st and 3rd papers read "abstract", the 2nd "paper".
 	const day = [...papers(1, 6), news(1), news(2)];
 	const state = readState([
 		[paper(1).id, "abstract", TODAY],
@@ -222,7 +208,6 @@ test("The progress line counts the papers read at depth abstract or paper", () =
 		text: "3 of 6 papers read",
 	});
 
-	// A read mark on a news item, an article or a report counts nowhere.
 	const marked = readState([
 		[paper(1).id, "paper", TODAY],
 		[news(1).id, "read", TODAY],
@@ -237,7 +222,6 @@ test("The progress line counts the papers read at depth abstract or paper", () =
 		},
 	);
 
-	// One paper reads in the singular; a day with no paper has none to count.
 	assert.equal(paperProgress([paper(1)], {}).text, "0 of 1 paper read");
 	assert.deepEqual(paperProgress([news(1)], {}), {
 		read: 0,
@@ -266,12 +250,10 @@ test("A news item's meta line shows its site, not its whole address", () => {
 		shownId("url:https://openai.com/index/building-scientific-understanding"),
 		"openai.com",
 	);
-	// The site without its "www.", the way it is read out.
 	assert.equal(
 		shownId("url:https://www.anthropic.com/news/claude"),
 		"anthropic.com",
 	);
-	// An address that doesn't parse shows whole, as before.
 	assert.equal(shownId("url:not an address"), "url:not an address");
 });
 
@@ -283,15 +265,12 @@ test("The meta line shows an arXiv id or a DOI whole", () => {
 	);
 });
 
-// An entry of the given kind, from a page at `host`.
 const from = (entry: Entry, host: string): Entry => ({
 	...entry,
 	url: `https://${host}/${entry.id}`,
 });
 
 test('The contents group entries under Papers, From the labs, LessWrong and News, and label older days like "Sat 26 Sep"', () => {
-	// Entries in the order they were appended, types mixed: papers, then the labs' pages, then the rest, each in the
-	// order added.
 	const groups = contentsGroups([
 		paper(2),
 		from(news(1), "techcrunch.com"),
@@ -308,8 +287,6 @@ test('The contents group entries under Papers, From the labs, LessWrong and News
 	assert.deepEqual(ids(itemAt(groups, 2).entries), ids([article(2)]));
 	assert.deepEqual(ids(itemAt(groups, 3).entries), ids([news(1)]));
 
-	// Older days' rows: three-letter weekday and month ("Sep", not "Sept"), in Jakarta's calendar
-	// whatever the machine's zone (this file runs in Los Angeles).
 	assert.equal(shortDayLabel("2026-09-26"), "Sat 26 Sep");
 	assert.equal(shortDayLabel("2026-09-24"), "Thu 24 Sep");
 });
@@ -322,7 +299,6 @@ test('The contents leave out a group with no entries, such as "Papers" on a day 
 	);
 	assert.deepEqual(ids(itemAt(onlyPapers, 0).entries), ids(papers(1, 3)));
 
-	// The same rule the other way round: a day without papers has no "Papers" group.
 	const noPapers = contentsGroups([news(1), article(1)]);
 	assert.deepEqual(
 		noPapers.map((group) => group.label),
@@ -334,12 +310,10 @@ test('The contents leave out a group with no entries, such as "Papers" on a day 
 	);
 });
 
-// The page lists a day's entries group by group, as the contents do: the groups' entries one after the other.
 const contentsOrder = (groups: ContentsGroup[]) =>
 	groups.flatMap((group) => group.entries);
 
 test("The page lists papers first, then the other entries, each in the order added", () => {
-	// Added as an article, a paper, a news item and a paper: papers first in the order added, then the rest in the order added.
 	const groups = contentsGroups([article(1), paper(1), news(1), paper(2)]);
 	assert.deepEqual(
 		ids(contentsOrder(groups)),
@@ -355,8 +329,6 @@ test("A news item added before two papers is listed after them", () => {
 	);
 });
 
-// readingLine(windowHeight, scrollRange, scrollY, lastTitleTop) gives the reading line in px from the top of the
-// window. Equal to within a millionth of a pixel: the same formula written in another order can round differently.
 function assertPx(actual: number, expected: number) {
 	assert.ok(
 		Math.abs(actual - expected) < 1e-6,
@@ -365,34 +337,27 @@ function assertPx(actual: number, expected: number) {
 }
 
 test("The mark moves when the next title passes 35% of the window height", () => {
-	// Far from the bottom of the page, the line is at 35% of the window height.
 	assertPx(readingLine(800, 3000, 0, 3500), 280);
 	assertPx(readingLine(900, 3000, 0, 3500), 315);
 
-	// A last title that can scroll up past the line leaves it at 35%, all the way to the bottom of the page.
 	assertPx(readingLine(800, 3000, 2900, 300), 280);
 	assertPx(readingLine(800, 3000, 3000, 200), 280);
 
-	// A page that doesn't scroll keeps the line at 35%.
 	assertPx(readingLine(800, 0, 0, 600), 280);
 });
 
 test("Every entry gets marked current on the way to the end of the page", () => {
-	// A page with 3000 px to scroll in an 800 px window, whose last title ends up 500 px from the top: 220 px below the
-	// 280 px line. The line slides down over the last 220 px of scrolling and meets the last title at the bottom.
-	assertPx(readingLine(800, 3000, 2780, 720), 280); // where the slide starts
-	assertPx(readingLine(800, 3000, 2890, 610), 390); // halfway through it: halfway to the last title
-	assertPx(readingLine(800, 3000, 3000, 500), 500); // at the bottom: at the last title
+	assertPx(readingLine(800, 3000, 2780, 720), 280);
+	assertPx(readingLine(800, 3000, 2890, 610), 390);
+	assertPx(readingLine(800, 3000, 3000, 500), 500);
 
-	// A page with only 100 px to scroll, less than the same 220 px shortfall, slides over all of its scrolling.
 	assertPx(readingLine(800, 100, 0, 600), 280);
 	assertPx(readingLine(800, 100, 50, 550), 390);
 	assertPx(readingLine(800, 100, 100, 500), 500);
 });
 
-// ---- read state ----
+// Read state
 
-// Read state as the page stores it, { id: { depth, date } }, from [id, depth, date] triples.
 function readState(triples: ReadTriple[]) {
 	const state: ReadState = {};
 	for (const triple of triples)
@@ -400,7 +365,6 @@ function readState(triples: ReadTriple[]) {
 	return state;
 }
 
-// Check each date is the day after the one before it, counted in UTC so no zone's clock changes can hide a gap.
 function assertConsecutive(days: string[]) {
 	for (let i = 1; i < days.length; i++) {
 		const gap =
@@ -429,7 +393,6 @@ test("Abstract and Paper exclude each other", () => {
 		["arxiv:2601.00002", "paper", "2026-09-20"],
 	]);
 
-	// Switching from Abstract to Paper replaces the depth and the date; the other entry is untouched.
 	toggleRead(state, "arxiv:2601.00001", "paper", TODAY);
 	assert.deepEqual(
 		state,
@@ -439,7 +402,6 @@ test("Abstract and Paper exclude each other", () => {
 		]),
 	);
 
-	// And back again.
 	toggleRead(state, "arxiv:2601.00001", "abstract", TODAY);
 	assert.deepEqual(state["arxiv:2601.00001"], {
 		depth: "abstract",
@@ -455,7 +417,6 @@ test("Pressing Abstract or Paper again clears the read state, even on a later da
 	];
 	const depths: Depth[] = ["abstract", "paper"];
 
-	// Each depth, pressed twice, leaves no read state for the paper and the other entry as it was.
 	for (const depth of depths) {
 		const state = readState([other]);
 		toggleRead(state, paper(1).id, depth, TODAY);
@@ -463,7 +424,6 @@ test("Pressing Abstract or Paper again clears the read state, even on a later da
 		assert.deepEqual(state, readState([other]), depth);
 	}
 
-	// A press on a different day clears it too: only the depth decides.
 	const state = readState([["arxiv:2601.00001", "abstract", "2026-09-20"]]);
 	toggleRead(state, "arxiv:2601.00001", "abstract", TODAY);
 	assert.deepEqual(state, {});
@@ -474,14 +434,12 @@ test("Read state for an entry no longer in the digests is kept", () => {
 
 	const state = readState([gone]);
 
-	// A press on today's paper leaves it as it was.
 	toggleRead(state, paper(1).id, "abstract", TODAY);
 	assert.deepEqual(
 		plain(state),
 		readState([gone, [paper(1).id, "abstract", TODAY]]),
 	);
 
-	// It counts for no day that doesn't list it.
 	assert.deepEqual(readCounts([paper(1)], state), {
 		items: 1,
 		total: 1,
@@ -492,7 +450,6 @@ test("Read state for an entry no longer in the digests is kept", () => {
 });
 
 test("A day's read counts include only the papers it lists, so news, articles, reports and other days' papers count nowhere", () => {
-	// The scenario: 2 papers and 2 news items, the 1st paper read as "paper".
 	const scenarioDay = [paper(1), paper(2), news(1), news(2)];
 	const scenarioState = readState([[paper(1).id, "paper", TODAY]]);
 	const counts = readCounts(scenarioDay, scenarioState);
@@ -505,8 +462,6 @@ test("A day's read counts include only the papers it lists, so news, articles, r
 	});
 	assert.equal(heatLevel(counts.read, counts.total), "some");
 
-	// Read marks on news, articles and reports (depth "read") count nowhere, and so does state for an id the day
-	// doesn't list.
 	const day = [paper(1), paper(2), paper(3), news(1), article(1), report(1)];
 	const state = readState([
 		[paper(1).id, "abstract", TODAY],
@@ -524,7 +479,6 @@ test("A day's read counts include only the papers it lists, so news, articles, r
 		papers: 1,
 	});
 
-	// A day of news alone has no papers to read.
 	assert.deepEqual(readCounts([news(1)], state), {
 		items: 1,
 		total: 0,
@@ -535,14 +489,12 @@ test("A day's read counts include only the papers it lists, so news, articles, r
 });
 
 test('A heatmap square is shaded by the share of papers read, and half or less counts as "some"', () => {
-	// The scenario's rows.
 	assert.equal(heatLevel(0, 4), "none");
 	assert.equal(heatLevel(1, 4), "some");
 	assert.equal(heatLevel(2, 4), "some");
 	assert.equal(heatLevel(3, 4), "most");
 	assert.equal(heatLevel(4, 4), "all");
 
-	// The edges: half or less is "some", more than half but not all is "most".
 	assert.equal(heatLevel(0, 10), "none");
 	assert.equal(heatLevel(1, 10), "some");
 	assert.equal(heatLevel(5, 10), "some");
@@ -581,7 +533,6 @@ test("On a Sunday the heatmap is 12 full weeks, also across a year end and a day
 	assert.equal(days[83], TODAY);
 	assertConsecutive(days);
 
-	// Another Sunday, across a year end and the end of daylight saving time in Los Angeles (1 November 2026).
 	const acrossYearEnd = heatmapDays("2027-01-03");
 	assert.equal(acrossYearEnd.length, 84);
 	assert.equal(acrossYearEnd[0], "2026-10-12");
@@ -590,7 +541,6 @@ test("On a Sunday the heatmap is 12 full weeks, also across a year end and a day
 });
 
 test("A heatmap square's tooltip says the date and how many papers were read at each depth", () => {
-	// The scenario: 3 papers and 2 news items today, 2 papers read; Saturday has only news items.
 	const today = [paper(1), paper(2), paper(3), news(1), news(2)];
 	const state = readState([
 		[paper(1).id, "abstract", TODAY],
@@ -614,7 +564,6 @@ test("A heatmap square's tooltip says the date and how many papers were read at 
 		"Thu 24 Sep · 0 of 1 paper read",
 	);
 
-	// Plurals, and parts with a count of 0 left out, the rest kept in order.
 	assert.equal(
 		heatTitle(TODAY, {
 			items: 12,
@@ -636,7 +585,6 @@ test("A heatmap square's tooltip says the date and how many papers were read at 
 });
 
 test("The heatmap ends on Jakarta's date wherever the computer is", () => {
-	// 03:00 on 1 October in Jakarta is 30 September in Los Angeles, where this file runs.
 	const today = jakartaToday(new Date("2026-10-01T03:00:00+07:00"));
 	const days = heatmapDays(today);
 	assert.equal(days[83], "2026-10-01");
@@ -646,7 +594,7 @@ test("The heatmap ends on Jakarta's date wherever the computer is", () => {
 	);
 });
 
-// ---- Discuss ----
+// Discuss
 
 const DISCUSS_PREFIX = "https://claude.ai/new?q=";
 
@@ -665,7 +613,6 @@ test("Discuss links to a new claude.ai chat holding the entry reference", () => 
 		),
 		discussLink(entry),
 	);
-	// The query decodes back to Discuss's text, whole: the Copy text, a blank line, the prompt.
 	assert.equal(
 		decodeURIComponent(discussLink(entry).slice(DISCUSS_PREFIX.length)),
 		discussText(entry),
@@ -694,12 +641,10 @@ test('"&", "#", "%" and "?" in a title or address survive the Discuss link', () 
 	);
 });
 
-// ---- comments ----
+// Comments
 
-// The feature's "now": 23:20 on Sunday 27 September 2026 in Jakarta.
 const COMMENTS_NOW = new Date("2026-09-27T23:20:00+07:00");
 
-// A thread as the page stores it, with comments made from [id, text] pairs.
 function thread(
 	id: string,
 	field: "title" | "abstract" | null,
@@ -713,8 +658,6 @@ function thread(
 		created: "2026-09-27T16:20:00.000Z",
 		edited: null,
 	}));
-	// The callers pass a field with its passage and occurrence, or null with nulls: one of Thread's two shapes each
-	// time, a pairing tsc can't follow through separate parameters.
 	return {
 		id: id,
 		field: field,
@@ -731,15 +674,12 @@ test("A comment's time is shown in the computer's time zone, as day, short month
 		commentTime(created, COMMENTS_NOW, "Asia/Jakarta"),
 		"27 Sep, 23:20",
 	);
-	// Hours are zero-padded.
 	assert.equal(
 		commentTime(created, COMMENTS_NOW, "America/Los_Angeles"),
 		"27 Sep, 09:20",
 	);
-	// Without a zone, the computer's own: this file runs in Los Angeles.
 	assert.equal(commentTime(created, COMMENTS_NOW), "27 Sep, 09:20");
 
-	// The day is not padded, the month is three letters ("Sep", not "Sept"), and just after midnight is 00, not 24.
 	assert.equal(
 		commentTime("2026-09-05T02:00:00.000Z", COMMENTS_NOW, "Asia/Jakarta"),
 		"5 Sep, 09:00",
@@ -760,7 +700,6 @@ test("A comment from another year shows its year", () => {
 		"31 Dec 2025, 22:00",
 	);
 
-	// The year is the one in the zone shown: 17:30 UTC on 31 December 2025 is already 2026 in Jakarta, not in Los Angeles.
 	assert.equal(
 		commentTime("2025-12-31T17:30:00.000Z", COMMENTS_NOW, "Asia/Jakarta"),
 		"1 Jan, 00:30",
@@ -774,8 +713,6 @@ test("A comment from another year shows its year", () => {
 		"31 Dec 2025, 09:30",
 	);
 
-	// And "this year" is now's year in that zone: at 03:00 on 1 January 2027 in Jakarta, a comment from 31 December 2026
-	// shows its year.
 	const newYear = new Date("2027-01-01T03:00:00+07:00");
 	assert.equal(
 		commentTime("2026-12-31T10:00:00.000Z", newYear, "Asia/Jakarta"),
@@ -795,13 +732,11 @@ test("A comment on words that appear twice stays on the occurrence that was sele
 	assert.equal(occurrenceOf(abstract, "the model", 9), 1);
 	assert.equal(occurrenceOf(abstract, "the model", 25), 2);
 
-	// Appearances may overlap: the search goes on one character after each match's start.
 	assert.equal(findPassage("aaaa", "aa", 1), 0);
 	assert.equal(findPassage("aaaa", "aa", 2), 1);
 	assert.equal(findPassage("aaaa", "aa", 3), 2);
 	assert.equal(occurrenceOf("aaaa", "aa", 2), 3);
 
-	// The two agree for every appearance.
 	const searches: [string, string][] = [
 		[abstract, "the model"],
 		["aaaa", "aa"],
@@ -823,7 +758,6 @@ test("A comment on words that appear twice stays on the occurrence that was sele
 test("A passage that is gone, or appears fewer times than its saved occurrence, is not found", () => {
 	const abstract = "We probe the model. Then the model fails.";
 	assert.equal(findPassage(abstract, "words that are gone", 1), -1);
-	// Fewer appearances than the occurrence saved.
 	assert.equal(findPassage(abstract, "the model", 3), -1);
 	assert.equal(findPassage("aaaa", "aa", 4), -1);
 });
@@ -874,7 +808,6 @@ test("Deleting a reply keeps the rest of the thread", () => {
 		]),
 		thread("t2", "abstract", "steering vectors fail", 1, [["c4", "D"]]),
 	]);
-	// The list it was given is unchanged.
 	assert.deepEqual(threads, before);
 });
 
@@ -893,7 +826,6 @@ test("Deleting the first comment deletes its thread and highlight", () => {
 	]);
 	assert.deepEqual(threads, before);
 
-	// The last thread gone leaves an empty list.
 	assert.deepEqual(
 		removeComment([thread("t1", null, null, null, [["c1", "A"]])], "t1", "c1"),
 		[],
@@ -901,7 +833,6 @@ test("Deleting the first comment deletes its thread and highlight", () => {
 });
 
 test("Cards sit level with what they comment on", () => {
-	// Cards that don't overlap keep the tops they want.
 	assert.deepEqual(
 		stackTops([0, 200], [50, 50], 8, Number.NEGATIVE_INFINITY),
 		[0, 200],
@@ -914,12 +845,10 @@ test("Cards sit level with what they comment on", () => {
 });
 
 test("Cards that would overlap stack, in the order of their passages", () => {
-	// Two cards wanting one line: the second starts 8 px below the first.
 	assert.deepEqual(
 		stackTops([100, 100], [60, 40], 8, Number.NEGATIVE_INFINITY),
 		[100, 168],
 	);
-	// A push carries on down, and stops where a card already sits low enough.
 	assert.deepEqual(
 		stackTops([10, 20, 300], [100, 100, 10], 8, Number.NEGATIVE_INFINITY),
 		[10, 118, 300],
@@ -928,7 +857,6 @@ test("Cards that would overlap stack, in the order of their passages", () => {
 		stackTops([10, 20, 200], [100, 100, 10], 8, Number.NEGATIVE_INFINITY),
 		[10, 118, 226],
 	);
-	// The gap is the one given.
 	assert.deepEqual(
 		stackTops([0, 0], [30, 30], 12, Number.NEGATIVE_INFINITY),
 		[0, 42],
@@ -936,7 +864,6 @@ test("Cards that would overlap stack, in the order of their passages", () => {
 });
 
 test("Six cards on one line stack one below the other, 8 px apart", () => {
-	// Six cards on the title's line: each 70 px tall, 8 px apart.
 	assert.deepEqual(
 		stackTops(
 			[40, 40, 40, 40, 40, 40],
@@ -959,7 +886,6 @@ test("A malformed saved thread is dropped and the well-formed threads around it 
 	const onAbstract = thread("t3", "abstract", "the model", 2, [
 		["c4", "Which model?"],
 	]);
-	// A thread with no field at all counts as one on the whole entry.
 	const noField = {
 		id: "t4",
 		comments: [
@@ -973,13 +899,11 @@ test("A malformed saved thread is dropped and the well-formed threads around it 
 	};
 	const good = [whole, onTitle, onAbstract, noField];
 
-	// Good threads come back in their stored order, as the same objects.
 	const usable = usableThreads(good);
 	assert.deepEqual(usable, good);
 	for (let i = 0; i < good.length; i++)
 		assert.equal(usable[i], good[i], `thread ${i} is the stored object`);
 
-	// Not a list of threads: nothing to draw. The scenario's "an object where the list of threads goes".
 	for (const value of [
 		{ id: "t1", comments: [] },
 		null,
@@ -990,7 +914,6 @@ test("A malformed saved thread is dropped and the well-formed threads around it 
 		assert.deepEqual(usableThreads(value), [], JSON.stringify(value));
 	}
 
-	// Each bad thread is dropped and the good ones around it are kept.
 	const comment = {
 		id: "c9",
 		text: "Fine",
@@ -1013,7 +936,6 @@ test("A malformed saved thread is dropped and the well-formed threads around it 
 			occurrence: null,
 			comments: [comment],
 		},
-		// The scenario's "a thread without comments".
 		"no comments": {
 			id: "b1",
 			field: null,
@@ -1048,7 +970,6 @@ test("A malformed saved thread is dropped and the well-formed threads around it 
 			occurrence: null,
 			comments: [{ id: "c", created: comment.created }],
 		},
-		// The scenario's "a comment without a created time".
 		"a comment without a created time": {
 			id: "b1",
 			field: null,
@@ -1084,7 +1005,6 @@ test("A malformed saved thread is dropped and the well-formed threads around it 
 			occurrence: 1,
 			comments: [comment],
 		},
-		// The scenario's "a thread on an empty passage".
 		"an empty passage": {
 			id: "b1",
 			field: "abstract",
@@ -1135,13 +1055,9 @@ test("A malformed saved thread is dropped and the well-formed threads around it 
 	}
 });
 
-// ---- Entries the page can't draw (#92): checkDigests(lines) returns { lines, skipped } ----
-
-// Each skipped item as the page's warning lists it: "<id or line dated ...>: <reason>".
 const skippedLines = (skipped: Skipped[]) =>
 	skipped.map((item) => `${item.id}: ${item.reason}`);
 
-// A news item shaped like the scout's, as in the scenarios: id and url "https://example.com/news/9".
 const newsNine = () => ({
 	id: "url:https://example.com/news/9",
 	type: "news",
@@ -1154,8 +1070,6 @@ const newsNine = () => ({
 });
 
 test("An entry the page can't draw is left out and named", () => {
-	// The scenario's Examples rows first, then the contract's other limits on the same fields. Each case sets one field
-	// of the news item to `value`, or removes the field when `value` is undefined.
 	const cases = {
 		"published as a date and time": {
 			field: "published",
@@ -1230,7 +1144,6 @@ test("An entry the page can't draw is left out and named", () => {
 	}
 });
 
-// An entry that is not an object at all has no id to name, so only its reason is checked.
 test("An entry that is not an object is left out and the warning gives that reason", () => {
 	for (const entry of [null, "arxiv:2601.00009", 7]) {
 		const fixtures: unknown[] = papers(1, 3);
@@ -1250,7 +1163,6 @@ test("An entry that is not an object is left out and the warning gives that reas
 	}
 });
 
-// Missing, blank or not text; such an entry has no id to name, so only its reason is checked.
 test("An entry without an id is left out", () => {
 	const ids = { missing: undefined, empty: "", blank: "   ", "a number": 9 };
 	for (const [name, id] of Object.entries(ids)) {
@@ -1291,7 +1203,6 @@ test("A line with a date the page can't read is left out and named", () => {
 		"line dated 2026-10-4: its date isn't YYYY-MM-DD",
 	]);
 
-	// Other dates the page can't read, and entries that aren't a list.
 	const lines = {
 		"a day that does not exist": {
 			line: { date: "2026-02-30", entries: [paper(30)] },
@@ -1323,7 +1234,6 @@ test("A line with a date the page can't read is left out and named", () => {
 		assert.deepEqual(skippedLines(checked.skipped), [row.named], name);
 	}
 
-	// A line with no date has none to name, so only its reason is checked.
 	const undated = checkDigests([
 		{ date: TODAY, entries: papers(1, 3) },
 		{ entries: [paper(30)] },
@@ -1350,7 +1260,6 @@ test("A bad entry in an older day is left out and that day's other entries stay"
 	]);
 });
 
-// The older line keeps no entry after the check, so it is dropped (no "· 0 items" row); its entry is still named.
 test("A day whose entries were all left out shows no row", () => {
 	const bad = Object.assign(newsNine(), { published: "yesterday" });
 	const result = checkDigests([
@@ -1363,8 +1272,6 @@ test("A day whose entries were all left out shows no row", () => {
 	]);
 });
 
-// Well-formed entries as the scripts write them, minimal ones without the optional fields, empty lists, and fields the
-// page doesn't read (figure, venue) all pass unchanged.
 test("Well-formed entries pass unchanged, including minimal ones and unknown fields, and none is left out", () => {
 	const fullPaper = {
 		id: "arxiv:2601.00001",
@@ -1396,10 +1303,7 @@ test("Well-formed entries pass unchanged, including minimal ones and unknown fie
 	assert.deepEqual(result.skipped, []);
 });
 
-// ---- tags ----
-
-// Tags as the page stores them: an object from entry id to the tags that are on, each true; a tag that is off is
-// left out, and an entry with no tag has no key.
+// Tags
 
 test('"To read" and "Learn first" can both be on for one entry, whichever is pressed first', () => {
 	const tags: Tags = {};
@@ -1409,7 +1313,6 @@ test('"To read" and "Learn first" can both be on for one entry, whichever is pre
 		"arxiv:2601.00001": { toRead: true, learnFirst: true },
 	});
 
-	// In the other order, the same.
 	const reversed = {};
 	toggleTag(reversed, "arxiv:2601.00001", "learnFirst");
 	toggleTag(reversed, "arxiv:2601.00001", "toRead");
@@ -1424,14 +1327,12 @@ test("Pressing a pressed tag clears only that tag", () => {
 		"arxiv:2601.00002": { toRead: true },
 	};
 
-	// Only that tag of only that entry goes.
 	toggleTag(tags, "arxiv:2601.00001", "toRead");
 	assert.deepEqual(tags, {
 		"arxiv:2601.00001": { learnFirst: true },
 		"arxiv:2601.00002": { toRead: true },
 	});
 
-	// Pressed again, it comes back beside the other tag.
 	toggleTag(tags, "arxiv:2601.00001", "toRead");
 	assert.deepEqual(tags, {
 		"arxiv:2601.00001": { toRead: true, learnFirst: true },
@@ -1440,7 +1341,6 @@ test("Pressing a pressed tag clears only that tag", () => {
 });
 
 test("A tag is saved under the entry's id", () => {
-	// Written out as the page saves it: no "toRead": false beside the tag that is on.
 	const tags: Tags = {};
 	toggleTag(tags, "arxiv:2601.00001", "learnFirst");
 	assert.equal(
@@ -1448,7 +1348,6 @@ test("A tag is saved under the entry's id", () => {
 		'{"arxiv:2601.00001":{"learnFirst":true}}',
 	);
 
-	// Every type can be tagged, whatever its id looks like.
 	const others: Tags = {};
 	toggleTag(others, "news:fixture-1", "toRead");
 	toggleTag(others, "url:https://example.com/articles/1", "learnFirst");
@@ -1474,12 +1373,10 @@ test("Clearing an entry's last tag removes the entry from the saved tags", () =>
 });
 
 test('Clearing "To read", as pressing "Paper" does, keeps "Learn first" and the other entries\' tags', () => {
-	// "Learn first" stays.
 	const both: Tags = { "arxiv:2601.00001": { toRead: true, learnFirst: true } };
 	clearTag(both, "arxiv:2601.00001", "toRead");
 	assert.deepEqual(both, { "arxiv:2601.00001": { learnFirst: true } });
 
-	// "To read" alone: the key goes with it. Other entries keep theirs.
 	const alone: Tags = {
 		"arxiv:2601.00001": { toRead: true },
 		"arxiv:2601.00002": { toRead: true },
@@ -1489,7 +1386,6 @@ test('Clearing "To read", as pressing "Paper" does, keeps "Learn first" and the 
 });
 
 test('Clearing "To read" when it is off changes nothing and never turns it on', () => {
-	// Clearing a tag that is off changes nothing; it never turns the tag on.
 	const learnFirst: Tags = { "arxiv:2601.00001": { learnFirst: true } };
 	clearTag(learnFirst, "arxiv:2601.00001", "toRead");
 	assert.deepEqual(learnFirst, { "arxiv:2601.00001": { learnFirst: true } });
@@ -1511,7 +1407,6 @@ test("An entry matches a tag when it carries it, across all days", () => {
 	assert.equal(matchesTags(tags, "arxiv:2601.00001", ["toRead"]), true);
 	assert.equal(matchesTags(tags, "arxiv:2601.00002", ["toRead"]), true);
 	assert.equal(matchesTags(tags, "arxiv:2601.00030", ["toRead"]), true);
-	// Untagged, or tagged only with the other tag.
 	assert.equal(matchesTags(tags, "arxiv:2601.00003", ["toRead"]), false);
 	assert.equal(matchesTags(tags, "arxiv:2601.00040", ["toRead"]), false);
 	assert.equal(matchesTags(tags, "arxiv:2601.00040", ["learnFirst"]), true);
@@ -1540,7 +1435,6 @@ test("An entry matches two tags only when it carries both", () => {
 		matchesTags(tags, "arxiv:2601.00004", ["toRead", "learnFirst"]),
 		false,
 	);
-	// The order the tags are named in doesn't matter.
 	assert.equal(
 		matchesTags(tags, "arxiv:2601.00003", ["learnFirst", "toRead"]),
 		true,
@@ -1554,14 +1448,12 @@ test("With no tag named, every entry matches, tagged or not", () => {
 	assert.equal(matchesTags({}, "arxiv:2601.00030", []), true);
 });
 
-// ---- links in text ----
+// Links in text
 
-// The text of every piece, joined: linkPieces must give its input back.
 function joined(pieces: TextPiece[]): string {
 	return pieces.map((piece) => piece.text).join("");
 }
 
-// The link pieces, as [text, href] pairs, in order.
 function linksOf(pieces: TextPiece[]): [string, string][] {
 	const found: [string, string][] = [];
 	for (const piece of pieces) {
@@ -1570,15 +1462,12 @@ function linksOf(pieces: TextPiece[]): [string, string][] {
 	return found;
 }
 
-// The links linkPieces finds in `text`, checking on the way that its pieces join back into `text`.
 function linksIn(text: string): [string, string][] {
 	const pieces = linkPieces(text);
 	assert.equal(joined(pieces), text, "the pieces join back into the text");
 	return linksOf(pieces);
 }
 
-// Pieces with adjacent plain text merged and empty plain pieces dropped, so a test doesn't depend on where the
-// function cuts plain text.
 function merged(pieces: TextPiece[]): TextPiece[] {
 	const result: TextPiece[] = [];
 	for (const piece of pieces) {
@@ -1586,7 +1475,6 @@ function merged(pieces: TextPiece[]): TextPiece[] {
 		if (piece.href !== undefined) {
 			result.push({ text: piece.text, href: piece.href });
 		} else if (piece.text === "") {
-			// An empty plain piece adds nothing.
 		} else if (last !== undefined && last.href === undefined) {
 			last.text += piece.text;
 		} else {
@@ -1648,7 +1536,6 @@ test("Every punctuation mark after an address stays outside the link, also an un
 	for (const mark of [".", ",", ";", ":", "!", "?", '"', "'", ">"]) {
 		assert.deepEqual(linksIn(`see ${url}${mark} next`), [[url, url]], mark);
 	}
-	// An unmatched ")" or "]" stays outside; so do several marks in a row.
 	assert.deepEqual(linksIn(`[see ${url}]`), [[url, url]]);
 	assert.deepEqual(linksIn(`(see ${url}).`), [[url, url]]);
 	assert.deepEqual(linksIn(`see ${url}?!`), [[url, url]]);
@@ -1662,7 +1549,6 @@ test("An address runs to the next space, and http:// counts too", () => {
 		["https://a.example/one", "https://a.example/one"],
 		["https://b.example/two", "https://b.example/two"],
 	]);
-	// A mark inside the address, not at its end, stays in it.
 	assert.deepEqual(linksIn("see https://example.com/a.b,c;d now"), [
 		["https://example.com/a.b,c;d", "https://example.com/a.b,c;d"],
 	]);
@@ -1685,7 +1571,6 @@ test("A DOI becomes a doi.org link", () => {
 			example[0],
 		);
 	}
-	// The "DOI: " before the number stays plain text.
 	assert.deepEqual(merged(linkPieces("Data (DOI: 10.5281/zenodo.1)")), [
 		{ text: "Data (DOI: " },
 		{ text: "10.5281/zenodo.1", href: "https://doi.org/10.5281/zenodo.1" },
@@ -1723,9 +1608,7 @@ test("Quotes and angle brackets around an address stay outside the link", () => 
 	]);
 });
 
-// "A link the authors wrote in TeX shows as a link with their words".
 test("A link written in TeX becomes a link with the words the authors gave it, also inside math", () => {
-	// The feature's examples and a \url: [written, pieces].
 	const examples: [string, TextPiece[]][] = [
 		[
 			"data ($\\href{https://huggingface.co/datasets/a/b}{MultiTalkPT}$)",
@@ -1769,7 +1652,6 @@ test("A link written in TeX becomes a link with the words the authors gave it, a
 });
 
 test("A TeX \\url shows its address as the link's words", () => {
-	// An address with TeX's escapes, which KaTeX also reads as the characters they stand for.
 	assert.deepEqual(
 		merged(texLinkPieces("\\url{https://example.com/a\\_b\\%20c\\#d}")),
 		[
@@ -1790,7 +1672,6 @@ test("security: A TeX link to anything but a web address shows only its words", 
 		merged(texLinkPieces("\\href{mailto:a@example.com}{write}")),
 		[{ text: "write" }],
 	);
-	// \url has no words of its own, so a non-web address shows as it was written.
 	assert.deepEqual(merged(texLinkPieces("\\url{ftp://example.com/file}")), [
 		{ text: "ftp://example.com/file" },
 	]);
@@ -1811,13 +1692,10 @@ test("A TeX link without both closing braces stays as written", () => {
 	}
 });
 
-// "Prose rendering preserves unsupported input as text" and "Math written for the authors' own
-// TeX still renders": the parsing.
 test("security: An unknown TeX command stays as written with its contents, and HTML inside a known command stays text", () => {
 	assert.deepEqual(proseNodes("a \\foo{bar \\emph{baz}} b", 0), [
 		"a \\foo{bar \\emph{baz}} b",
 	]);
-	// A known command inside an unknown one isn't formatted, and markup in a known one stays text.
 	assert.deepEqual(proseNodes("\\textit{<img src=x onerror=alert(1)>}", 0), [
 		{ tag: "i", children: ["<img src=x onerror=alert(1)>"] },
 	]);
@@ -1841,10 +1719,8 @@ test("A percent already escaped in math isn't escaped twice", () => {
 	assert.equal(escapePercent("50\\%"), "50\\%");
 });
 
-// Engagement changes.
 test('an entry goes under "From the labs" when its URL\'s host is a lab host or a subdomain of one, and under "News" otherwise', () => {
 	const groupOf = (host: string) => entryGroup(from(news(1), host));
-	// A lab host itself, and a subdomain of one, whatever the entry's type.
 	assert.equal(groupOf("openai.com"), "From the labs");
 	assert.equal(groupOf("deepmind.google"), "From the labs");
 	assert.equal(groupOf("blog.redwoodresearch.org"), "From the labs");
@@ -1853,12 +1729,10 @@ test('an entry goes under "From the labs" when its URL\'s host is a lab host or 
 		"From the labs",
 	);
 	assert.equal(entryGroup(from(report(1), "openai.com")), "From the labs");
-	// Other hosts, including ones that only end or begin like a lab host.
 	assert.equal(groupOf("www.nytimes.com"), "News");
 	assert.equal(groupOf("blog.google"), "News");
 	assert.equal(groupOf("notopenai.com"), "News");
 	assert.equal(groupOf("openai.com.example.org"), "News");
-	// A paper is a paper, whatever its host.
 	assert.equal(entryGroup(from(paper(1), "openai.com")), "Papers");
 });
 test("a lesswrong.com post groups under LessWrong", () => {
@@ -1873,7 +1747,6 @@ test("a subdomain of lesswrong.com groups under LessWrong", () => {
 		entryGroup(from(article(1), "www.alignmentforum.org")),
 		"LessWrong",
 	);
-	// A host that only ends like lesswrong.com is not one.
 	assert.equal(entryGroup(from(article(1), "notlesswrong.com")), "News");
 });
 test("groups come in the order Papers, From the labs, LessWrong, News", () => {
@@ -1915,7 +1788,6 @@ test('an entry without a URL, or with one that is not http(s), goes under "News"
 	assert.equal(entryGroup(withUrl(42)), "News");
 });
 test("a week is crowned only when each of its 7 days has a paper read, also days before the heatmap's first square", () => {
-	// On Thursday 1 October the heatmap starts on Friday 10 July, so Monday 6 July's week begins 4 days left of it.
 	const first = heatmapDays("2026-10-01")[0];
 	assert.equal(first, "2026-07-10");
 	const monday = "2026-07-06";
@@ -1936,7 +1808,6 @@ test("a week is crowned only when each of its 7 days has a paper read, also days
 	}
 	assert.equal(weekCrowned(monday, byDate, state), true);
 
-	// A day left of the heatmap with nothing read leaves the week uncrowned, as one inside it does.
 	const unread = { ...state };
 	delete unread[paper(101).id];
 	assert.equal(weekCrowned(monday, byDate, unread), false);
@@ -1944,7 +1815,6 @@ test("a week is crowned only when each of its 7 days has a paper read, also days
 	delete unreadInside[paper(103).id];
 	assert.equal(weekCrowned(monday, byDate, unreadInside), false);
 
-	// A day the page knows nothing about has no paper read, and neither does a news item read.
 	const missing = new Map(byDate);
 	missing.delete("2026-07-12");
 	assert.equal(weekCrowned(monday, missing, state), false);
@@ -1957,7 +1827,6 @@ test("a week is crowned only when each of its 7 days has a paper read, also days
 		false,
 	);
 
-	// Depth "paper" counts as read as well as "abstract".
 	const deep = {
 		...state,
 		[paper(100).id]: { depth: "paper" as const, date: "2026-07-06" },
@@ -1969,7 +1838,6 @@ test("a week is crowned only when each of its 7 days has a paper read, also days
 test("A day is crowned when one of its papers is read in depth", () => {
 	const day = [paper(1), paper(2), news(1)];
 	assert.equal(dayCrowned(day, {}), false);
-	// "abstract" is not in depth, and a read mark on a news item counts nowhere.
 	assert.equal(
 		dayCrowned(
 			day,
@@ -1997,19 +1865,16 @@ test("a read mark on a news item, an article or a report counts in no square, pr
 		[article(1).id, "abstract", TODAY],
 		[report(1).id, "read", TODAY],
 	]);
-	// The square: the day's tally, and so its shade, is what it is with no mark at all.
 	assert.deepEqual(readCounts(entries, marked), readCounts(entries, unread));
 	const counts = readCounts(entries, marked);
 	assert.equal(counts.read, 0);
 	assert.equal(counts.total, 2);
 	assert.equal(heatLevel(counts.read, counts.total), "none");
-	// The progress line.
 	assert.deepEqual(
 		paperProgress(entries, marked),
 		paperProgress(entries, unread),
 	);
 	assert.equal(paperProgress(entries, marked).read, 0);
-	// The badge.
 	const days: Day[] = [{ date: TODAY, entries: entries }];
 	assert.equal(unreadToday(days, marked, TODAY), 2);
 });
@@ -2020,7 +1885,6 @@ test("the badge counts today's unread papers by Jakarta's date, and is 0 when to
 	];
 	const state = readState([
 		[paper(1).id, "abstract", TODAY],
-		// Yesterday's papers are read or not, they are not today's.
 		[paper(10).id, "paper", "2026-09-26"],
 	]);
 	assert.equal(unreadToday(days, state, TODAY), 2);
@@ -2040,11 +1904,8 @@ test("the badge counts today's unread papers by Jakarta's date, and is 0 when to
 		),
 		0,
 	);
-	// The newest digest is yesterday's: no digest today, so nothing is unread today.
 	assert.equal(unreadToday(days.slice(1), {}, TODAY), 0);
 	assert.equal(unreadToday([], {}, TODAY), 0);
-	// The date is Jakarta's: at 23:30 in Los Angeles (the test process's zone) on 26 September it is 27 September in
-	// Jakarta, where the digest of that day is today's.
 	const lateEvening = new Date("2026-09-27T06:30:00Z");
 	assert.equal(jakartaToday(lateEvening), TODAY);
 	assert.equal(unreadToday(days, {}, jakartaToday(lateEvening)), 3);
@@ -2083,10 +1944,8 @@ test("well-formed saved takeaways are kept, newest first, and malformed ones are
 });
 
 test("stackTops starts the first card no higher than the floor", () => {
-	// The card above, in the entry before, ends at 120.
 	assert.deepEqual(stackTops([0, 300], [50, 50], 8, 120), [120, 300]);
 	assert.deepEqual(stackTops([0, 130], [50, 50], 8, 120), [120, 178]);
-	// A floor above every card changes nothing.
 	assert.deepEqual(stackTops([40, 40], [70, 70], 8, -10), [40, 118]);
 });
 test("counts Claude's answers among the hidden replies", () => {

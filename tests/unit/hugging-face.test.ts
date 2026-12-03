@@ -1,7 +1,3 @@
-// Unit tests for the pure exports of scripts/scout/hugging-face/hugging-face.ts (rankHuggingFace, latestList), on daily lists in the shape
-// Hugging Face's /api/daily_papers gives them (paper.id, title, summary, authors[].name, publishedAt, upvotes).
-// Expected values are written out by hand.
-
 import assert from "node:assert/strict";
 import { test } from "vitest";
 import type * as HuggingFace from "../../scripts/scout/hugging-face/hugging-face.ts";
@@ -11,7 +7,6 @@ const SCRIPT = new URL(
 	import.meta.url,
 );
 
-// One item of a daily list: paper n, first submitted on 2026-10-2<n % 10>, with `upvotes` on the list.
 function item(n: number, upvotes: number): unknown {
 	return {
 		paper: {
@@ -26,7 +21,6 @@ function item(n: number, upvotes: number): unknown {
 	};
 }
 
-// Paper n as the module gives it, listed on `listed` with `upvotes`.
 function paper(
 	n: number,
 	listed: string,
@@ -45,7 +39,6 @@ function paper(
 	};
 }
 
-// Twelve papers over two days, list counts 1 to 12: papers 1 and 2 have the fewest and fall outside the 10.
 function twelvePapers(): Record<string, unknown[]> {
 	const first = [];
 	const second = [];

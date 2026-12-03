@@ -1,4 +1,3 @@
-// The folder layout's rules, read from the source files themselves.
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
@@ -23,17 +22,15 @@ test("shared/ imports nothing from scripts/, site/ or worker/", () => {
 	assert.deepEqual(outside, []);
 });
 
-// Every .ts file under a folder, as absolute paths.
 function tsFiles(folder: string): string[] {
 	return readdirSync(folder, { recursive: true, encoding: "utf8" })
 		.filter((name) => name.endsWith(".ts"))
 		.map((name) => join(folder, name));
 }
 
-// Every relative import of a file, as the path it resolves to.
 function importTargets(file: string): string[] {
 	const source = readFileSync(file, "utf8");
-	// Static, side-effect and dynamic imports: from "x", import "x", import("x").
+	// Static, bare and dynamic imports
 	const imports = /(?:\bfrom|\bimport)\s*\(?\s*"(\.[^"]*)"/g;
 	return [...source.matchAll(imports)].map((match) =>
 		resolve(join(file, ".."), match[1] ?? ""),
@@ -43,7 +40,6 @@ function importTargets(file: string): string[] {
 const inside = (folder: string, file: string) => file.startsWith(folder + sep);
 const name = (file: string) => relative(SCRIPTS, file);
 
-// A program runs on its own: outside lib/, with an import.meta.main block.
 const PROGRAMS = tsFiles(SCRIPTS).filter(
 	(file) =>
 		!inside(LIB, file) &&
@@ -81,7 +77,7 @@ test("only scripts/scout imports from scripts/scout", () => {
 });
 
 test("scripts/lib never calls process.exit, except cli.ts", () => {
-	// Comment lines are skipped: a comment may name process.exit().
+	// Comment lines are skipped
 	const codeOf = (file: string) =>
 		readFileSync(file, "utf8")
 			.split("\n")

@@ -1,8 +1,4 @@
-// Fill in Semantic Scholar's abstract for the day's DOI papers that came without one (Crossref has none for Elsevier's
-// and Springer Nature's papers). Runs after the scout, whose commands never see the key.
-// Usage: node scripts/scout/proceedings/abstracts.ts <digests file> [--date YYYY-MM-DD]
-// Environment: SEMANTIC_SCHOLAR_API_KEY; SEMANTIC_SCHOLAR_PAUSE_MS (tests only). A paper that gets no abstract is
-// named; a missing key or a failed request also makes the exit code 1.
+// Add Semantic Scholar abstracts
 import { setTimeout as sleep } from "node:timers/promises";
 import { isJsonObject, type JsonObject } from "../../../shared/narrow.ts";
 import { readDigests, writeChangedLines } from "../../digests/digests-file.ts";
@@ -19,12 +15,11 @@ const fail: Fail = failer("abstracts.ts");
 
 const USAGE =
 	"usage: node scripts/scout/proceedings/abstracts.ts <digests file> [--date YYYY-MM-DD]";
-// Time between requests; a key allows one a second.
+// Key allows one per second
 const PAUSE_MS = Number(
 	process.env.SEMANTIC_SCHOLAR_PAUSE_MS || CONSTANTS.burstDelayMs,
 );
 
-// A DOI paper with no abstract.
 function lacksAbstract(entry: unknown): entry is JsonObject {
 	return (
 		isJsonObject(entry) &&
@@ -117,7 +112,6 @@ async function main(args: string[]) {
 	console.log(`added ${added} ${noun} to ${file}`);
 }
 
-// Run only when called as a script, not when imported.
 if (import.meta.main) {
 	await main(process.argv.slice(2));
 }

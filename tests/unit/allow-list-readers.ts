@@ -1,15 +1,11 @@
-// Readers of the scout's instructions (scripts/scout/scout.md) and of .claude/settings.json's allow list, for scout.test.ts.
 import fs from "node:fs";
 import path from "node:path";
 import { isJsonObject } from "../../shared/narrow.ts";
 
 const ROOT = path.join(import.meta.dirname, "..", "..");
 
-// The day the filled-in commands give for D.
 const FILL_DATE = "2026-10-10";
 
-// Code that runs one of the repo's scripts, and is not a whole family such as `node scripts/scout/arxiv/arxiv.ts ...`, where "..."
-// stands for any arguments: no one filled-in command stands for such a family.
 function isACommand(code: string): boolean {
 	const runsAScript =
 		code.startsWith("node scripts/") || code.startsWith("scripts/");
@@ -17,8 +13,6 @@ function isACommand(code: string): boolean {
 	return runsAScript && !namesAFamily;
 }
 
-// The command lines written as code in these lines: inline code spans (`...`), and lines indented by 4 spaces or more
-// (Markdown's indented code blocks, also inside list items), that run a script.
 export function commandLinesIn(lines: string[]): string[] {
 	const commands: string[] = [];
 	for (const text of lines) {
@@ -39,11 +33,6 @@ export function commandLinesIn(lines: string[]): string[] {
 	return commands;
 }
 
-// A command line with its placeholders filled in: D (after --date) and <date> a real date, <digests file> the digests
-// file, each <id> an arXiv id (a trailing " ..." that repeats the last argument dropped), <scratchpad> and <your
-// scratchpad directory> a scratch path, the venue's "<Conference> <year>", a <...URL...> or <url> a URL, <doi> a DOI,
-// <n> a number, and <summary> a sentence holding an apostrophe, written '\'' as the instructions say. A placeholder left over
-// throws, naming the line, so a new one is filled in here on purpose.
 export function filledIn(
 	command: string,
 	digestsFile: string,
@@ -71,7 +60,6 @@ export function filledIn(
 	return filled;
 }
 
-// The Bash rules of .claude/settings.json's permissions.allow, each as the text inside "Bash(...)".
 export function bashAllowRules(): string[] {
 	const settings: unknown = JSON.parse(
 		fs.readFileSync(path.join(ROOT, ".claude", "settings.json"), "utf8"),
@@ -97,12 +85,6 @@ export function bashAllowRules(): string[] {
 	return rules;
 }
 
-// Whether a Bash rule's text matches a command, as https://code.claude.com/docs/en/permissions ("Wildcard patterns",
-// read 2026-10-12) says: "A rule with no `*` matches one exact command." A trailing " *" matches the text before it
-// followed by a space and any text ("A `*` in a Bash rule matches any text, including spaces"; "The space before a
-// trailing `*` is part of the rule"), and "A `*` at the end, with a space before it, also matches the bare command ...
-// only when the trailing `*` is the rule's only wildcard". "The `:*` suffix is an equivalent way to write a trailing
-// wildcard". The allow list holds only these shapes; any other throws rather than being guessed at.
 export function ruleMatches(rule: string, command: string): boolean {
 	const wildcards = rule.split("*").length - 1;
 	if (wildcards === 0) {

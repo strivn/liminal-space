@@ -1,9 +1,4 @@
-// Store each newsfeed source's icon in the site, since the page's CSP loads images only from itself.
-// The icon is the source's own "icon" in feeds.json, else the one its feed names (RSS <image><url>, Atom <icon> or
-// <logo>), else the host's /favicon.ico.
-// Never reads a web page. Writes <icons folder>/<host>.<ext> and <icons folder>/index.json ({ host: file }), which
-// the page bundles to put the icon before a news item's title. Run it again after adding a source to feeds.json.
-// Usage: node scripts/scout/newsfeed/icons.ts <feeds file> <icons folder>
+// Download each source's icon
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { XMLParser } from "fast-xml-parser";
@@ -24,7 +19,6 @@ const PARSER = new XMLParser({ ignoreAttributes: true, parseTagValue: false });
 
 type Source = { kind: string; url: string; icon?: string };
 
-// One GET with this project's user agent and time limit; throws when no answer came.
 async function get(url: string): Promise<HttpAnswer> {
 	const answer = await request(url);
 	if ("problem" in answer) {
@@ -33,7 +27,6 @@ async function get(url: string): Promise<HttpAnswer> {
 	return answer;
 }
 
-// The icon a feed names for itself, or null.
 async function feedIcon(url: string): Promise<string | null> {
 	const answer = await get(url);
 	if (!answer.ok) {
@@ -55,7 +48,6 @@ async function feedIcon(url: string): Promise<string | null> {
 	return null;
 }
 
-// Download an image; its bytes and extension, or null when the answer isn't an image.
 async function image(
 	url: string,
 ): Promise<{ bytes: Buffer; ext: string } | null> {
@@ -68,8 +60,6 @@ async function image(
 	return { bytes: answer.bytes, ext: ext };
 }
 
-// Whether an image is square enough to sit before a title: an ICO or SVG is taken as square, a PNG or GIF is read
-// from its header, anything else (a JPEG) counts as not square. Feed images are often banners, such as NYT's 250x40.
 function isSquare(found: { bytes: Buffer; ext: string }): boolean {
 	const { bytes, ext } = found;
 	let width = 0;
@@ -91,8 +81,6 @@ function isSquare(found: { bytes: Buffer; ext: string }): boolean {
 	);
 }
 
-// The host a source's items link to, and its icon: the first square candidate, else the first image found; no
-// bytes when no candidate is an image.
 async function iconFor(source: Source) {
 	let host = new URL(source.url).host;
 	let candidates = [`https://${host}/favicon.ico`];
@@ -136,7 +124,6 @@ async function main(args: string[]) {
 	const sources = parsed.sources as Source[];
 	mkdirSync(folder, { recursive: true });
 
-	// Every source at once; one that fails gets no icon and is named.
 	const found = await Promise.allSettled(sources.map(iconFor));
 	const index: Record<string, string> = {};
 	found.forEach((result, k) => {
@@ -158,7 +145,6 @@ async function main(args: string[]) {
 	);
 }
 
-// Run only when called as a script, not when imported.
 if (import.meta.main) {
 	await main(process.argv.slice(2));
 }

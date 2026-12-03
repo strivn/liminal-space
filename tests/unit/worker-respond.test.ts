@@ -1,5 +1,3 @@
-// The Worker's body reading and answers (worker/src/respond.ts), and what each body-reading route answers to a body it
-// can't use, through the real Worker.
 import assert from "node:assert/strict";
 import type http from "node:http";
 import { afterAll, beforeAll, test } from "vitest";
@@ -28,10 +26,8 @@ import {
 import { ownerHeaders } from "../support/owner.ts";
 import { type RespondModule, workerModule } from "./owner-worker.ts";
 
-// Who a route's token is for: the sync service token, the owner's page, or the claude.ai connector.
 type Caller = "sync" | "owner" | "connector";
 
-// A body-reading route: its path, who calls it, its body limit, and a body that parses but fails its own check.
 type Route = {
 	path: string;
 	caller: Caller;
@@ -91,7 +87,6 @@ const ROUTES: Route[] = [
 	},
 ];
 
-// The four bodies a route can't use.
 type Problem = "one byte over" | "not JSON" | "bad UTF-8" | "fails the check";
 const PROBLEMS: Problem[] = [
 	"one byte over",
@@ -100,7 +95,6 @@ const PROBLEMS: Problem[] = [
 	"fails the check",
 ];
 
-// One route's answer to one problem: status, text, the headers a client reads, and the reason the log line keeps.
 type Row = {
 	path: string;
 	problem: Problem;
@@ -114,7 +108,6 @@ type Row = {
 const TEXT = "text/plain;charset=UTF-8";
 const JSON_TYPE = "application/json";
 
-// What each route answers today, row by row.
 function expected(
 	path: string,
 	problem: Problem,
@@ -135,7 +128,6 @@ function expected(
 	};
 }
 
-// A JSON-RPC error with no id, as the mcp route answers a body it can't read.
 function rpcError(code: number, message: string): string {
 	return JSON.stringify({
 		jsonrpc: "2.0",
@@ -144,8 +136,6 @@ function rpcError(code: number, message: string): string {
 	});
 }
 
-// The owner change routes answer a body too large with 413 "too large", and every other problem with 400 and the
-// reason as text.
 function ownerChangeRows(name: string, invalidReason: string): Row[] {
 	const path = `/liminal-space/api/owner/${name}`;
 	const tooLarge = `body is larger than ${MAX_OWNER_BODY_BYTES} bytes`;
@@ -314,7 +304,6 @@ afterAll(async () => {
 	await stopCloud(cloud, server);
 });
 
-// The headers a caller's request carries once Access let it through.
 async function callerHeaders(caller: Caller): Promise<Record<string, string>> {
 	if (caller === "owner") {
 		return ownerHeaders(cloud);
@@ -334,8 +323,6 @@ async function callerHeaders(caller: Caller): Promise<Record<string, string>> {
 	};
 }
 
-// The bytes of each problem body for a route: valid JSON one byte over the limit, text that isn't JSON, JSON with a
-// byte that isn't UTF-8, and JSON the route's own check refuses.
 function problemBody(route: Route, problem: Problem): Uint8Array<ArrayBuffer> {
 	const encoder = new TextEncoder();
 	if (problem === "one byte over") {
@@ -353,7 +340,6 @@ function problemBody(route: Route, problem: Problem): Uint8Array<ArrayBuffer> {
 	return encoder.encode(route.invalid);
 }
 
-// Send one problem body to one route and read the answer and its log line back as a row.
 async function answerRow(route: Route, problem: Problem): Promise<Row> {
 	if (cloud.workerUrl === null) {
 		throw new Error("the Worker has no URL");
@@ -385,7 +371,7 @@ async function answerRow(route: Route, problem: Problem): Promise<Row> {
 
 test("each route that reads a body answers the four kinds of bad body with the status, text and headers listed for it", async () => {
 	const rows: Row[] = [];
-	// One request at a time: each row reads the log line its own request wrote.
+	// One request at a time
 	for (const route of ROUTES) {
 		for (const problem of PROBLEMS) {
 			rows.push(await answerRow(route, problem));
@@ -394,12 +380,10 @@ test("each route that reads a body answers the four kinds of bad body with the s
 	assert.deepEqual(rows, TABLE);
 });
 
-// A POST whose body is these bytes.
 function postOf(body: string | Uint8Array<ArrayBuffer>): Request {
 	return new Request("https://example.com/", { method: "POST", body: body });
 }
 
-// Whether `error` is respond.ts's BodyProblem with this status and message.
 function isProblem(
 	respond: RespondModule,
 	error: unknown,

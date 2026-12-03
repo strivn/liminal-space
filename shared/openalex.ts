@@ -1,4 +1,3 @@
-// A paper's OpenAlex topics.
 import { isJsonObject } from "./narrow.ts";
 
 export type EntryOpenAlex = {
@@ -38,7 +37,6 @@ function topicProblems(topic: unknown) {
 	return problems;
 }
 
-// What an openalex field breaks.
 export function openalexProblems(value: unknown): string[] {
 	if (!isJsonObject(value)) {
 		return ["openalex must hold topics and keywords"];

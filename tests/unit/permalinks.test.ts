@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-// Links to an entry (site/page/permalinks.ts).
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { OlderDay } from "../../site/page/older-day.ts";
 import type { PageModel } from "../../site/page/page-model.ts";
@@ -8,7 +7,6 @@ import { createPermalinks } from "../../site/page/permalinks.ts";
 const NEWEST = "2026-11-10";
 const OLDER = "2026-09-12";
 
-// A page whose newest month is November and whose one older day, in September, waits for its month.
 function pageWithOlderMonth() {
 	const newestSection = document.createElement("section");
 	newestSection.dataset.date = NEWEST;
@@ -39,7 +37,6 @@ function pageWithOlderMonth() {
 	return { model: model, olderDay: olderDay };
 }
 
-// `shown`: whether the sentence shows the entry.
 function depsFor(shown: boolean) {
 	return {
 		loadMonth: vi.fn(async () => [] as unknown[]),

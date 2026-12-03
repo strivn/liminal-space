@@ -1,5 +1,3 @@
-// The page writes no HTML strings, so the browser can be told to refuse them (Trusted Types): the page's code holds no
-// innerHTML, outerHTML or insertAdjacentHTML.
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -7,7 +5,6 @@ import { test } from "vitest";
 
 const SITE = resolve(import.meta.dirname, "../../site");
 
-// Every .ts file under a folder, as a path.
 function sources(folder: string): string[] {
 	const found: string[] = [];
 	for (const entry of readdirSync(folder, { withFileTypes: true })) {

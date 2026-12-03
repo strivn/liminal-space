@@ -1,7 +1,3 @@
-// Unit tests for shared/local-address.ts, the ranges fulltext.sh (through fetch-guard.ts) and the Worker refuse:
-// loopback, private, link-local, carrier-grade NAT, unspecified, IPv6 unique-local, link-local, multicast (ff00::/8) and
-// Teredo (2001::/32), at their edges, and the public addresses just outside them (2001:db8::/32, the documentation
-// range, is outside 2001::/32).
 import assert from "node:assert/strict";
 import { test } from "vitest";
 import { isLocalAddress, isLocalHost } from "../../shared/local-address.ts";
@@ -28,14 +24,14 @@ const LOCAL = [
 	"ff0e::1",
 	"2001::1",
 	"2001:0:1234::5",
-	// Azure's WireServer, the same address on every GitHub runner; also as an IPv4-mapped IPv6 address.
+	// Azure's WireServer, also IPv4-mapped
 	"168.63.129.16",
 	"::ffff:168.63.129.16",
 ];
 
 const PUBLIC = [
 	"8.8.8.8",
-	// The addresses on either side of Azure's WireServer.
+	// Either side of WireServer
 	"168.63.129.15",
 	"168.63.129.17",
 	"172.15.255.255",

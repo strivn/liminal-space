@@ -1,8 +1,6 @@
-// What the pieces of the drawn page share: the newest day, the older days and the header's warning.
 import { type OlderDay, olderDayEntries } from "./older-day.ts";
 import type { Day, Skipped } from "./types.ts";
 
-// `skipped` and `warning` are what the header says was left out.
 export type PageModel = {
 	newest: Day;
 	newestSection: HTMLElement;
@@ -14,7 +12,6 @@ export type PageModel = {
 	warning: HTMLElement | null;
 };
 
-// Every day's entries as the heatmap counts them.
 export function heatmapData(model: PageModel) {
 	const heatDays: {
 		date: string;

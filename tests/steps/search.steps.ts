@@ -1,4 +1,3 @@
-// The Search sentence in the Feed's sidebar: the subject, kind, venue, time and read blanks, and what the Feed shows.
 import { expect, type Page } from "@playwright/test";
 import type { World } from "./world.ts";
 import {
@@ -10,19 +9,16 @@ import {
 	When,
 } from "./world.ts";
 
-// The one page a scenario has open.
 function openedPage(world: World): Page {
 	const [page] = world.pages.values();
 	if (page === undefined) throw new Error("no step has opened a page yet");
 	return page;
 }
 
-// Titles the Feed shows now.
 function shownTitles(page: Page) {
 	return page.locator("main article.entry:visible .entry__title");
 }
 
-// Open blank `name`, and give its choices.
 async function openBlank(page: Page, name: string) {
 	const blank = page.locator(`[data-blank="${name}"]`);
 	if ((await blank.getAttribute("aria-expanded")) !== "true") {
@@ -71,7 +67,6 @@ When(
 		const page = openedPage(world);
 		const choices = await openBlank(page, blank);
 		if (blank === "subject") {
-			// Typing brings a small topic into view.
 			await choices.getByRole("searchbox").fill(choice);
 			await choices.getByRole("button", { name: choice, exact: true }).click();
 		} else {
@@ -127,7 +122,6 @@ Then(/^Search reads "(.*)"$/, async ({ world }, words: string) => {
 Then(
 	/^the Feed shows those (\d+) papers and nothing else$/,
 	async ({ world }, count: string) => {
-		// Papers given a non-default topic.
 		const wanted = (world.days.get(world.today) ?? [])
 			.filter((paper) => paper.openalex.topics[0]?.name !== OPENALEX_TOPIC)
 			.map((paper) => paper.title);
@@ -144,7 +138,7 @@ Then(
 		first: number,
 		second: number | null | undefined,
 	) => {
-		// A number the regex captures arrives as a number; an unmatched "and 2nd" as undefined or null.
+		// Unmatched groups arrive undefined
 		const positions = [first, second].filter((one) => typeof one === "number");
 		const date = day === "today" ? world.today : world.yesterday;
 		const wanted = positions.map(

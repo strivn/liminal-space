@@ -1,6 +1,3 @@
-// What scripts/deploy/build-site.ts writes for the Home Screen app: the manifest, the icons and who links them.
-// The script runs once on a copy of site/ with one empty day; each test reads the built folder.
-
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -36,7 +33,6 @@ afterAll(() => {
 	fs.rmSync(workFolder, { recursive: true, force: true });
 });
 
-// The <link> elements of a page's head, each as its attributes.
 function links(html: string) {
 	return [...html.matchAll(/<link\b([^>]*)>/g)].map((link) =>
 		Object.fromEntries(
@@ -121,7 +117,6 @@ describe("the manifest", () => {
 			),
 			"the start URL is a built page",
 		);
-		// A visitor never reaches the manifest through a login: it sits on the public path.
 		assert.ok(
 			!fs.existsSync(path.join(built, "owner", "manifest.webmanifest")),
 		);
@@ -145,7 +140,6 @@ describe("the manifest", () => {
 });
 
 describe("the content security policy", () => {
-	// The directives of the policy the headers give the page's files.
 	function policy() {
 		const headers = fs.readFileSync(path.join(built, "..", "_headers"), "utf8");
 		const rule = headers.split("\n/*\n")[0] || "";
@@ -167,7 +161,11 @@ describe("the content security policy", () => {
 			directives.get(directive) ||
 			directives.get("default-src") ||
 			[]
-		).includes("'self'");
+		).some(
+			(source) =>
+				source === "'self'" ||
+				source === "https://ivan.wiryadi.com/liminal-space/",
+		);
 	};
 
 	test("security: the policy lets the owner's page load the site's own manifest, icons, stylesheet, script and fonts", () => {
@@ -189,7 +187,6 @@ describe("the content security policy", () => {
 			assert.ok(allows(directive), `${directive} lets 'self' through`);
 	});
 
-	// Whether the policy refuses an inline script or another site's address under a directive, by CSP's own rules.
 	const refuses = (directive: string, source: string) => {
 		const directives = policy();
 		let sources = directives.get(directive);

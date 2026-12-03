@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-// How the owner's page reads and sends its state (site/page/owner.ts), with a stand-in for the site's answers.
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
 	createSender,
@@ -8,7 +7,6 @@ import {
 	refreshOnReturn,
 } from "../../site/page/owner.ts";
 
-// What the stand-in for fetch was asked, in order.
 type Asked = { url: string; init: RequestInit | undefined };
 let asked: Asked[];
 
@@ -21,7 +19,6 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-// A fetch that answers every request with this status and JSON body.
 function answering(status: number, body: unknown) {
 	vi.stubGlobal(
 		"fetch",
@@ -76,7 +73,6 @@ test('security: an entry id "__proto__" is an ordinary key in the comments and c
 	expect(({} as Record<string, unknown>).polluted).toBeUndefined();
 });
 
-// A fetch whose answers are held until the test releases them, in the order asked.
 function held() {
 	const waiting: ((status: number) => void)[] = [];
 	vi.stubGlobal(
@@ -187,7 +183,7 @@ test("when a change is sent while the saved state is being read, the state is re
 		vi.fn(async (url: string) => {
 			if (url.endsWith("/state")) {
 				read += 1;
-				// A change is made while the first read is on its way.
+				// Change made during first read
 				if (read === 1) {
 					void sender.send("read", "arxiv:2601.00001", {});
 				}

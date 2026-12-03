@@ -1,4 +1,4 @@
-// The OK, Like and Dislike toggles, the icon rail's last group in the left column.
+// OK, Like and Dislike toggles
 import type {
 	Feedback,
 	FeedbackChange,
@@ -10,21 +10,18 @@ import { type Sender, sendOrRollBack } from "./owner.ts";
 import { takeSiteState } from "./state.ts";
 import type { Entry, FeedbackMarks } from "./types.ts";
 
-// What createFeedbackBoard hands the rest of the page.
 export type FeedbackBoard = {
 	toggles: (entry: Entry) => HTMLElement;
 	replace: (fresh: FeedbackMarks) => void;
 };
 
-// Each toggle's mark and what it says.
 const FEEDBACK_TOGGLES: { mark: Feedback; name: string }[] = [
 	{ mark: "ok", name: "OK" },
 	{ mark: "like", name: "Like" },
 	{ mark: "dislike", name: "Dislike" },
 ];
 
-// A copy of the marks, each its own object, in an object without a prototype, so an entry id "__proto__" is an
-// ordinary key.
+// Copies marks without a prototype
 function copyMarks(marks: FeedbackMarks): FeedbackMarks {
 	const copy: FeedbackMarks = Object.create(null);
 	for (const id of Object.keys(marks)) {
@@ -34,26 +31,21 @@ function copyMarks(marks: FeedbackMarks): FeedbackMarks {
 	return copy;
 }
 
-// Dislike, OK and Like on every entry: one mark at most, a press on another replaces it, a press on the one shown
-// clears it. A disliked entry stays on the page. `saved` is the site's marks; each press goes to the site through `sender`,
-// and one the site refuses is undone and `notice` says so. replace(fresh) takes the site's marks when the page reads
-// its state again; an entry with a press still on its way keeps what the page shows.
 export function createFeedbackBoard(
 	saved: FeedbackMarks,
 	sender: Sender,
 	notice: (text: string) => void,
 ): FeedbackBoard {
-	// The page's marks, changed at once by a press, and the marks the site is known to hold, for undoing a refused one.
+	// Page marks and site marks
 	let marks = copyMarks(saved);
 	let siteMarks = copyMarks(saved);
-	const views: (() => void)[] = []; // each entry's toggle redraw
+	const views: (() => void)[] = [];
 
 	function redraw() {
 		for (const showPressed of views) showPressed();
 	}
 
-	// Send an entry's mark as it now is. When the site doesn't save it, and no later press on the entry is still on its
-	// way, the mark goes back to what the site holds, and the page says why.
+	// Roll back a refused mark
 	function send(id: string) {
 		const current = marks[id];
 		let mark: Feedback | null = null;
@@ -70,7 +62,7 @@ export function createFeedbackBoard(
 			change,
 			{
 				stored: () => {
-					// The site now holds what this press sent.
+					// The site now holds this
 					delete siteMarks[id];
 					if (change.mark !== null)
 						siteMarks[id] = { mark: change.mark, date: change.date };
@@ -89,7 +81,6 @@ export function createFeedbackBoard(
 		);
 	}
 
-	// A press on the mark shown clears it; a press on the other mark replaces it.
 	function press(id: string, mark: Feedback) {
 		const current = marks[id];
 		if (current !== undefined && current.mark === mark) {
@@ -116,7 +107,7 @@ export function createFeedbackBoard(
 			press: () => press(entry.id, toggle.mark),
 		}));
 		const group = railToggles(feedbackToggles, views);
-		// style.css draws a hairline between OK and Like in this group.
+		// Hairline divides OK and Like
 		group.classList.add("entry__rail-group--divided");
 		return group;
 	}

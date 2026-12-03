@@ -1,6 +1,3 @@
-// The owner routes' writes: one row per entry, thread, comment or takeaway, so two devices never overwrite each
-// other. Every statement's cost goes to `count`, as push does, for the request's log line. Each function runs at most
-// 50 D1 statements.
 import type {
 	CommentsChange,
 	FeedbackChange,
@@ -20,8 +17,6 @@ import {
 } from "../d1.ts";
 import { BodyProblem } from "../respond.ts";
 
-// Rows of `width` values each as INSERT statements of at most MAX_BOUND_VALUES bound values: `head` is the
-// statement up to VALUES, `tail` what follows the rows.
 function multiRowInserts(
 	db: D1Database,
 	head: string,
@@ -41,26 +36,20 @@ function multiRowInserts(
 	return statements;
 }
 
-// A read mark: written over the entry's mark through the primary key.
 const UPSERT_READ =
 	"INSERT INTO read_state (entry_id, depth, date) VALUES (?1, ?2, ?3) " +
 	"ON CONFLICT(entry_id) DO UPDATE SET depth = excluded.depth, date = excluded.date";
 const DELETE_READ = "DELETE FROM read_state WHERE entry_id = ?1";
-// A Dislike, OK or Like: written over the entry's mark through the primary key, so an entry holds one at most.
 const UPSERT_FEEDBACK =
 	"INSERT INTO feedback (entry_id, mark, date) VALUES (?1, ?2, ?3) " +
 	"ON CONFLICT(entry_id) DO UPDATE SET mark = excluded.mark, date = excluded.date";
 const DELETE_FEEDBACK = "DELETE FROM feedback WHERE entry_id = ?1";
-// Standouts: mark, unmark, note.
 const MARK_STANDOUT =
 	"INSERT INTO standouts (entry_id, date) SELECT id, ?2 FROM entries WHERE id = ?1 " +
 	"ON CONFLICT(entry_id) DO UPDATE SET date = excluded.date";
 const UNMARK_STANDOUT = "UPDATE standouts SET date = NULL WHERE entry_id = ?1";
 const SET_NOTE =
 	"UPDATE standouts SET note = ?2 WHERE entry_id = ?1 AND date IS NOT NULL";
-// A takeaway saved from the page, through the primary key: a new one is stored with its source; one already stored is
-// an edit, which changes only its words and edited, so it keeps its entry, created and source. saveTakeaway reads the
-// stored entry first (TAKEAWAY_ENTRY) and refuses an edit that names another one.
 const TAKEAWAY_ENTRY = "SELECT entry_id FROM takeaways WHERE id = ?1";
 const UPSERT_TAKEAWAY =
 	"INSERT INTO takeaways (id, entry_id, takeaway, recall_question, created, edited, source) " +
@@ -68,39 +57,28 @@ const UPSERT_TAKEAWAY =
 	"ON CONFLICT(id) DO UPDATE SET takeaway = excluded.takeaway, recall_question = excluded.recall_question, " +
 	"edited = excluded.edited";
 const DELETE_TAKEAWAY = "DELETE FROM takeaways WHERE id = ?1 AND entry_id = ?2";
-// One tag of an entry, set through the primary key; the other column keeps what the row holds (0 for a new row).
 const UPSERT_TO_READ =
 	"INSERT INTO tags (entry_id, to_read, learn_first) VALUES (?1, ?2, 0) " +
 	"ON CONFLICT(entry_id) DO UPDATE SET to_read = excluded.to_read";
 const UPSERT_LEARN_FIRST =
 	"INSERT INTO tags (entry_id, to_read, learn_first) VALUES (?1, 0, ?2) " +
 	"ON CONFLICT(entry_id) DO UPDATE SET learn_first = excluded.learn_first";
-// An entry whose tags are both off has no row.
 const DELETE_TAGS_OFF =
 	"DELETE FROM tags WHERE entry_id = ?1 AND to_read = 0 AND learn_first = 0";
-// A thread's place, written once through the primary key: a thread already stored keeps its entry, place and created
-// (its first saved comment's time, or the time it was highlighted). saveComments reads the stored entry first
-// (THREAD_ENTRY) and refuses a change that names another one, so its comments never join another entry's thread.
 const THREAD_ENTRY = "SELECT entry_id FROM threads WHERE id = ?1";
 const INSERT_THREAD =
 	"INSERT INTO threads (id, entry_id, field, passage, occurrence, created) VALUES (?1, ?2, ?3, ?4, ?5, ?6) " +
 	"ON CONFLICT(id) DO NOTHING";
-// Comments of one thread, in order. A comment already stored keeps its row (so its place among the replies), its
-// created and its author; only its text and edited change, and only when it is stored in the same thread.
 const INSERT_COMMENTS_HEAD =
 	"INSERT INTO comments (id, thread_id, text, created, edited, author)";
 const SAVE_COMMENTS_TAIL =
 	"ON CONFLICT(id) DO UPDATE SET text = excluded.text, edited = excluded.edited " +
-	"WHERE comments.thread_id = excluded.thread_id";
-// A thread made a highlight (1) or an ordinary thread again (0), through the primary key.
+	"WHERE comments.thread_id = excluded.thread_id AND comments.author = 'owner'";
 const SET_HIGHLIGHT = "UPDATE threads SET highlight = ?2 WHERE id = ?1";
-// A thread with no comments left that isn't a highlight, found through the primary key and the comments_thread index.
 const DELETE_EMPTY_THREAD =
 	"DELETE FROM threads WHERE id = ?1 AND highlight = 0 AND NOT EXISTS (SELECT 1 FROM comments WHERE thread_id = ?1)";
-// Bound values per row of the comments table.
 const COMMENT_WIDTH = 6;
 
-// Comments of the thread `threadId` as rows for INSERT_COMMENTS_HEAD, all the owner's: this route writes no other.
 function commentRows(threadId: string, comments: PageComment[]): unknown[][] {
 	const rows: unknown[][] = [];
 	for (const comment of comments) {
@@ -116,7 +94,6 @@ function commentRows(threadId: string, comments: PageComment[]): unknown[][] {
 	return rows;
 }
 
-// A tag as the tags table stores it: 1 for on, 0 for off.
 function tagValue(on: boolean | undefined) {
 	if (on) {
 		return 1;
@@ -124,7 +101,6 @@ function tagValue(on: boolean | undefined) {
 	return 0;
 }
 
-// POST read: set or clear one entry's read mark.
 export async function saveRead(
 	db: D1Database,
 	change: ReadChange,
@@ -140,8 +116,6 @@ export async function saveRead(
 	);
 }
 
-// POST tags: set one tag of an entry, leaving the other as stored; a row left with both off is removed. One batch, so
-// the row is never seen half-changed.
 export async function saveTags(
 	db: D1Database,
 	change: TagsChange,
@@ -161,7 +135,6 @@ export async function saveTags(
 	);
 }
 
-// POST feedback: set an entry's Dislike, OK or Like over the one it had, or clear it.
 export async function saveFeedback(
 	db: D1Database,
 	change: FeedbackChange,
@@ -177,7 +150,6 @@ export async function saveFeedback(
 	);
 }
 
-// POST standouts.
 export async function saveStandout(
 	db: D1Database,
 	change: StandoutChange,
@@ -206,7 +178,6 @@ export async function saveStandout(
 	}
 }
 
-// The entry the row `select` finds by primary key names (one row read), or null when no row has that id.
 async function storedEntryOf(
 	db: D1Database,
 	select: string,
@@ -224,9 +195,6 @@ async function storedEntryOf(
 	return String(row.entry_id);
 }
 
-// POST takeaways: save or delete one takeaway by its id, through the primary key. A delete reaches only the takeaway
-// stored on this entry; a save of a takeaway stored on another entry is refused (400), so an edit never changes
-// another entry's takeaway.
 export async function saveTakeaway(
 	db: D1Database,
 	change: TakeawayChange,
@@ -261,9 +229,6 @@ export async function saveTakeaway(
 	);
 }
 
-// propose_takeaway: store a new takeaway on the entry `entryId` names, from `source`, created now, and answer the
-// entry's title; null, and nothing stored, when no entry has that id. One batch: an INSERT that takes the entry's id
-// from its row through the primary key, so it stores nothing for an unknown id, then the title through the same key.
 export async function proposeTakeaway(
 	db: D1Database,
 	entryId: string,
@@ -307,11 +272,6 @@ export async function proposeTakeaway(
 	return String(row.title);
 }
 
-// POST comments: save and delete comments of one thread, each by its id, so a comment this body doesn't name is never
-// touched. The thread is stored with its place on its first save, or when it is highlighted; saved comments keep the
-// order they were first saved in; deletes reach only this thread's comments; a thread left with no comments goes,
-// unless it is a highlight. A thread already stored on another entry is refused (400) before anything is written.
-// One batch for the writes, so the thread is never stored half-changed.
 export async function saveComments(
 	db: D1Database,
 	change: CommentsChange,
@@ -324,8 +284,6 @@ export async function saveComments(
 	}
 	const statements: D1PreparedStatement[] = [];
 
-	// The thread's place, when the site doesn't hold the thread yet: created at the first comment it saves, or now
-	// when it is highlighted without one. Then its flag, when the body sets it.
 	const first = change.save[0];
 	let created: string | null = null;
 	if (first !== undefined) {
@@ -355,7 +313,6 @@ export async function saveComments(
 		statements.push(db.prepare(SET_HIGHLIGHT).bind(thread.id, flag));
 	}
 
-	// The saved comments, in the order sent.
 	const saves = multiRowInserts(
 		db,
 		INSERT_COMMENTS_HEAD,
@@ -365,8 +322,6 @@ export async function saveComments(
 	);
 	statements.push(...saves);
 
-	// The deleted comments, found through the primary key and limited to this thread, as many ids per statement as
-	// the bound values allow after the thread's id.
 	const perDelete = MAX_BOUND_VALUES - 1;
 	for (let start = 0; start < change.delete.length; start += perDelete) {
 		const ids = change.delete.slice(start, start + perDelete);
@@ -381,7 +336,6 @@ export async function saveComments(
 	}
 	statements.push(db.prepare(DELETE_EMPTY_THREAD).bind(thread.id));
 
-	// Refuse before touching the database when the change is past the request's statement limit.
 	if (statements.length + 1 > MAX_STATEMENTS) {
 		throw new BodyProblem(
 			`the change needs more than ${MAX_STATEMENTS} database statements`,

@@ -1,4 +1,3 @@
-// How the site stores threads, comments and highlights, run against the Worker's code and a local D1.
 import assert from "node:assert/strict";
 import { afterAll, beforeAll, beforeEach, describe, test } from "vitest";
 import type {
@@ -27,7 +26,7 @@ const CREATED = "2026-11-05T01:00:00.000Z";
 
 let worker: OwnerWorker;
 
-// One Worker and its D1 for the file; each test starts from an empty site.
+// One Worker per file
 beforeAll(async () => {
 	worker = await startOwnerWorker();
 });
@@ -38,12 +37,10 @@ beforeEach(async () => {
 	await emptyComments(worker.db);
 });
 
-// A thread on a passage of the abstract, as the page names it.
 function passageThread(id: string): ThreadPlace {
 	return { id: id, field: "abstract", passage: PASSAGE, occurrence: 1 };
 }
 
-// A thread on the whole entry.
 function wholeEntryThread(id: string): ThreadPlace {
 	return { id: id, field: null, passage: null, occurrence: null };
 }
@@ -52,7 +49,6 @@ function commentOf(id: string): PageComment {
 	return { id: id, text: `text of ${id}`, created: CREATED, edited: null };
 }
 
-// A body as the page posts it to the comments route, checked and saved by the Worker's own code.
 async function save(body: {
 	entryId?: string;
 	thread: ThreadPlace;
@@ -70,13 +66,11 @@ async function save(body: {
 	await worker.owner.saveComments(worker.db, change, ignoreCost);
 }
 
-// The threads the site holds for an entry, as GET state reads them.
 async function threadsOf(entryId: string): Promise<SiteThread[]> {
 	const state = await worker.owner.readState(worker.db, ignoreCost);
 	return state.comments[entryId] || [];
 }
 
-// The refusal the Worker's code throws for `body`, or a failure when it takes the body.
 function refusalOf(body: unknown): BodyProblem {
 	try {
 		worker.owner.commentsChangeOf(body);
@@ -154,8 +148,7 @@ describe("highlights", () => {
 		assert.equal(refusal.message, "only a passage can be highlighted");
 	});
 
-	// The Worker starts on the migrations before 0005 and holds the thread; the later migrations then run, as a deploy
-	// applies them.
+	// Migrations run in two steps
 	test("threads stored before highlights existed read as no highlight", async () => {
 		const before = await startWorkerBefore(MIGRATION_0005);
 		try {
@@ -241,7 +234,7 @@ describe("threads", () => {
 
 	test("a reply saved on another device survives an edit of the first comment made without seeing it", async () => {
 		await save({ thread: wholeEntryThread("t1"), save: [commentOf("c1")] });
-		// The other device adds a reply; this page hasn't read the state since.
+		// Other device adds a reply
 		await save({ thread: wholeEntryThread("t1"), save: [commentOf("c2")] });
 		await save({
 			thread: wholeEntryThread("t1"),
@@ -329,7 +322,7 @@ describe("threads", () => {
 
 describe("cost", () => {
 	test("saving a read mark reads at most 5 database rows, however many read marks and tags the site holds", async () => {
-		// 5,000 read marks and 2,000 tags, each written by one recursive statement.
+		// 5,000 marks, 2,000 tags
 		const rows = (
 			table: string,
 			columns: string,
@@ -401,4 +394,28 @@ test("a comment change that would reach 51 D1 statements with the thread check i
 	const answer = await postToSite(worker.cloud, COMMENTS_PATH, body);
 	assert.equal(answer.status, 413);
 	assert.deepEqual(await threadsOf(ENTRY), []);
+});
+
+test("a comment save cannot change the text of one of Claude's replies", async () => {
+	await save({ thread: passageThread("t1"), save: [commentOf("c1")] });
+	await worker.db
+		.prepare(
+			"INSERT INTO comments (id, thread_id, text, created, edited, author) VALUES ('r1', 't1', 'Claude said this', ?1, NULL, 'claude')",
+		)
+		.bind(CREATED)
+		.run();
+	await save({
+		thread: passageThread("t1"),
+		save: [
+			{ ...commentOf("c1"), text: "owner edit" },
+			{ ...commentOf("r1"), text: "forged reply" },
+		],
+	});
+	const rows = await worker.db
+		.prepare("SELECT id, text, author FROM comments ORDER BY id")
+		.all();
+	assert.deepEqual(rows.results, [
+		{ id: "c1", text: "owner edit", author: "owner" },
+		{ id: "r1", text: "Claude said this", author: "claude" },
+	]);
 });

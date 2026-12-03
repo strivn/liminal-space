@@ -1,6 +1,3 @@
-// Tests of scripts/scout/web/describe.ts run as the scout runs it: a digests file in a temp folder, pages on 127.0.0.1 stand-ins,
-// the exit code and what it prints. Nothing here reaches another host.
-
 import assert from "node:assert/strict";
 import {
 	chmodSync,
@@ -36,7 +33,6 @@ function og(text: string): string {
 	return head(`<meta property="og:description" content="${text}">`);
 }
 
-// A news, article or report entry for a page address.
 function item(type: string, url: string, extra: Record<string, unknown> = {}) {
 	return {
 		id: `url:${url}`,
@@ -65,12 +61,10 @@ function paperEntry(url: string) {
 	};
 }
 
-// The local server's "host:port", which LIMINAL_ALLOW_LOCAL lets describe.ts reach.
 function allowed(base: string): Record<string, string> {
 	return { LIMINAL_ALLOW_LOCAL: base.replace("http://", "") };
 }
 
-// A server that serves the pages of `pages` by path, counts its requests, and answers anything else with HTTP 404.
 async function servePages(
 	pages: Record<string, (response: ServerResponse) => void>,
 ) {
@@ -108,7 +102,6 @@ function redirect(
 	};
 }
 
-// A digests file in a fresh folder holding these lines.
 function digestsFile(lines: string[]): { file: string; folder: string } {
 	const folder = tempFolder("liminal-unit-describe-");
 	const file = join(folder, "digests.js");
@@ -400,7 +393,6 @@ test("security: A link on this machine or a private network is never fetched, an
 		),
 	]);
 	const before = readFileSync(file, "utf8");
-	// Only the outer stand-in is let through; the inner one is another port on this machine.
 	const ran = await runScript(DESCRIBE, [file, ...links], allowed(outer.base));
 	assert.notEqual(ran.code, 0);
 	assert.deepEqual(
@@ -421,7 +413,6 @@ test("security: A link on this machine or a private network is never fetched, an
 	assert.equal(readFileSync(file, "utf8"), before);
 });
 
-// Text as windows-1252 holds it: Latin-1 for the letters used here, 0x97 for the em dash and 0x92 for the apostrophe.
 function windows1252(text: string): Buffer {
 	const special: Record<string, number> = { "—": 0x97, "’": 0x92 };
 	return Buffer.from(
@@ -502,7 +493,6 @@ test("A line appended while a page loads is kept, as the file's last line", asyn
 		digestText("2026-10-04", [item("news", `${slow}/slow`)]),
 	]);
 	const running = runScript(DESCRIBE, [file, `${slow}/slow`], allowed(slow));
-	// The page is answered only once the other line is in the file, after the script has read the file once.
 	await arrived;
 	const late = digestText("2026-10-05", [
 		item("news", "https://example.com/late"),
@@ -524,7 +514,6 @@ test("A copied description of 500 characters is kept whole, and a longer one is 
 	const words = (count: number) =>
 		Array.from({ length: count }, () => "abcdefghi").join(" ");
 	const long = words(80);
-	// 99 words of 4 letters, then one of 5: 99 * 5 + 5 = 500 characters.
 	const exact = `${Array.from({ length: 99 }, () => "abcd").join(" ")} abcde`;
 	assert.equal(exact.length, 500);
 	const { base } = await servePages({
@@ -549,7 +538,7 @@ test("A copied description of 500 characters is kept whole, and a longer one is 
 	assert.equal(whole?.description, exact);
 });
 
-// ---- the --summary form ----
+// The --summary form
 
 const SUMMARY_URL = "https://example.com/news/1";
 

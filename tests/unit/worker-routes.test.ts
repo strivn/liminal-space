@@ -1,6 +1,3 @@
-// Unit test for wrangler.jsonc against worker/src/index.ts: assets.run_worker_first names every path the Worker answers
-// (WORKER_PATHS) and no other, so a request to a route never goes to the static files instead. The "!" patterns send
-// paths with a dot or a trailing "/" to the files; they aren't routes.
 import assert from "node:assert/strict";
 import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
@@ -36,14 +33,11 @@ import { startOwnerWorker } from "./owner-worker.ts";
 
 const ROOT = path.join(import.meta.dirname, "..", "..");
 
-// The Worker's entry module, loaded by its path at run time: a static import would make the tests' type check read the
-// Worker's files, which use Cloudflare's runtime types (as sync-script.steps.ts loads push.ts). Loading it under Node
-// touches no Cloudflare-only global.
+// Loaded by path at runtime
 const INDEX_MODULE = pathToFileURL(
 	path.join(ROOT, "worker", "src", "index.ts"),
 ).href;
 
-// WORKER_PATHS as worker/src/index.ts exports it: a list of paths.
 async function workerPaths(): Promise<string[]> {
 	const loaded: { WORKER_PATHS?: unknown } = await import(INDEX_MODULE);
 	const paths = loaded.WORKER_PATHS;
@@ -58,8 +52,6 @@ async function workerPaths(): Promise<string[]> {
 	return paths;
 }
 
-// The routes wrangler.jsonc runs the Worker first for, at the top level or in `environment`: run_worker_first without
-// its "!" patterns.
 function runWorkerFirstRoutes(environment?: string): string[] {
 	const args: { config: string; env?: string } = {
 		config: path.join(ROOT, "wrangler.jsonc"),
@@ -81,7 +73,6 @@ test("run_worker_first lists every path in WORKER_PATHS, and no other path", asy
 	assert.deepEqual(runWorkerFirstRoutes().slice().sort(), paths.slice().sort());
 });
 
-// Staging runs the same Worker, so its environment repeats the same routes.
 test("staging's run_worker_first lists every path in WORKER_PATHS too", async () => {
 	const paths = await workerPaths();
 	assert.deepEqual(
@@ -96,8 +87,6 @@ test("every path in WORKER_PATHS is spelled as a route: under /liminal-space, no
 	}
 });
 
-// The import route the old page used to carry its state over was removed on 2026-11-03: the Worker answers an owner's
-// POST to it with 404, and the saved state stays as it was.
 test("the old import route is not a Worker path, so a POST to it answers 404 and changes nothing", async () => {
 	const worker = await startOwnerWorker();
 	try {
@@ -113,8 +102,6 @@ test("the old import route is not a Worker path, so a POST to it answers 404 and
 		await worker.stop();
 	}
 });
-
-// ---- The Worker's answers to requests that are spelled, signed or sent wrongly, through its entry module ----
 
 let keys: KeyServer;
 let signingKey: Key;
@@ -157,7 +144,6 @@ afterEach(() => {
 
 const SITE = "https://ivan.wiryadi.com";
 
-// A signed token valid for an hour for these audiences, as Access issues it for `who`.
 function token(
 	audience: string,
 	who: { email: string } | { common_name: string },
@@ -177,7 +163,6 @@ const syncToken = () =>
 	token("test-sync-audience", { common_name: "test-sync-client.access" });
 const ownerToken = () => token(OWNER_AUD, { email: OWNER_EMAIL });
 
-// A push body holding one new paper.
 const PUSH_BODY = JSON.stringify({
 	entries: [
 		{

@@ -1,6 +1,3 @@
-// Unit tests for lookUpProceedings and addProceedingsToPool in scripts/scout/proceedings/lookup.ts, against a stand-in for
-// PoPETs and AAAI's journal site on 127.0.0.1 that serves the pages saved in tests/fixtures/proceedings. Nothing here
-// contacts a conference site.
 import { readFileSync } from "node:fs";
 import {
 	afterAll,
@@ -17,10 +14,15 @@ import type {
 	Run,
 } from "../../scripts/scout/arxiv/search.ts";
 import type * as Lookup_ from "../../scripts/scout/proceedings/lookup.ts";
+import type * as Sites from "../../scripts/scout/proceedings/sites.ts";
 import { closeServers, serve } from "./local-server.ts";
 
 const LOOKUP = new URL(
 	"../../scripts/scout/proceedings/lookup.ts",
+	import.meta.url,
+);
+const SITES = new URL(
+	"../../scripts/scout/proceedings/sites.ts",
 	import.meta.url,
 );
 const page = (name: string) =>
@@ -35,7 +37,6 @@ const PETS_TITLE =
 const AIES_TITLE =
 	"Frictionless validation: AI sycophancy and developmental risks";
 
-// What the stand-in has been asked, and the status it answers a path with in place of its page.
 const requested: string[] = [];
 const failing = new Map<string, number>();
 let base = "";
@@ -68,7 +69,7 @@ beforeAll(async () => {
 			out.end();
 			return;
 		}
-		// The saved pages name the real hosts; the stand-in's own address stands in for them.
+		// Point hosts at the stand-in
 		out.end(body.replaceAll("https://ojs.aaai.org", base));
 	});
 	process.env.POPETS_BASE = base;
@@ -85,7 +86,6 @@ beforeEach(() => {
 	failing.clear();
 });
 
-// A list of PETS or AIES holding the title, as search.ts read it.
 function listOf(venue: string, title: string): ReadList {
 	return {
 		venue: venue,
@@ -98,7 +98,6 @@ function listOf(venue: string, title: string): ReadList {
 	};
 }
 
-// The title is known not to be on arXiv.
 const notOnArxiv = (title: string): Record<string, Lookup> => ({
 	[title
 		.toLowerCase()
@@ -342,4 +341,13 @@ describe("addProceedingsToPool", () => {
 		);
 		expect(pool).toEqual({});
 	});
+});
+
+test("a DOI with a . or .. path segment is refused before Crossref is asked", async () => {
+	vi.stubEnv("CROSSREF_API", `${base}/crossref`);
+	const sites: typeof Sites = await import(SITES.href);
+	for (const doi of ["10.1/../../works/10.1000/real", "10.1/./x", "10.1/.."]) {
+		expect(await sites.crossrefPaper(doi)).toEqual({ missing: "not found" });
+	}
+	expect(requested).toEqual([]);
 });

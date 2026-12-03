@@ -1,6 +1,3 @@
-// Notifications to the owner's devices: the push subscription routes under
-// /liminal-space/api/owner/push, and the 08:00 and 20:00 Jakarta sends, run from the 15-minute cron. Shapes:
-// shared/owner-protocol.ts (routes) and shared/notify-protocol.ts (payload).
 import { buildPushPayload, type VapidKeys } from "@block65/webcrypto-web-push";
 import { isJsonObject } from "../../shared/narrow.ts";
 import type {
@@ -14,8 +11,6 @@ import type {
 import { countOne, type QueryCost, runBatch } from "./d1.ts";
 import type { Env } from "./env.ts";
 
-// The lines a notification can carry, one picked per Jakarta day. Dry on purpose, and never naming an entry, a title
-// or a count, since a lock screen shows them.
 export const DIGEST_LINES: string[] = [
 	"Fresh papers are in. They won't read themselves, sadly.",
 	"The scout was up before you. No pressure.",
@@ -41,17 +36,11 @@ export const REMINDER_LINES: string[] = [
 	"Tonight's square is still empty. No crown for that.",
 ];
 
-// The most subscriptions kept: the owner's devices. A new one past this replaces the oldest.
 const MAX_SUBSCRIPTIONS = 4;
-// The longest endpoint kept; the real ones are a few hundred characters.
 const MAX_ENDPOINT_CHARS = 2048;
-// A subscription's keys as browsers write them, base64url without padding: p256dh is 65 bytes, auth is 16.
 const P256DH_PATTERN = /^[A-Za-z0-9_-]{87}$/;
 const AUTH_PATTERN = /^[A-Za-z0-9_-]{22}$/;
 
-// Hosts of the push services as browsers report them (community allowlists agree on these; no vendor publishes a
-// list): Google's one host, and the domains of Apple's (web.push.apple.com and its regional hosts), Mozilla's and
-// Microsoft's (Edge, through WNS, which Microsoft says to accept only under notify.windows.com).
 const PUSH_HOST = "fcm.googleapis.com";
 const PUSH_DOMAINS = [
 	".push.apple.com",
@@ -59,12 +48,7 @@ const PUSH_DOMAINS = [
 	".notify.windows.com",
 ];
 
-// The push services a subscription's endpoint may point at: Apple's, Google's, Mozilla's and Microsoft's, on https at
-// the default port with no login in the address. The Worker fetches the endpoint, so any other host is refused (a
-// stored endpoint is otherwise a request the Worker makes to an address the sender chose).
 function isPushEndpoint(endpoint: string): boolean {
-	// The URL parser drops tabs and line breaks and trims control characters at the ends, so a string holding a control
-	// character or a space is not the address it parses to.
 	if (
 		endpoint.length > MAX_ENDPOINT_CHARS ||
 		[...endpoint].some((char) => char <= " " || char === "\u007f")
@@ -93,7 +77,6 @@ function isPushEndpoint(endpoint: string): boolean {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-// The line of `kind` for a Jakarta date (YYYY-MM-DD): the same for every device that day.
 export function lineOfDay(kind: NotifyKind, date: string): string {
 	let lines = REMINDER_LINES;
 	if (kind === "digest") {
@@ -107,7 +90,6 @@ export function lineOfDay(kind: NotifyKind, date: string): string {
 	return line;
 }
 
-// GET push: the VAPID public key, PushKeyAnswer as JSON; 503 when the Worker has no VAPID keys (staging).
 export function answerPushKey(env: Env): Response {
 	if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) {
 		return new Response("notifications are not set up", { status: 503 });
@@ -116,12 +98,10 @@ export function answerPushKey(env: Env): Response {
 	return Response.json(answer, { headers: { "Cache-Control": "no-store" } });
 }
 
-// A 400 with the reason as its text, for the page to show and the request's log line to keep.
 function refuseSubscription(reason: string): Response {
 	return new Response(reason, { status: 400 });
 }
 
-// The subscription a body holds, or why it isn't one. Fields a browser adds (expirationTime) are ignored.
 function subscriptionOf(body: unknown): PushSubscriptionChange | string {
 	if (
 		!isJsonObject(body) ||
@@ -147,8 +127,6 @@ function subscriptionOf(body: unknown): PushSubscriptionChange | string {
 	};
 }
 
-// POST push: check a PushSubscriptionChange and save it, 204; 400 with the reason for a body that isn't one or an
-// endpoint off the known push services. The caller has checked Access, the owner's email, Origin and X-Liminal.
 export async function savePushSubscription(
 	body: unknown,
 	env: Env,
@@ -157,7 +135,6 @@ export async function savePushSubscription(
 	if (typeof subscription === "string") {
 		return refuseSubscription(subscription);
 	}
-	// One transaction: a device that subscribes again becomes the newest, and past MAX_SUBSCRIPTIONS the lowest ids go.
 	await env.DB.batch([
 		env.DB.prepare("DELETE FROM push_subscriptions WHERE endpoint = ?").bind(
 			subscription.endpoint,
@@ -176,33 +153,20 @@ export async function savePushSubscription(
 	return new Response(null, { status: 204 });
 }
 
-// ---- sending ----
-
-// The hours of Jakarta's day, UTC+7 with no daylight saving, when each notification goes out; the cron runs in them 4
-// times, and notification_sends keeps all but one from sending.
 const DIGEST_HOUR = 8;
 const REMINDER_HOUR = 20;
 const JAKARTA_OFFSET_MS = 7 * 60 * 60 * 1000;
-// How long one push may take before the Worker stops waiting for that device, unless PUSH_TIMEOUT_MS says otherwise.
-// Devices are sent to at the same time, so one that doesn't answer delays no other.
 const PUSH_TIMEOUT_MS = 5000;
-// How long a push service keeps a notification for a device that is off: 4 hours, so a reminder doesn't arrive after
-// midnight. Apple needs a positive number.
 const PUSH_TTL_SECONDS = 4 * 60 * 60;
-// The most of a push service's answer kept for the log line.
 const MAX_REASON_CHARS = 200;
 
 type Subscription = { endpoint: string; p256dh: string; auth: string };
-// What one push came to: the push service's host (never the endpoint's path, which is a secret address), the status it
-// answered (0 when it didn't), and the reason it gave.
 type Delivery = { host: string; status: number; reason: string; gone: boolean };
 
-// The number in `row`'s column `name`, 0 when it has none.
 function numberIn(row: Record<string, unknown> | undefined, name: string) {
 	return Number(row?.[name] ?? 0);
 }
 
-// Where a push to `endpoint` is sent: the endpoint itself, or the same path on PUSH_SERVICE_ORIGIN when the tests set it.
 function pushTarget(endpoint: string, env: Env): string {
 	if (!env.PUSH_SERVICE_ORIGIN) {
 		return endpoint;
@@ -211,8 +175,6 @@ function pushTarget(endpoint: string, env: Env): string {
 	return `${env.PUSH_SERVICE_ORIGIN}${url.pathname}${url.search}`;
 }
 
-// Send one device its notification: encrypted for its keys and signed with the VAPID keys (RFC 8291 and 8292, through
-// @block65/webcrypto-web-push), within the push timeout. Never throws: a failure is a Delivery with status 0.
 async function sendTo(
 	subscription: Subscription,
 	payload: NotifyPayload,
@@ -225,7 +187,6 @@ async function sendTo(
 		reason: "",
 		gone: false,
 	};
-	// The endpoint was checked when it was saved; it is checked again before the Worker makes a request to it.
 	if (!isPushEndpoint(subscription.endpoint)) {
 		delivery.reason = "endpoint is not on a known push service";
 		return delivery;
@@ -248,14 +209,12 @@ async function sendTo(
 			},
 			vapid,
 		);
-		// A redirect is not followed: only the endpoint's own host was checked, so a 3xx is a failed send.
 		const response = await fetch(pushTarget(subscription.endpoint, env), {
 			...request,
 			redirect: "manual",
 			signal: timer.signal,
 		});
 		delivery.status = response.status;
-		// A push service says why it refused in the body: Apple's is JSON with a "reason".
 		const text = (await response.text()).slice(0, MAX_REASON_CHARS);
 		delivery.reason = text;
 		try {
@@ -264,11 +223,10 @@ async function sendTo(
 				delivery.reason = parsed.reason;
 			}
 		} catch {
-			// Not JSON: the text stands.
+			// Not JSON: keep the text
 		}
 		delivery.gone = response.status === 404 || response.status === 410;
 	} catch (error) {
-		// Only the error's name: its message could quote the request.
 		delivery.reason = "the push couldn't be sent";
 		if (error instanceof Error) {
 			delivery.reason += ` (${error.name})`;
@@ -279,7 +237,6 @@ async function sendTo(
 	return delivery;
 }
 
-// The one log line a notification step writes, as JSON: what it did or why it didn't, and the D1 cost.
 type NotifyLog = {
 	notify: NotifyKind;
 	date: string;
@@ -294,8 +251,6 @@ type NotifyLog = {
 	rowsWritten: number;
 };
 
-// Why a notification is not sent now, or null when it is: it already went out today, the digest has no entries (08:00),
-// or there is no paper to read, or one was read (20:00).
 function skipReason(
 	kind: NotifyKind,
 	sent: number,
@@ -317,9 +272,6 @@ function skipReason(
 	return null;
 }
 
-// The 15-minute cron's notification step: at 08:00 Jakarta the digest notification when today's digest has entries,
-// at 20:00 the reminder when no paper was marked read that Jakarta day; at any other time nothing. Each goes out once
-// a day. A subscription its push service answers 404 or 410 for is removed.
 export async function runNotifications(now: Date, env: Env): Promise<void> {
 	const jakarta = new Date(now.getTime() + JAKARTA_OFFSET_MS);
 	const date = jakarta.toISOString().slice(0, 10);
@@ -355,8 +307,6 @@ export async function runNotifications(now: Date, env: Env): Promise<void> {
 	}
 }
 
-// One kind's turn for a Jakarta day: decide, claim the day, send to every device, drop the ones that are gone. Fills in
-// `log` as it goes.
 async function sendNotification(
 	kind: NotifyKind,
 	date: string,
@@ -364,13 +314,10 @@ async function sendNotification(
 	log: NotifyLog,
 	count: (cost: QueryCost) => void,
 ) {
-	// A Worker without VAPID keys (staging) can't sign a push.
 	if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) {
 		log.reason = "no VAPID keys";
 		return;
 	}
-	// Today's entries and papers with the papers not yet read, and the papers read on this Jakarta day: the digest's
-	// entries are those dated today, a paper's read mark is dated the day it was pressed. Both are lookups by index.
 	const [sentAnswer, todayAnswer, readAnswer] = await runBatch(
 		env.DB,
 		[
@@ -406,7 +353,6 @@ async function sendNotification(
 		return;
 	}
 
-	// Claim the day before sending: a run that starts at the same time finds the row and sends nothing.
 	const [claim, subscribed] = await runBatch<Subscription>(
 		env.DB,
 		[
@@ -435,7 +381,6 @@ async function sendNotification(
 		return;
 	}
 
-	// The badge number travels inside the encrypted payload; the push's headers and address carry nothing of it.
 	const payload: NotifyPayload = {
 		kind: kind,
 		line: lineOfDay(kind, date),

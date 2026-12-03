@@ -1,19 +1,9 @@
-// Small PDFs built by hand for the fulltext tests: text only, in Helvetica, placed line by line where the caller says.
-// Helvetica is one of the 14 fonts every PDF reader carries, so nothing is embedded and a PDF is under 2 KB.
-//
-// A PDF is a list of numbered objects (catalog, page tree, font, then each page and its content stream), followed by a
-// cross-reference table that gives each object's byte offset, which readers use to find them. The offsets are counted
-// here while the objects are written.
-
 const PAGE_WIDTH = 612; // US Letter, in points
 const PAGE_HEIGHT = 792;
 const FONT_SIZE = 10;
 
-// One line of text on a page, set at x, y: points from the bottom-left corner.
 type PdfLine = { x: number; y: number; text: string };
 
-// Text inside a PDF string literal: backslashes and parentheses are escaped. Only ASCII is written, so that bytes and
-// characters are the same and the stream lengths below are right.
 function pdfString(text: string): string {
 	if (!/^[\x20-\x7e]*$/.test(text)) {
 		throw new Error(
@@ -27,7 +17,6 @@ function pdfString(text: string): string {
 	return `(${escaped})`;
 }
 
-// The drawing instructions for one page: each line's text set at its own x, y (points from the bottom-left corner).
 function pageContent(lines: PdfLine[]): string {
 	const parts = ["BT", `/F1 ${FONT_SIZE} Tf`];
 	for (const line of lines) {
@@ -38,9 +27,8 @@ function pageContent(lines: PdfLine[]): string {
 	return parts.join("\n");
 }
 
-// A PDF with one page per item of `pages`; each page is a list of { x, y, text }. Returns its bytes.
 function makePdf(pages: PdfLine[][]): Buffer {
-	// Object numbers: 1 catalog, 2 page tree, 3 font, then for page i (from 0) 4 + 2i the page and 5 + 2i its content.
+	// Catalog, tree, font, pages
 	const objects: string[] = [];
 	const pageRefs: string[] = [];
 	for (let i = 0; i < pages.length; i++) {
@@ -83,7 +71,6 @@ function makePdf(pages: PdfLine[][]): Buffer {
 		);
 	}
 
-	// Write the objects, noting where each starts.
 	let pdf = "%PDF-1.4\n";
 	const offsets: number[] = [];
 	for (let i = 0; i < objects.length; i++) {
@@ -91,7 +78,6 @@ function makePdf(pages: PdfLine[][]): Buffer {
 		pdf += `${i + 1} 0 obj\n${objects[i]}\nendobj\n`;
 	}
 
-	// The cross-reference table: entry 0 is the head of the free list, then one 20-byte line per object.
 	const xrefStart = pdf.length;
 	pdf += `xref\n0 ${objects.length + 1}\n`;
 	pdf += "0000000000 65535 f \n";
@@ -103,7 +89,6 @@ function makePdf(pages: PdfLine[][]): Buffer {
 	return Buffer.from(pdf, "latin1");
 }
 
-// A two-page PDF for an arXiv id: page 1 reads "Page one of <id>", page 2 reads "Page two of <id>".
 function twoPagePdf(id: string): Buffer {
 	return makePdf([
 		[{ x: 72, y: 720, text: `Page one of ${id}` }],

@@ -1,4 +1,3 @@
-// What the owner routes accept in a body and what they refuse with a 400, run against the Worker's own checks.
 import assert from "node:assert/strict";
 import { beforeAll, test } from "vitest";
 import {
@@ -20,7 +19,6 @@ beforeAll(async () => {
 
 const CREATED = "2026-11-05T01:00:00.000Z";
 
-// A body each check takes, as the page posts it.
 const WELL_FORMED: Record<string, unknown> = {
 	readChangeOf: { id: "arxiv:2601.00001", depth: "paper", date: "2026-11-05" },
 	tagsChangeOf: { id: "arxiv:2601.00001", tag: "toRead", on: true },
@@ -46,7 +44,6 @@ const WELL_FORMED: Record<string, unknown> = {
 	},
 };
 
-// The refusal a check throws for `body`, or a failure when it takes the body.
 function refusalOf(name: string, body: unknown): BodyProblem {
 	const check = checks[name];
 	assert.ok(check, `${name} is exported`);
@@ -95,7 +92,6 @@ test("security: an entry id of 2,000 characters is taken and one of 2,001 is ref
 	assert.ok(problem.message.includes(String(MAX_ID_LENGTH)), problem.message);
 });
 
-// A well-formed body of `name` with some of its fields changed.
 function withChange(name: string, change: Record<string, unknown>): unknown {
 	return { ...(WELL_FORMED[name] as object), ...change };
 }
@@ -184,7 +180,6 @@ test("a standout change holds a mark or a note, a mark's marked is true or false
 	}
 });
 
-// A comment of `length` characters in a comments change.
 function commentOfLength(length: number): unknown {
 	return withChange("commentsChangeOf", {
 		save: [
@@ -205,7 +200,6 @@ test("security: a comment of 10,000 characters is taken and one of 10,001 is ref
 	assert.match(problem.message, /text is too long/);
 });
 
-// A takeaway change saving `save` over the well-formed one.
 function takeawayWith(save: Record<string, unknown>): unknown {
 	const saved = (WELL_FORMED.takeawayChangeOf as { save: object }).save;
 	return withChange("takeawayChangeOf", { save: { ...saved, ...save } });

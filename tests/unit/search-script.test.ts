@@ -1,7 +1,3 @@
-// Tests of scripts/scout/search.ts run as the scout runs it: interests.md, a digests file and a cache folder in a temp folder,
-// stand-ins on 127.0.0.1 for arXiv, Google News, Hugging Face and the conference lists, the exit code, what it prints
-// and what it keeps. Nothing here reaches another host.
-
 import assert from "node:assert/strict";
 import {
 	existsSync,
@@ -43,14 +39,12 @@ type Setup = {
 };
 
 type Options = {
-	// Replaces the interests.md text.
 	interests?: string;
 	lists?: string[];
 	newsPhrases?: string[];
 	digestLines?: string[];
 };
 
-// interests.md with two topics, the lists given as "- <venue>: <path under the stand-in>" lines, and a digests file.
 function setup(options: Options = {}): Setup {
 	const folder = tempFolder("liminal-unit-search-");
 	const cache = join(folder, "cache");
@@ -99,7 +93,7 @@ function plan(run: Setup, args: string[], env: Record<string, string> = {}) {
 		INTERESTS_FILE: run.interests,
 		LIMINAL_CACHE: run.cache,
 		LIMINAL_TODAY: TODAY,
-		// arXiv's pacing record goes in the run's own folder, not in the machine's temp folder.
+		// Pacing record in run folder
 		TMPDIR: run.folder,
 		ARXIV_PAUSE_MS: "0",
 		ARXIV_RETRY_MINUTE_MS: "5",
@@ -116,7 +110,6 @@ function papersFor(count: number, prefix = "2610"): ArxivPaper[] {
 	}));
 }
 
-// Every arXiv search's query holds this text.
 function queries(): string[] {
 	return stand.arxiv.requests.map((request) => request.query ?? "");
 }
@@ -150,7 +143,7 @@ test("A daily run searches arXiv over the 60 days ending today and Google News o
 			newsItem(
 				"Labor market cools",
 				"Reuters",
-				// The run measures a headline's age from the real clock, not from LIMINAL_TODAY.
+				// Age uses the real clock
 				new Date(Date.now() - 3600 * 1000),
 			),
 		]),
@@ -349,8 +342,6 @@ test("limit: Hugging Face is read once a day: a second run asks it nothing", asy
 	);
 });
 
-// ---- the ad-hoc search ----
-
 test("An ad-hoc --query searches abstracts over all time in relevance order, 100 at a time, with no date in the query", async () => {
 	const run = setup();
 	await plan(run, [
@@ -539,8 +530,6 @@ test("Ad-hoc arguments that can't be used are refused with the usage line before
 	assert.deepEqual(stand.all, []);
 });
 
-// ---- --cached ----
-
 test("--cached prints the output kept from today's run without a request, says so on stderr, and leaves the cache unchanged", async () => {
 	stand.arxiv.answer = (request) => pageOf(papersFor(2), request);
 	const run = setup();
@@ -556,7 +545,6 @@ test("--cached prints the output kept from today's run without a request, says s
 	assert.deepEqual(readdirSync(run.cache).sort(), before);
 });
 
-// The pool's records as the plan kept them, with scores written in as score.ts would.
 function scoreInPool(
 	run: Setup,
 	scores: Record<string, { weighted: number; confidence: number }>,
@@ -680,8 +668,6 @@ test("--cached exits non-zero and says so on stderr when the kept run named a fa
 	assert.equal(replay.stdout, first.stdout);
 	assert.match(replay.stderr, /the kept run named a failure/);
 });
-
-// ---- the pool file and Hugging Face ----
 
 test("Records of pool.json of the wrong shape are dropped and counted, and only the good record is offered", async () => {
 	const run = setup();

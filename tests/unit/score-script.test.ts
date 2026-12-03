@@ -1,6 +1,3 @@
-// Tests of scripts/scout/score.ts run as the cloud scout runs it: a pool.json and interests.md in a temp folder, TypeSafe's
-// System One API as a stand-in on 127.0.0.1, the exit code and what it prints and writes.
-
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -47,7 +44,6 @@ function poolRecord(id: string, extra: Record<string, unknown> = {}) {
 
 type Run = { folder: string; cache: string; interests: string };
 
-// A folder with interests.md and a cache folder whose pool.json holds these records.
 function setup(records: Record<string, unknown>[], riskWeight = "1.00"): Run {
 	const folder = tempFolder("liminal-unit-score-");
 	const cache = join(folder, "cache");
@@ -72,7 +68,6 @@ type Seen = {
 	raw: string;
 };
 
-// What Jev answers: relevance score and confidence, and the topic probabilities.
 type Verdict = {
 	score: number;
 	confidence: number;
@@ -85,8 +80,6 @@ const SOLID: Verdict = {
 	topic: { t1: 0.5, t6: 0.5, none: 0 },
 };
 
-// A System One stand-in that answers every request `answer` says and records each: headers, body, and the most open at
-// once. A request is held `holdMs` before it answers, so that requests of one batch overlap.
 async function serveJev(
 	answer: (seen: Seen, index: number) => { status: number; body: string },
 	holdMs = 0,
@@ -191,7 +184,6 @@ test("A scored paper's pool record keeps Jev's score, confidence and topic proba
 	assert.equal(record?.confidence, 0.9);
 	assert.deepEqual(record?.topicProbabilities, SOLID.topic);
 	assert.equal(record?.scoredOn, "2026-10-12");
-	// 3 x (0.5 x 1.00 + 0.5 x 0.90) = 2.85
 	assert.ok(Math.abs(Number(record?.weighted) - 2.85) < 1e-9);
 });
 

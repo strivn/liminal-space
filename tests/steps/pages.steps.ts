@@ -1,4 +1,3 @@
-// Opening the public page and the owner's page, and what each shows: papers, controls, the heatmap, Contents.
 import { expect, type Page } from "@playwright/test";
 import {
 	dateOf,
@@ -14,7 +13,6 @@ import {
 
 const OWNER_BUTTONS = ["Abstract", "Paper", "OK", "Like", "Dislike", "Comment"];
 
-// The titles of a day's papers as a page lists them, in order.
 function dayTitles(page: Page, date: string) {
 	return page
 		.locator("article.entry")
@@ -22,12 +20,10 @@ function dayTitles(page: Page, date: string) {
 		.locator(".entry__title");
 }
 
-// The desktop heatmap's square for `date`.
 function square(page: Page, date: string) {
 	return page.locator(`.heatmap .heatmap__day[data-date="${date}"]`).first();
 }
 
-// Check a day's square: its read count, and, when `crown` is "a" or "no", whether it shows a crown.
 async function expectSquare(
 	page: Page,
 	date: string,
@@ -80,7 +76,7 @@ Then("the page says {string}", async ({ world, browser }, text: string) => {
 
 Then("the page has no bar with the last 7 days", async ({ world, browser }) => {
 	const page = await pageOf(world, browser, "owner");
-	// The strip of the last 7 days is in the page on every window, and shows only on a phone.
+	// Hidden except on a phone
 	const strip = page.locator(".phone-bar__strip");
 	await expect.soft(strip).toHaveCount(1);
 	await expect.soft(strip).toBeHidden();
@@ -92,7 +88,6 @@ When(
 		const page = await pageOf(world, browser, "owner");
 		const date = dateOf(world, "the day 2 months ago");
 		const paper = nthPaper(world, date, Number(n));
-		// The month's file is asked for only once the link is followed.
 		const monthFile = `/data/months/${date.slice(0, 7)}.`;
 		expect(
 			world.requested.filter((asked) => asked.includes(monthFile)),
@@ -130,7 +125,6 @@ Then(
 	},
 );
 
-// A paper's entry on a page, its line above the title (checked to sit above it), and its title row.
 async function headerOf(page: Page, id: string) {
 	const entry = page.locator(`article.entry[id="${id}"]`);
 	const meta = await entry.locator(".entry__meta").boundingBox();
@@ -237,7 +231,7 @@ When(
 		const page = await pageOf(world, browser, "owner");
 		const paper = nthPaper(world, world.today, Number(n));
 		const contents = page.getByRole("navigation", { name: "Contents" });
-		// On a phone Contents is folded into the bar until its button opens it.
+		// Phone folds Contents into bar
 		const box = contents.locator("details.contents__box");
 		if ((await isPhone(page)) && (await box.getAttribute("open")) === null) {
 			await contents.locator("summary.contents__summary").click();
@@ -249,7 +243,6 @@ When(
 	},
 );
 
-// Where the window's visible top is: below the bar that sticks there on a phone, else the window's edge.
 async function topOfWindow(page: Page): Promise<number> {
 	if (!(await isPhone(page))) return 0;
 	const bar = await page.locator(".phone-bar").boundingBox();
@@ -280,7 +273,6 @@ Then(
 		}
 		const entry = page.locator(`article.entry[id="${paper.id}"]`);
 		const top = await topOfWindow(page);
-		// The entry's top sits within the top fifth of what the window shows once the scroll settles.
 		await expect
 			.poll(async () => {
 				const box = await entry.boundingBox();

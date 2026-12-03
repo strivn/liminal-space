@@ -1,5 +1,3 @@
-// Unit tests for sync.ts push-study and pull-study, run as the workflows run it, against stand-ins for the hosted site
-// and Cloudflare's API on 127.0.0.1. Nothing here contacts a real site.
 import { execFile } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -54,7 +52,6 @@ function folderFor(): string {
 	return mkdtempSync(join(WORK, "run-"));
 }
 
-// A study as the job writes it: a title of one word.
 function study(id: string, meaning = "apple") {
 	return {
 		id: id,
@@ -78,7 +75,6 @@ const linesOf = (studies: unknown[]) =>
 
 type Sent = { id: string; secret: string; study: { id: string } };
 
-// A stand-in for the site's study route: what it was sent, in order; it refuses the ids in `refuse`.
 async function studySite(refuse: string[] = []) {
 	const sent: Sent[] = [];
 	const url = await serve((incoming, out) => {
@@ -129,7 +125,6 @@ test("push-study sends only the studies that changed since the last pull-study",
 		linesOf([a, b, c]),
 	);
 
-	// A study written again with a corrected meaning is sent again, and nothing else.
 	writeFileSync(file, linesOf([a, study("url:b", "pear"), c]));
 	const second = await sync(dir, ["push-study", file], {
 		LIMINAL_URL: site.url,
@@ -158,13 +153,11 @@ test("a refused study is reported with its problems, and the other studies are s
 		"refused url:b: the pieces of title do not join into the entry's title",
 	);
 	expect(result.stdout).toContain("stored 2, refused 1");
-	// The refused study is sent again next time: the pulled copy was not made.
 	const next = await sync(dir, ["push-study", file], { LIMINAL_URL: site.url });
 	expect(next.code).toBe(1);
 	expect(site.sent).toHaveLength(6);
 });
 
-// A stand-in for Cloudflare's D1 query API holding these studies: it answers "WHERE id > ?" with at most the LIMIT.
 async function studyDatabase(studies: { id: string }[]) {
 	const asked: { authorization: string | undefined; sql: string }[] = [];
 	const base = await serve((incoming, out) => {
@@ -191,7 +184,6 @@ async function studyDatabase(studies: { id: string }[]) {
 
 test("pull-study --database writes every stored study to the study file, one per line", async () => {
 	const dir = folderFor();
-	// More studies than one query's page, so the pull has to ask again where the first answer ended.
 	const stored = Array.from({ length: 205 }, (_, k) =>
 		study(`url:${String(k).padStart(3, "0")}`),
 	);
