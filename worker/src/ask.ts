@@ -1,5 +1,3 @@
-// POST /liminal-space/api/owner/ask: answer a thread's last @Claude comment with Claude's
-// reply, streamed to the page and saved into the thread. The owner checks run before this, as for every owner change.
 import { isJsonObject, type JsonObject } from "../../shared/narrow.ts";
 import {
 	type AskRefusal,
@@ -12,29 +10,22 @@ import { counter, runBatch } from "./d1.ts";
 import type { Env, RequestLog } from "./env.ts";
 import { BodyProblem, readJson } from "./respond.ts";
 
-// The status each refusal answers with.
 const REFUSAL_STATUS: Record<AskRefusal, number> = {
 	notSetUp: 503,
 	budget: 402,
 	failed: 502,
 };
 
-// The thread's place, through the primary key and the entry id, so another entry's thread is never read.
 const SELECT_THREAD =
 	"SELECT field, passage FROM threads WHERE id = ?1 AND entry_id = ?2";
-// The thread's comments in the order they were saved, through comments_thread.
 const SELECT_COMMENTS =
 	"SELECT id, text, author FROM comments WHERE thread_id = ?1 ORDER BY rowid";
-// The entry's stored JSON, through the primary key.
 const SELECT_ENTRY = "SELECT json FROM entries WHERE id = ?1";
-// Claude's reply, saved only while the thread's last comment is still the question it answered: a question deleted
-// or already answered meanwhile (a second Retry) takes no second reply.
 const INSERT_REPLY =
 	"INSERT INTO comments (id, thread_id, text, created, edited, author) " +
 	"SELECT ?1, ?2, ?3, ?4, NULL, 'claude' " +
 	"WHERE (SELECT id FROM comments WHERE thread_id = ?2 ORDER BY rowid DESC LIMIT 1) = ?5";
 
-// An answer that holds only a plain-text reason: a 400 states what is wrong, a refusal is its AskRefusal's name.
 function plain(log: RequestLog, status: number, body: string, reason: string) {
 	log.reason = reason;
 	return new Response(body, {
@@ -43,12 +34,10 @@ function plain(log: RequestLog, status: number, body: string, reason: string) {
 	});
 }
 
-// A refusal the page maps to its ASK_MESSAGES text.
 function refusal(log: RequestLog, name: AskRefusal, reason: string) {
 	return plain(log, REFUSAL_STATUS[name], name, reason);
 }
 
-// The two ids of an AskRequest, or null for a body that holds anything else.
 function askIdsOf(body: unknown): { entryId: string; threadId: string } | null {
 	if (!isJsonObject(body)) {
 		return null;
@@ -62,7 +51,6 @@ function askIdsOf(body: unknown): { entryId: string; threadId: string } | null {
 	return { entryId: String(entryId), threadId: String(threadId) };
 }
 
-// An address as text when it is an http or https one, else null.
 function httpAddress(value: unknown): string | null {
 	if (typeof value !== "string") {
 		return null;
@@ -78,8 +66,6 @@ function httpAddress(value: unknown): string | null {
 	return null;
 }
 
-// The addresses Claude may fetch for the paper's full text: the arXiv HTML and PDF for an arXiv entry, else the
-// entry's own PDF link, else its address.
 function paperUrlsOf(entryId: string, entry: JsonObject): string[] {
 	if (entryId.startsWith("arxiv:")) {
 		const id = entryId.slice("arxiv:".length);
@@ -102,7 +88,6 @@ function paperUrlsOf(entryId: string, entry: JsonObject): string[] {
 	return [];
 }
 
-// A stored field as text, or null when the entry has none.
 function textOrNull(value: unknown): string | null {
 	if (typeof value === "string" && value !== "") {
 		return value;
@@ -110,8 +95,6 @@ function textOrNull(value: unknown): string | null {
 	return null;
 }
 
-// Why a thread can't be asked about, or the context Claude is sent. The thread's last comment must be the owner's and
-// mention @Claude, which also means Claude has not answered it.
 function contextOf(
 	entryId: string,
 	place: Record<string, unknown> | undefined,
@@ -164,7 +147,6 @@ function contextOf(
 	};
 }
 
-// Save Claude's reply after the thread's last comment; nothing is saved when the thread has moved on from `questionId`.
 async function saveReply(
 	env: Env,
 	threadId: string,
@@ -182,8 +164,6 @@ async function saveReply(
 		.run();
 }
 
-// What happens once Claude's answer ends, whether or not the page is still there: save the reply and close the stream
-// to the page, or end the stream in an error so the page sees a broken answer, never a short one that looks whole.
 async function finish(
 	outcome: Promise<AnswerOutcome>,
 	env: Env,
@@ -199,7 +179,6 @@ async function finish(
 		await saveReply(env, threadId, questionId, answer.text);
 		await writer.close();
 	} catch (error) {
-		// Only the error's name: its message could quote the reply. A page that has gone makes abort() fail too.
 		let name = "Error";
 		if (error instanceof Error) {
 			name = error.name;
@@ -209,10 +188,6 @@ async function finish(
 	}
 }
 
-// Read the AskRequest body, read the thread and entry from the database, refuse what can't be asked, then stream
-// Claude's reply as text/plain and save it as a "claude" comment when it ends, through ctx.waitUntil when the page
-// has gone. Refusals answer before any reply text: 503 notSetUp, 402 budget, 502 failed, and 400
-// with the reason for a body or thread it can't use.
 export async function answerAsk(
 	request: Request,
 	env: Env,
@@ -244,7 +219,6 @@ export async function answerAsk(
 		return refusal(log, "notSetUp", "no Anthropic key is set");
 	}
 
-	// The thread, its comments and the entry, read together as one moment's state.
 	const count = counter(log);
 	let answers: D1Result<Record<string, unknown>>[];
 	try {
@@ -258,7 +232,6 @@ export async function answerAsk(
 			count,
 		);
 	} catch (error) {
-		// The failed refusal, not 503: the page reads 503 as Claude not being set up.
 		let reason = "thread read failed";
 		if (error instanceof Error) {
 			reason = `${reason}: ${error.message}`;
@@ -277,7 +250,6 @@ export async function answerAsk(
 		return plain(log, 400, context, context);
 	}
 
-	// Ask Claude, and wait for its first text or its end: only then is the answer's status known.
 	const encoder = new TextEncoder();
 	const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
 	const writer = writable.getWriter();
@@ -290,7 +262,6 @@ export async function answerAsk(
 		{ baseUrl: env.ANTHROPIC_API, apiKey: env.ANTHROPIC_API_KEY },
 		context,
 		(text) => {
-			// A page that has gone makes write() fail; the reply is still saved.
 			writer.write(encoder.encode(text)).catch(() => {});
 			if (!sawText) {
 				sawText = true;
@@ -304,7 +275,6 @@ export async function answerAsk(
 		return refusal(log, name, `Claude's answer ended with no text: ${name}`);
 	}
 
-	// The question is the thread's last comment, whose id the reply is saved after.
 	const questionId = String(comments.at(-1)?.id);
 	ctx.waitUntil(finish(outcome, env, ids.threadId, questionId, writer));
 	return new Response(readable, {

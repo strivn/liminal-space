@@ -1,9 +1,3 @@
-// POST /liminal-space/mcp: the claude.ai connector, MCP's JSON-RPC over HTTP, answered by hand (the MCP SDK costs 16 to
-// 52 ms of CPU a request against the free plan's 10 ms). Methods: initialize, notifications/* (202, no body),
-// ping, tools/list, tools/call with the tools add_papers, add_links, search, get_digest and
-// propose_takeaway (worker/src/mcp-tools.ts). Answers are
-// application/json, never a stream. Shapes and limits:
-// shared/connector-protocol.ts.
 import {
 	MAX_MCP_BODY_BYTES,
 	PROTOCOL_VERSIONS,
@@ -14,23 +8,18 @@ import type { Env, RequestLog } from "./env.ts";
 import { BadParams, TOOLS, type ToolAnswer } from "./mcp-tools.ts";
 import { BodyProblem, json, readJson, refuseBody } from "./respond.ts";
 
-// JSON-RPC's error codes (https://www.jsonrpc.org/specification#error_object).
 const PARSE_ERROR = -32700;
 const INVALID_REQUEST = -32600;
 const METHOD_NOT_FOUND = -32601;
 const INVALID_PARAMS = -32602;
 const INTERNAL_ERROR = -32603;
 
-// A JSON-RPC request's id: MCP allows a string or a number, never null.
 type RpcId = string | number;
 
-// A JSON-RPC result.
 function rpcResult(id: RpcId, result: unknown) {
 	return json({ jsonrpc: "2.0", id: id, result: result });
 }
 
-// A JSON-RPC error, with its reason kept for the log line. A message the Worker can't read (not JSON, not a request)
-// has no id to answer and gets HTTP 400; a request it read gets 200, as JSON-RPC answers travel.
 function rpcError(
 	log: RequestLog,
 	id: RpcId | null,
@@ -48,8 +37,6 @@ function rpcError(
 	);
 }
 
-// tools/call: run the named tool. An unknown tool or arguments of the wrong shape are a JSON-RPC error; a tool's own
-// refusal is a result with isError true.
 async function callTool(
 	id: RpcId,
 	params: unknown,
@@ -73,7 +60,6 @@ async function callTool(
 		return rpcError(log, id, INVALID_PARAMS, "unknown tool");
 	}
 
-	// Run the tool; D1 failing is the Worker's error, not the tool's, and the client may call again.
 	let answer: ToolAnswer;
 	try {
 		answer = await tool.run(args, { env: env, log: log, count: count });
@@ -81,7 +67,6 @@ async function callTool(
 		if (error instanceof BadParams) {
 			return rpcError(log, id, INVALID_PARAMS, error.message);
 		}
-		// The client reads a short message; the log line keeps D1's own.
 		const response = rpcError(
 			log,
 			id,
@@ -101,8 +86,6 @@ async function callTool(
 	return rpcResult(id, result);
 }
 
-// POST /liminal-space/mcp: the connector's JSON-RPC message. MCP's HTTP transport lets a server without a stream
-// refuse GET with 405.
 export function answerMcpMessage(
 	request: Request,
 	env: Env,
@@ -112,16 +95,11 @@ export function answerMcpMessage(
 	return answerMcp(request, env, log, counter(log));
 }
 
-// Why a request looks sent by a web page rather than the connector, or null when it doesn't. The connector calls from
-// claude.ai's servers and sends no Origin; a browser adds one to every cross-site POST. A page on another site can send
-// text/plain, a form or multipart body without asking the site first (a CORS "simple request"), but application/json
-// only after a preflight the Worker never answers.
 function pageRequestReason(request: Request): string | null {
 	if (request.headers.get("Origin") !== null) {
 		return "a request carrying an Origin";
 	}
 	const contentType = request.headers.get("Content-Type") || "";
-	// "application/json; charset=utf-8" is JSON too: the media type is what comes before any parameter.
 	const mediaType = (contentType.split(";")[0] || "").trim().toLowerCase();
 	if (mediaType !== "application/json") {
 		return "Content-Type is not application/json";
@@ -129,10 +107,6 @@ function pageRequestReason(request: Request): string | null {
 	return null;
 }
 
-// Answer one JSON-RPC message (the token was already checked). A request a web page could send is 403 before its body
-// is read. Errors follow JSON-RPC: -32700 for a body that isn't JSON, -32600 for a message that isn't a request,
-// -32601 for an unknown method, -32602 for an unknown tool or bad arguments; a tool's own refusal (a bad id, a full
-// queue) is a tool result with isError true, naming the reason.
 export async function answerMcp(
 	request: Request,
 	env: Env,
@@ -156,7 +130,6 @@ export async function answerMcp(
 		}
 		return rpcError(log, null, PARSE_ERROR, error.message);
 	}
-	// One message a request: MCP no longer sends JSON-RPC batches.
 	if (!isJsonObject(message) || message.jsonrpc !== "2.0") {
 		return rpcError(
 			log,
@@ -166,8 +139,6 @@ export async function answerMcp(
 		);
 	}
 
-	// A notification has no id, and the client's answer to a request has a result or an error and no method: neither
-	// is answered, 202 with no body.
 	const id = message.id;
 	const isAnswer =
 		message.method === undefined &&
@@ -178,12 +149,10 @@ export async function answerMcp(
 	if (typeof id !== "string" && typeof id !== "number") {
 		return rpcError(log, null, INVALID_REQUEST, "id must be text or a number");
 	}
-	// A request with an id names its method as text.
 	if (typeof message.method !== "string") {
 		return rpcError(log, id, INVALID_REQUEST, "method must be text");
 	}
 
-	// After initialize the client names the version agreed on; one the Worker doesn't speak is refused (MCP's rule).
 	const method = message.method;
 	const version = request.headers.get("MCP-Protocol-Version");
 	if (
@@ -200,9 +169,7 @@ export async function answerMcp(
 	}
 
 	if (method === "initialize") {
-		// The client's version when the Worker speaks it, else the newest the Worker does.
 		let agreed = PROTOCOL_VERSIONS[0];
-		// The list is never empty.
 		if (agreed === undefined) {
 			throw new Error("PROTOCOL_VERSIONS is empty");
 		}

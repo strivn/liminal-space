@@ -1,6 +1,3 @@
-// The scout's run logs in D1's scout_logs: stored through the sync route, listed on the owner route
-// (shared/log-protocol.ts).
-
 import type { ScoutLog } from "../../shared/log-protocol.ts";
 import {
 	LOG_DAYS,
@@ -20,24 +17,20 @@ import {
 	tryAgain,
 } from "./respond.ts";
 
-// The date `days` days before the YYYY-MM-DD date `date`.
 function daysBefore(date: string, days: number): string {
 	const day = new Date(`${date}T00:00:00Z`);
 	day.setUTCDate(day.getUTCDate() - days);
 	return day.toISOString().slice(0, 10);
 }
 
-// Jakarta is UTC+7 all year.
 const JAKARTA_OFFSET_MS = 7 * 60 * 60 * 1000;
 const MAX_RUNS_PER_DATE = 20;
 const MAX_LISTED_RUNS = 200;
 
-// Today's date in Jakarta, YYYY-MM-DD.
 function jakartaToday(): string {
 	return new Date(Date.now() + JAKARTA_OFFSET_MS).toISOString().slice(0, 10);
 }
 
-// A real calendar date written YYYY-MM-DD.
 function isDate(text: unknown): text is string {
 	return (
 		typeof text === "string" &&
@@ -46,7 +39,6 @@ function isDate(text: unknown): text is string {
 	);
 }
 
-// The run a POST body names, or a BodyProblem saying what is wrong with it.
 export function logOf(body: unknown): Omit<ScoutLog, "updated"> {
 	if (!isJsonObject(body)) {
 		throw new BodyProblem("body is not a JSON object");
@@ -70,8 +62,6 @@ export function logOf(body: unknown): Omit<ScoutLog, "updated"> {
 	return { id: body.id, date: body.date, log: body.log };
 }
 
-// Store one run's log, replacing the run's earlier one, unless its date already holds MAX_RUNS_PER_DATE other runs,
-// and remove the logs dated more than LOG_DAYS days before it. One batch, so both happen or neither does.
 export async function saveLog(
 	db: D1Database,
 	run: Omit<ScoutLog, "updated">,
@@ -106,7 +96,6 @@ export async function saveLog(
 	}
 }
 
-// The newest MAX_LISTED_RUNS stored runs' logs, newest date first, then the one stored last first.
 export async function readLogs(
 	db: D1Database,
 	count: (cost: QueryCost) => void,
@@ -123,7 +112,6 @@ export async function readLogs(
 	return { logs: answer.results };
 }
 
-// POST /liminal-space/api/sync/logs: one run's log, stored.
 export async function answerLogs(
 	request: Request,
 	env: Env,
@@ -139,7 +127,6 @@ export async function answerLogs(
 		}
 		return refuseBody(log, error);
 	}
-	// A log too large answers its own reason as the text, unlike a body too large.
 	try {
 		await saveLog(env.DB, logOf(body), counter(log));
 		return Response.json({});
