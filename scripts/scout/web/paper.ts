@@ -1,17 +1,4 @@
-// Append a paper that has no arXiv id from its own metadata, once Crossref's record (with a DOI) or its page (without)
-// agrees with it.
-// Usage: node scripts/scout/web/paper.ts --append <digests file> [--date YYYY-MM-DD]
-//        [--pick surprise --pick-source <url>] <paper json file>
-// --ad-hoc (add.yml) marks the paper "ad_hoc": true, after its other fields; status leaves such papers out of "papers
-// today". The usage line leaves it out, as add.yml's own option.
-// The file holds one PaperClaim as JSON. A claim with a DOI is checked against Crossref's record for the DOI (the same
-// title and first author's surname), and its page is not opened; a claim without one is checked against its page,
-// which must load and hold the title and the first author's surname. The address must be https and public either way,
-// and the run prints which evidence it used. A claim's published version (url, venue, and the PDF's address) is checked
-// against its own page the same way, and fills the entry's camera_ready and camera_ready_pdf; the PDF is not opened.
-// Environment: CROSSREF_API (stand-in for Crossref, tests only); PUBLISHED_BASE (where the published version's page is
-// read from, tests only); LIMINAL_TODAY (YYYY-MM-DD) is taken as today in Asia/Jakarta,
-// tests only.
+// Append a non-arXiv paper
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { entryProblems } from "../../../shared/entry-checks.ts";
@@ -39,6 +26,7 @@ import {
 } from "../../lib/run-date.ts";
 import { normaliseTitle } from "../plan/title-match.ts";
 import {
+	type CrossrefAnswer,
 	crossrefPaper,
 	pagePaper,
 	proceedingsEntry,
@@ -53,7 +41,7 @@ const USAGE =
 
 export type { PaperClaim };
 
-// A name's words as the surname check compares them: accents and case dropped, split at anything but a letter.
+// Words of a name, normalised
 function nameWords(name: string): string[] {
 	return name
 		.normalize("NFKD")
@@ -63,13 +51,10 @@ function nameWords(name: string): string[] {
 		.filter((word) => word !== "");
 }
 
-// The surname of "Given Family" or "Family, Given": its last word, or the one before the comma.
 function surnameOf(name: string): string | undefined {
 	return nameWords(name.split(",")[0] || "").at(-1);
 }
 
-// What is wrong with the page: it answered an error status, or it lacks the title or the first author's surname,
-// in its text or in its citation_title and citation_author tags.
 async function pageProblems(claim: PaperClaim): Promise<string[]> {
 	const answer = await request(claim.url);
 	if ("problem" in answer) {
@@ -102,14 +87,11 @@ async function pageProblems(claim: PaperClaim): Promise<string[]> {
 	return problems;
 }
 
-// What is wrong with the claim against Crossref's record for its DOI: the record is missing, or its title or first
-// author is another. The paper's page is not opened.
-async function crossrefProblems(
+function crossrefProblems(
 	claim: PaperClaim,
 	doi: string,
-): Promise<string[]> {
-	// A DOI is the same in any case; Crossref keeps it in lower case.
-	const answer = await crossrefPaper(doi.toLowerCase(), false);
+	answer: CrossrefAnswer,
+): string[] {
 	if ("problem" in answer) {
 		return [`Crossref check: Crossref ${answer.problem}`];
 	}
@@ -118,7 +100,7 @@ async function crossrefProblems(
 	}
 	const problems: string[] = [];
 	const recordTitle = String(answer.entry.title);
-	// The title alone, or followed by the subtitle Crossref keeps in a field of its own.
+	// Title, optionally with subtitle
 	const recordTitles = [recordTitle, `${recordTitle} ${answer.subtitle}`];
 	if (
 		!recordTitles.some(
@@ -144,7 +126,7 @@ async function crossrefProblems(
 	return problems;
 }
 
-// The evidence claimProblems checks a claim against: Crossref's record for its DOI, else its page.
+// Crossref record or page
 export function evidenceOf(claim: PaperClaim): string {
 	let evidence = `the page ${claim.url}`;
 	if (claim.doi !== undefined) {
@@ -156,7 +138,7 @@ export function evidenceOf(claim: PaperClaim): string {
 	return evidence;
 }
 
-// Why an address can't be fetched: it isn't https, or it names this machine or a private network; null when it can.
+// Null when fetchable
 async function addressProblem(url: string): Promise<string | null> {
 	const page = URL.parse(url);
 	if (page === null || !/^https?:$/.test(page.protocol)) {
@@ -171,14 +153,14 @@ async function addressProblem(url: string): Promise<string | null> {
 		}
 		throw error;
 	}
-	// A plain http address is allowed only for a stand-in LIMINAL_ALLOW_LOCAL names.
+	// http only for stand-ins
 	if (page.protocol !== "https:" && !standIn) {
 		return `address check: ${url} is not an https address`;
 	}
 	return null;
 }
 
-// The published page's address as read: under PUBLISHED_BASE when a test sets it.
+// Tests redirect via PUBLISHED_BASE
 function readAddress(url: string): string {
 	const base = process.env.PUBLISHED_BASE;
 	if (!base) {
@@ -188,7 +170,6 @@ function readAddress(url: string): string {
 	return new URL(address.pathname + address.search, base).href;
 }
 
-// What is wrong with the published version: its address, or its page lacking the paper's title or first author.
 async function publishedProblems(
 	claim: PaperClaim,
 	published: PublishedClaim,
@@ -201,38 +182,59 @@ async function publishedProblems(
 	return problems.map((problem) => `published version ${problem}`);
 }
 
-// What is wrong with the claim itself: Crossref's record (with a DOI) or its page (without) disagrees with it.
-async function paperProblems(claim: PaperClaim): Promise<string[]> {
+async function paperProblems(
+	claim: PaperClaim,
+): Promise<{ problems: string[]; crossref: CrossrefAnswer | null }> {
 	const arxiv = arxivPaperOf(claim);
 	if (arxiv !== null) {
-		return [`the claim holds ${arxiv}: add the paper with arxiv.ts`];
+		return {
+			problems: [`the claim holds ${arxiv}: add the paper with arxiv.ts`],
+			crossref: null,
+		};
 	}
 	if (claim.doi !== undefined && !/^10\.\S+\/\S+$/.test(claim.doi)) {
-		return [`DOI check: "${claim.doi}" is not a DOI`];
+		return {
+			problems: [`DOI check: "${claim.doi}" is not a DOI`],
+			crossref: null,
+		};
 	}
 	const address = await addressProblem(claim.url);
 	if (address !== null) {
-		return [address];
+		return { problems: [address], crossref: null };
 	}
 	if (claim.doi !== undefined) {
-		return crossrefProblems(claim, claim.doi);
+		// Crossref keeps DOIs lower-case
+		const answer = await crossrefPaper(claim.doi.toLowerCase(), false);
+		return {
+			problems: crossrefProblems(claim, claim.doi, answer),
+			crossref: answer,
+		};
 	}
-	return pageProblems(claim);
+	return { problems: await pageProblems(claim), crossref: null };
 }
 
-// Each check the claim failed, as a phrase; [] when Crossref's record (with a DOI) or its page (without) agrees with it,
-// and the published version's page, when the claim has one, holds the title and the first author's surname.
+// Failed checks; [] when none
 export async function claimProblems(claim: PaperClaim): Promise<string[]> {
+	return (await claimEvidence(claim)).problems;
+}
+
+// Problems plus Crossref's answer
+async function claimEvidence(
+	claim: PaperClaim,
+): Promise<{ problems: string[]; crossref: CrossrefAnswer | null }> {
 	const [own, published] = await Promise.all([
 		paperProblems(claim),
 		claim.published === undefined
 			? []
 			: publishedProblems(claim, claim.published),
 	]);
-	return own.concat(published);
+	return {
+		problems: own.problems.concat(published),
+		crossref: own.crossref,
+	};
 }
 
-// The paper file as a claim, or why it isn't one.
+// The claim, or why not
 function claimFrom(text: string): PaperClaim | string {
 	let value: unknown;
 	try {
@@ -247,8 +249,7 @@ function claimFrom(text: string): PaperClaim | string {
 	return claim;
 }
 
-// The command line after "--append <file>": --pick and --pick-source, and the paper file; null when parseArgs
-// refuses it.
+// Null when parseArgs refuses
 function readOptions(args: string[]) {
 	try {
 		return parseArgs({
@@ -313,7 +314,7 @@ async function main(args: string[]): Promise<void> {
 	if (typeof claim === "string") {
 		fail(`${paperFile} ${claim}`);
 	}
-	// A DOI is the same in any case; Crossref writes it, and the digests file keeps it, in lower case.
+	// DOIs are stored lower-case
 	let id = `url:${claim.url}`;
 	if (claim.doi !== undefined) {
 		id = `doi:${claim.doi.toLowerCase()}`;
@@ -325,27 +326,38 @@ async function main(args: string[]): Promise<void> {
 		fail(`already in ${file}, skipped: ${id}`);
 	}
 
-	const problems = await claimProblems(claim);
+	const { problems, crossref } = await claimEvidence(claim);
 	if (problems.length > 0) {
 		fail(`refused ${id}: ${problems.join("; ")}`);
 	}
-	// A paper with a DOI links to the address Crossref vouched for, not to the claim's.
+	// Link to Crossref's address
 	let url = claim.url;
 	if (claim.doi !== undefined) {
 		url = `${CONSTANTS.doiBase}/${claim.doi.toLowerCase()}`;
+	}
+	// Abstract and venue from Crossref
+	let abstract = claim.abstract ?? "";
+	let venue = claim.venue;
+	if (crossref !== null && "entry" in crossref) {
+		abstract = String(crossref.entry.abstract ?? "");
+		venue = String(crossref.entry.source ?? "");
 	}
 	const entry: Record<string, unknown> = proceedingsEntry({
 		id: id,
 		title: claim.title,
 		authors: claim.authors,
 		published: "",
-		abstract: claim.abstract ?? "",
+		abstract: abstract,
 		url: url,
 		pdf: null,
 		source: siteOf(claim.url) ?? "",
-		note: claim.venue,
+		note: venue,
 		venueSource: claim.url,
 	});
+	if (crossref !== null && venue === "") {
+		delete entry.venue;
+		delete entry.venue_source;
+	}
 	if (claim.published !== undefined) {
 		entry.camera_ready = {
 			url: claim.published.url,
@@ -379,7 +391,7 @@ async function main(args: string[]): Promise<void> {
 	console.log(`appended 1 paper to ${file}`);
 }
 
-// Run only when called as a script, not when imported.
+// Only when run directly
 if (import.meta.main) {
 	await main(process.argv.slice(2));
 }

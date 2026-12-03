@@ -1,5 +1,3 @@
-// The Worker's routing: the order of dispatch's checks on made-up routes, and which methods each real route takes,
-// which token it needs, and which owner POSTs need the site's own headers, read from the real Worker's answers.
 import assert from "node:assert/strict";
 import type http from "node:http";
 import { afterAll, beforeAll, test, vi } from "vitest";
@@ -27,7 +25,6 @@ import {
 import { ownerToken } from "../support/owner.ts";
 import { workerModule } from "./owner-worker.ts";
 
-// The request's log line, as worker/src/env.ts's RequestLog states it.
 type Log = {
 	method: string;
 	path: string;
@@ -38,7 +35,6 @@ type Log = {
 	rowsWritten: number;
 };
 
-// worker/src/routes.ts as these tests call it, typed here so the tests' type check doesn't read Cloudflare's types.
 type TestHandler = (
 	request: Request,
 	env: unknown,
@@ -64,14 +60,12 @@ const SYNC_ROUTE = "/test/sync";
 const CONNECTOR_ROUTE = "/test/mcp";
 const OWNER_ROUTE = "/test/owner";
 
-// Every request that reached a made-up route's handler, as "METHOD path".
 const handled: string[] = [];
 const record: TestHandler = (request, _env, _ctx, log) => {
 	handled.push(`${request.method} ${log.path}`);
 	return new Response("handled");
 };
 
-// Three made-up routes, one per token, the owner's with a GET and a POST.
 const TEST_ROUTES: TestRoute[] = [
 	{ path: SYNC_ROUTE, auth: "sync", methods: { POST: { handler: record } } },
 	{
@@ -103,7 +97,6 @@ afterAll(async () => {
 	await access.close();
 });
 
-// Dispatch one request over the made-up routes: the answer, and the log line dispatch filled in.
 async function dispatched(
 	request: Request,
 ): Promise<{ answer: Response; log: Log }> {
@@ -119,12 +112,10 @@ async function dispatched(
 	return { answer: answer, log: log };
 }
 
-// A request with no token at all.
 function bare(path: string, method: string): Request {
 	return new Request(`https://ivan.wiryadi.com${path}`, { method: method });
 }
 
-// The refusals dispatch gives before a handler runs, each as a request to send.
 function refusedRequests(): Promise<Request>[] {
 	return [
 		Promise.resolve(bare("/test/nowhere", "POST")),
@@ -224,7 +215,7 @@ test("security: with SITE_ORIGIN unset or empty, an owner POST with an empty Ori
 
 test("security: while Access's keys can't be fetched, a sync or owner request is refused with 503 and its handler never runs", async () => {
 	handled.length = 0;
-	// Nothing listens on port 9, so fetching Access's keys fails.
+	// Nothing listens on port 9
 	const env = { ...testEnv, ACCESS_TEAM_DOMAIN: "http://127.0.0.1:9" };
 	for (const path of [SYNC_ROUTE, OWNER_ROUTE]) {
 		const log: Log = {
@@ -244,7 +235,7 @@ test("security: while Access's keys can't be fetched, a sync or owner request is
 
 test("security: a request that makes the Worker throw is refused with 500 internal error, and the log line holds the error's name only", async () => {
 	const worker = await loadWorker();
-	// Access's address is not an address, so building the URL of its keys throws.
+	// Access address is invalid
 	const env = workerEnv(access, migratedDatabase(), {
 		ACCESS_TEAM_DOMAIN: "not an address",
 	});
@@ -290,21 +281,15 @@ test("security: a route runs only after the path, method, token and same-site ch
 	assert.deepEqual(handled, [`POST ${OWNER_ROUTE}`]);
 });
 
-// The methods a probe tries on every path.
 const METHODS = ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS", "HEAD"];
 
-// Who a token is for: the sync service token, the owner's browser login, or the claude.ai connector.
 type Caller = "sync" | "owner" | "connector";
 const CALLERS: Caller[] = ["sync", "owner", "connector"];
 
-// The X-Liminal and Origin headers that mark a request as sent by the site's own page.
 const SAME_SITE = { "X-Liminal": "1", Origin: SITE_ORIGIN };
 const NO_LIMINAL_REASON = 'no "X-Liminal: 1" header';
 const WRONG_ORIGIN_REASON = "Origin is not the site's";
 
-// One route's policy as its answers show it: the methods it takes and the Allow header a wrong method gets, how it
-// answers a request with no token, the callers whose token it takes, and the methods that refuse a request without
-// "X-Liminal: 1" or with another site's Origin.
 type Policy = {
 	path: string;
 	methods: string[];
@@ -319,7 +304,6 @@ const FORBIDDEN = "403 forbidden";
 const UNAUTHORIZED =
 	'401 unauthorized, Bearer realm="liminal-space", error="invalid_token"';
 
-// A route that takes only POST from one caller, with no same-site check.
 function postFrom(path: string, caller: Caller, noToken: string): Policy {
 	return {
 		path: path,
@@ -332,7 +316,6 @@ function postFrom(path: string, caller: Caller, noToken: string): Policy {
 	};
 }
 
-// An owner change route: POST from the owner's page only.
 function ownerChange(name: string): Policy {
 	return {
 		path: `/liminal-space/api/owner/${name}`,
@@ -345,7 +328,6 @@ function ownerChange(name: string): Policy {
 	};
 }
 
-// An owner read route: GET from the owner's browser, with no same-site check.
 function ownerRead(name: string): Policy {
 	return {
 		path: `/liminal-space/api/owner/${name}`,
@@ -358,7 +340,6 @@ function ownerRead(name: string): Policy {
 	};
 }
 
-// The 14 routes as the Worker answers them today.
 const POLICIES: Policy[] = [
 	postFrom("/liminal-space/api/sync/push", "sync", FORBIDDEN),
 	{
@@ -407,7 +388,6 @@ afterAll(async () => {
 	await stopCloud(cloud, server);
 });
 
-// The headers a caller's token travels in: the owner's browser sends its login twice, the others once.
 async function tokenHeaders(caller: Caller): Promise<Record<string, string>> {
 	if (caller === "owner") {
 		return browserHeaders(await ownerToken(cloud));
@@ -423,7 +403,6 @@ async function tokenHeaders(caller: Caller): Promise<Record<string, string>> {
 	};
 }
 
-// What one request was answered: its status, Allow and WWW-Authenticate headers, body, and the log line's reason.
 type Probe = {
 	status: number;
 	allow: string | null;
@@ -432,7 +411,6 @@ type Probe = {
 	reason: string | undefined;
 };
 
-// Send one request to the Worker, with a JSON body "{}" on a method that may carry one.
 async function probe(
 	path: string,
 	method: string,
@@ -465,7 +443,6 @@ async function probe(
 	};
 }
 
-// Whether the token check refused a request: 401 or 403, unless the 403 is the same-site check that runs after it.
 function tokenRefused(answer: Probe): boolean {
 	if (answer.status === 401) {
 		return true;
@@ -473,7 +450,6 @@ function tokenRefused(answer: Probe): boolean {
 	return answer.status === 403 && answer.reason !== NO_LIMINAL_REASON;
 }
 
-// A route's policy, read from its answers one request at a time, since each probe reads its own log line.
 async function policyOf(path: string): Promise<Policy> {
 	const policy: Policy = {
 		path: path,
@@ -484,7 +460,6 @@ async function policyOf(path: string): Promise<Policy> {
 		needsLiminal: [],
 		needsOrigin: [],
 	};
-	// Which methods the route takes: every other one answers 405 with Allow before any token is checked.
 	for (const method of METHODS) {
 		const answer = await probe(path, method, {});
 		if (answer.status === 405) {
@@ -498,7 +473,6 @@ async function policyOf(path: string): Promise<Policy> {
 		}
 		policy.noToken = refusal;
 	}
-	// Whose token it takes, on every method it takes, with no same-site headers.
 	for (const caller of CALLERS) {
 		let takes = true;
 		for (const method of policy.methods) {
@@ -511,7 +485,6 @@ async function policyOf(path: string): Promise<Policy> {
 			policy.takes.push(caller);
 		}
 	}
-	// Which methods refuse a taken token without X-Liminal, or with another site's Origin.
 	const caller = policy.takes[0];
 	if (caller === undefined) {
 		return policy;

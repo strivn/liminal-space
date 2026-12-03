@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-// The Search sentence: its blanks, what each choice shows in the Feed, and the choice panels.
 import { afterEach, expect, test, vi } from "vitest";
 import type { SearchEntry } from "../../shared/site-data-shape.ts";
 import { PHONE_QUERY } from "../../site/page/phone.ts";
@@ -47,7 +46,6 @@ function topic(name: string, field = "Computer Science") {
 	return { name, field };
 }
 
-// The ids shown, given marks by id.
 function shown(
 	sentence: Partial<Sentence>,
 	entries: SearchEntry[],
@@ -66,7 +64,6 @@ function shown(
 		.map((e) => e.id);
 }
 
-// Entries for the panels.
 const ENTRIES = [
 	entry({
 		id: "a",
@@ -103,7 +100,6 @@ type Mount = {
 	marks?: Record<string, EntryMarks> | null;
 };
 
-// The sentence over `entries`; null `marks` is the public page.
 function mount(entries: SearchEntry[], options: Mount = {}) {
 	vi.stubGlobal("matchMedia", (query: string) => ({
 		matches:
@@ -156,7 +152,6 @@ const word = (label: string) => {
 	return found;
 };
 const labels = () => words().map((one) => one.getAttribute("aria-label"));
-// The number beside a choice.
 const countOf = (label: string) =>
 	word(label).querySelector("sup")?.textContent;
 function pick(blankName: string, label: string) {
@@ -293,7 +288,7 @@ test("the time blank shows today, the last week, one month or any time, and load
 		"seven-days-ago",
 	]);
 
-	// Only months holding shown entries load.
+	// Only shown months load
 	const page = mount(entries);
 	expect(page.loaded).toEqual([["2026-11"]]);
 	pick("time", "in October");
@@ -367,7 +362,7 @@ test("every choice shows how many entries it would give with the other blanks as
 	expect(tallyText()).toBe("5 of 6 entries");
 	expect(document.querySelector(".search__count b")?.textContent).toBe("5");
 
-	// October's paper is out of this month.
+	// October's paper is out
 	blank("subject").click();
 	expect(countOf("Ethics of AI")).toBe("1");
 	expect(word("red teaming").disabled).toBe(true);
@@ -378,7 +373,6 @@ test("every choice shows how many entries it would give with the other blanks as
 	expect(countOf("ACL 2026")).toBe("2");
 	expect(word("ICML 2026").disabled).toBe(true);
 
-	// Any time gives them entries.
 	pick("time", "any time");
 	blank("subject").click();
 	expect(word("red teaming").disabled).toBe(false);
@@ -390,7 +384,6 @@ test("every choice shows how many entries it would give with the other blanks as
 		"1",
 	]);
 
-	// Counts follow the other blanks.
 	pick("kind", "papers");
 	blank("venue").click();
 	expect(countOf("any venue")).toBe("5");
@@ -408,7 +401,6 @@ test("the current month is drawn as a choice already made, and Reset shows only 
 	pick("kind", "papers");
 	expect(set()).toEqual(["kind", "time"]);
 	expect(reset()).not.toBeNull();
-	// Back where it started.
 	pick("kind", "everything");
 	expect(set()).toEqual(["time"]);
 	expect(reset()).toBeNull();
@@ -459,19 +451,16 @@ test("typing in the subject box lists the topics and keywords that contain the t
 	expect(document.querySelector(".search__none")?.textContent).toBe(
 		"No topic or keyword matches.",
 	);
-	// Nothing changed.
 	expect(page.changes).toHaveLength(changes);
 	expect(sentenceText()).toContain("about any subject");
 	expect(tallyText()).toBe("5 of 6 entries");
 
-	// Enter picks and closes.
 	type("ethics");
 	box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
 	expect(sentenceText()).toContain("about Ethics of AI");
 	expect(page.panel().hidden).toBe(true);
 	expect(page.changes).toHaveLength(changes + 1);
 });
-// The owner's page over `entries`, nothing read.
 async function openOwnerPage(entries: ReturnType<typeof paperEntry>[]) {
 	vi.useFakeTimers({ toFake: ["Date"] });
 	vi.setSystemTime(new Date("2026-09-27T05:00:00Z"));
@@ -528,14 +517,13 @@ test("a topic or keyword under a paper adds itself to the subject and keeps the 
 		paperEntry("2609.00003", "P3", openalex("Adversarial Robustness")),
 		{ id: "news:n", type: "news", title: "N" },
 	]);
-	// The topic, and 5 keywords; news has none.
+	// Topic, 5 keywords; news none
 	expect(about("arxiv:2609.00001")).toEqual([
 		"Topics (OpenAlex): Adversarial Robustness",
 		"Keywords (OpenAlex): jailbreak detection, monitoring, one, two, three",
 	]);
 	expect(document.querySelector('[id="news:n"] .entry__about')).toBeNull();
 
-	// Picked blanks stay.
 	pick("kind", "papers");
 	pick("read", "unread");
 	const place = vi.fn();
@@ -551,10 +539,9 @@ test("a topic or keyword under a paper adds itself to the subject and keeps the 
 		"Show me papers about jailbreak detection from any venue, this month, unread.",
 	);
 	expect(shownIds()).toEqual(["arxiv:2609.00001", "arxiv:2609.00002"]);
-	// The page scrolls by how far the paper moved.
 	expect(place).toHaveBeenCalledWith(0, -180);
 
-	// Pressed under every paper that has it.
+	// Pressed under every such paper
 	const pressed = () =>
 		[...document.querySelectorAll('[aria-pressed="true"][data-subject]')].map(
 			(one) => `${one.closest("article")?.id} ${one.textContent}`,
@@ -573,7 +560,7 @@ test("a topic or keyword under a paper adds itself to the subject and keeps the 
 		"arxiv:2609.00003",
 	]);
 	expect(pressed()).toHaveLength(4);
-	// A held one changes nothing.
+	// Held one changes nothing
 	subjectButton("arxiv:2609.00001", "Adversarial Robustness").click();
 	expect(sentenceText()).toContain(
 		"about jailbreak detection or Adversarial Robustness",
@@ -593,7 +580,7 @@ test("security: topic and keyword names under a paper are drawn as text, never a
 		`Keywords (OpenAlex): ${keywordName}`,
 	]);
 	expect(lines?.innerHTML).toContain("&lt;img src=x onerror=alert(1)&gt;");
-	// Clicked, it joins the sentence as text too.
+	// Click adds it to sentence
 	subjectButton("arxiv:2609.00001", topicName).click();
 	expect(sentenceText()).toContain(`about ${topicName}`);
 	expect(
@@ -626,7 +613,7 @@ test("on a wide window the choices open beside the sidebar, so the sentence and 
 	page.root.getBoundingClientRect = rect({ top: 120 });
 	blank("subject").click();
 	const style = page.panel().style;
-	// Level with the sentence, 16px from the sidebar.
+	// 16px from the sidebar
 	expect([
 		style.getPropertyValue("--search-left"),
 		style.getPropertyValue("--search-top"),
@@ -639,7 +626,6 @@ test("on a wide window the choices open beside the sidebar, so the sentence and 
 		"search-choices-title",
 	);
 
-	// The head's count follows changes.
 	expect(document.querySelector(".search__count b")?.textContent).toBe("5");
 	word("Ethics of AI").click();
 	expect(page.panel().hidden).toBe(false);
@@ -648,7 +634,6 @@ test("on a wide window the choices open beside the sidebar, so the sentence and 
 		"about Ethics of AI",
 	);
 
-	// It follows a scroll.
 	page.root.getBoundingClientRect = rect({ top: 40 });
 	window.dispatchEvent(new Event("scroll"));
 	expect(style.getPropertyValue("--search-top")).toBe("40px");
@@ -656,7 +641,6 @@ test("on a wide window the choices open beside the sidebar, so the sentence and 
 	window.dispatchEvent(new Event("scroll"));
 	expect(style.getPropertyValue("--search-top")).toBe("16px");
 
-	// Narrow places nothing.
 	const narrow = mount(ENTRIES);
 	blank("kind").click();
 	expect(narrow.panel().style.getPropertyValue("--search-left")).toBe("");
@@ -674,13 +658,11 @@ test("on a phone the choices open in a sheet that holds the count, and keeps foc
 	expect(document.querySelector<HTMLElement>(".search__backdrop")?.hidden).toBe(
 		false,
 	);
-	// Focus enters the sheet, not the box.
 	expect(panel.contains(document.activeElement)).toBe(true);
 	expect(document.activeElement).not.toBe(
 		document.querySelector(".search__box"),
 	);
 
-	// Tab wraps both ways.
 	const focusable = [
 		...panel.querySelectorAll<HTMLElement>("button:not(:disabled), input"),
 	];
@@ -702,7 +684,6 @@ test("on a phone the choices open in a sheet that holds the count, and keeps foc
 	press(true);
 	expect(document.activeElement).toBe(last);
 
-	// Escape and Done close it.
 	document.dispatchEvent(
 		new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
 	);
@@ -735,7 +716,7 @@ test("accessibility: each blank is named for what it filters, single-choice pane
 	blank("kind").click();
 	expect(blank("kind").getAttribute("aria-expanded")).toBe("true");
 
-	// Radios: the one made is the tab stop.
+	// Radios: chosen one tabbable
 	const group = document.querySelector('[role="radiogroup"]');
 	expect(group?.getAttribute("aria-label")).toBe("Kind");
 	const radios = [
@@ -764,7 +745,6 @@ test("accessibility: each blank is named for what it filters, single-choice pane
 		new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }),
 	);
 	expect(document.activeElement).toBe(radios[2]);
-	// The count is the description.
 	expect(
 		radios.map(
 			(one) =>
@@ -778,11 +758,9 @@ test("accessibility: each blank is named for what it filters, single-choice pane
 			document.querySelector('[role="radiogroup"]')?.getAttribute("aria-label"),
 		).toBe(name === "time" ? "Time" : "Venue");
 	}
-	// Toggles are pressed or not.
 	blank("subject").click();
 	expect(word("Ethics of AI").getAttribute("aria-pressed")).toBe("false");
 
-	// The count is spoken once it settles.
 	const live = document.querySelector(".search__tally + [aria-live]");
 	expect(live?.getAttribute("aria-live")).toBe("polite");
 	pick("kind", "papers");
@@ -805,7 +783,7 @@ test("security: topic, keyword and venue names from the search file are drawn as
 			venue: venueName,
 		}),
 	]);
-	// No element comes from a name: open, closed, and in the sentence.
+	// Names never become elements
 	const noMarkup = () => {
 		expect(page.root.querySelectorAll("img, script, iframe")).toHaveLength(0);
 		expect(
@@ -845,7 +823,6 @@ test("a page whose search file is not the search shape offers no topics, keyword
 	expect(labels()).toEqual(["any subject"]);
 	blank("venue").click();
 	expect(labels()).toEqual(["any venue"]);
-	// The Feed still shows entries.
 	expect(document.querySelectorAll("main article")).toHaveLength(1);
 	expect(tallyText()).toBe("1 of 1 entries");
 });

@@ -1,5 +1,3 @@
-// The owner routes' reads: the whole site's state for the owner's page, and the notes of a few entries for the
-// connector. Every statement's cost goes to `count`, as push does, for the request's log line.
 import type {
 	Comment,
 	CommentAuthor,
@@ -16,11 +14,9 @@ import { MAX_BOUND_VALUES, type QueryCost, runBatch } from "../d1.ts";
 
 type Row = Record<string, unknown>;
 
-// The takeaways columns, as takeawayOf reads a row.
 const TAKEAWAY_COLUMNS =
 	"id, entry_id, takeaway, recall_question, created, edited, source";
 
-// A takeaways row as the protocol's Takeaway.
 function takeawayOf(row: Row): Takeaway {
 	return {
 		id: String(row.id),
@@ -32,7 +28,6 @@ function takeawayOf(row: Row): Takeaway {
 	};
 }
 
-// A read_state row as the entry's read mark.
 function readMarkFromRow(row: Row): ReadMark {
 	return {
 		depth: row.depth as ReadMark["depth"],
@@ -40,7 +35,6 @@ function readMarkFromRow(row: Row): ReadMark {
 	};
 }
 
-// A feedback row as the entry's Dislike, OK or Like.
 function feedbackFromRow(row: Row): FeedbackMark {
 	return {
 		mark: row.mark as FeedbackMark["mark"],
@@ -48,7 +42,6 @@ function feedbackFromRow(row: Row): FeedbackMark {
 	};
 }
 
-// A tags row's tags that are on, set on `tags`.
 function addTagFromRow(tags: Tags, row: Row): void {
 	if (row.to_read) {
 		tags.toRead = true;
@@ -58,7 +51,6 @@ function addTagFromRow(tags: Tags, row: Row): void {
 	}
 }
 
-// A threads row as a thread with no comments yet.
 function threadFromRow(row: Row): SiteThread {
 	return {
 		id: String(row.id),
@@ -70,7 +62,6 @@ function threadFromRow(row: Row): SiteThread {
 	};
 }
 
-// A comments row as a comment; `idColumn` is the column that holds the comment's id (a join names it comment_id).
 function commentFromRow(row: Row, idColumn: "id" | "comment_id"): Comment {
 	return {
 		id: String(row[idColumn]),
@@ -81,9 +72,6 @@ function commentFromRow(row: Row, idColumn: "id" | "comment_id"): Comment {
 	};
 }
 
-// GET state: every read mark, tag, like or dislike, thread with its comments, and takeaway (newest first), in the
-// shapes of shared/owner-protocol.ts. Seven reads in one batch, so the answer is one moment's state. Threads and
-// comments come back in the order they were stored (rowid): a thread's replies oldest first, as the page sent them.
 export async function readState(
 	db: D1Database,
 	count: (cost: QueryCost) => void,
@@ -126,7 +114,6 @@ export async function readState(
 		throw new Error("D1 answered fewer statements than it was given");
 	}
 
-	// Objects without a prototype, so an entry id like "__proto__" stays an ordinary key.
 	const state: OwnerState = {
 		read: Object.create(null),
 		tags: Object.create(null),
@@ -161,7 +148,6 @@ export async function readState(
 		addTagFromRow(tags, row);
 		state.tags[String(row.entry_id)] = tags;
 	}
-	// Threads by id, each added to its entry's list in stored order; then each comment to its thread.
 	const threads = new Map<string, SiteThread>();
 	for (const row of threadRows.results) {
 		const thread = threadFromRow(row);
@@ -184,10 +170,6 @@ export async function readState(
 	return state;
 }
 
-// What the owner made of each of `ids`, for the connector's search and get_digest: one batch through the tables' primary
-// keys and the threads_entry and takeaways_entry indexes, at most MAX_BOUND_VALUES ids a statement, so it reads only
-// these entries' rows. An entry with no mark, tag, like, thread or takeaway is left out of the map. Threads and their
-// comments come in stored order, takeaways newest first.
 export async function notesFor(
 	db: D1Database,
 	ids: string[],
@@ -197,8 +179,6 @@ export async function notesFor(
 	if (ids.length === 0) {
 		return notes;
 	}
-	// Five statements a chunk of ids: read marks, tags, likes and dislikes, threads with their comments, then takeaways
-	// through takeaways_entry, newest first.
 	const statements: D1PreparedStatement[] = [];
 	for (let start = 0; start < ids.length; start += MAX_BOUND_VALUES) {
 		const chunk = ids.slice(start, start + MAX_BOUND_VALUES);
@@ -236,7 +216,6 @@ export async function notesFor(
 	}
 	const answers = await runBatch(db, statements, count);
 
-	// The notes of one entry, made empty the first time it is named.
 	const noteOf = (id: string) => {
 		let note = notes.get(id);
 		if (note === undefined) {
@@ -281,7 +260,6 @@ export async function notesFor(
 		for (const row of feedbackRows.results) {
 			noteOf(String(row.entry_id)).feedback = feedbackFromRow(row);
 		}
-		// One row per comment, or one with no comment for a highlight that holds none.
 		for (const row of threadRows.results) {
 			const id = String(row.id);
 			let thread = threads.get(id);

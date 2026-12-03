@@ -1,5 +1,4 @@
-// Print the files scripts/deploy/build-site.ts builds for the studies on stdin (one Study per line) as JSON: each file's
-// path under the page's folder and its text. The jsdom tests run this as a program, since jsdom's URL is not Node's.
+// Program, since jsdom's URL differs
 import { readFileSync } from "node:fs";
 import { studyFiles } from "../../scripts/deploy/build-site.ts";
 

@@ -1,7 +1,4 @@
-// Link papers to published versions.
-// Usage: node scripts/scout/proceedings/camera-ready.ts <digests file>         today's papers, venue or not
-//        node scripts/scout/proceedings/camera-ready.ts <digests file> --all   every paper with a venue and none yet
-// Tests set INTERESTS_FILE, PROCEEDINGS_BASE.
+// Link papers to published versions
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
@@ -37,7 +34,6 @@ export type ProceedingsFormat =
 	| "oai-pmh"
 	| "crossref";
 
-// One listed proceedings paper.
 export type PublishedPaper = {
 	title: string;
 	authors: string[];
@@ -78,7 +74,6 @@ function bibField(entry: string, name: string) {
 		.trim();
 }
 
-// "Surname, Given and ..." as names.
 function bibAuthors(field: string) {
 	return field
 		.split(/\s+and\s+/)
@@ -107,7 +102,6 @@ function readBib(body: string) {
 	return papers;
 }
 
-// Proceedings sites' paper lists.
 function readListing(body: string, fileUrl: string) {
 	const papers: PublishedPaper[] = [];
 	const item =
@@ -127,7 +121,7 @@ function readListing(body: string, fileUrl: string) {
 	return papers;
 }
 
-// PoPETs: title link, then italic authors.
+// Title link, then italic authors
 function readPopets(body: string, fileUrl: string) {
 	const papers: PublishedPaper[] = [];
 	const item =
@@ -148,7 +142,6 @@ function readPopets(body: string, fileUrl: string) {
 	return papers;
 }
 
-// Dublin Core records over OAI-PMH.
 function readOai(body: string) {
 	const papers: PublishedPaper[] = [];
 	for (const record of body.split("<record>").slice(1)) {
@@ -174,7 +167,6 @@ function readOai(body: string) {
 	return papers;
 }
 
-// Crossref works, as doi.org links.
 function readCrossref(body: string) {
 	let answer: unknown;
 	try {
@@ -257,7 +249,7 @@ export function matchPublished(
 	);
 }
 
-// "ACL 2026 Findings" -> "ACL Findings 2026".
+// Put the year last
 function editionOf(venue: string) {
 	const year = venue.match(/\b(?:19|20)\d\d\b/)?.[0];
 	if (year === undefined) return null;
@@ -265,7 +257,6 @@ function editionOf(venue: string) {
 	return `${name} ${year}`;
 }
 
-// Its proceedings' site, or doi.org.
 function isPublishedAddress(url: string, fileUrl: string) {
 	const page = URL.parse(url);
 	const file = URL.parse(fileUrl);
@@ -276,7 +267,6 @@ function isPublishedAddress(url: string, fileUrl: string) {
 	return page.host === file.host;
 }
 
-// Crossref works in one container.
 function inContainer(body: string, container: string) {
 	let answer: unknown;
 	try {
@@ -295,10 +285,8 @@ function inContainer(body: string, container: string) {
 	return JSON.stringify(answer);
 }
 
-// A paper to link; its edition is null when it names no venue.
 type Target = { entry: JsonObject; index: number; edition: string | null };
 
-// Today's papers, venue or not, and with --all every paper with a venue, none yet.
 function targetsIn(read: DigestsFile, all: boolean) {
 	const today = jakartaToday();
 	const targets: Target[] = [];
@@ -321,7 +309,6 @@ function targetsIn(read: DigestsFile, all: boolean) {
 
 const WAIT_DAYS = 8 * 7;
 
-// Venue papers added over 8 weeks ago that still have no published version.
 function overdueIn(read: DigestsFile) {
 	const limit = Date.parse(jakartaToday()) - WAIT_DAYS * 86_400_000;
 	const overdue: string[] = [];
@@ -338,7 +325,6 @@ function overdueIn(read: DigestsFile) {
 	return overdue;
 }
 
-// The DOI on a PoPETs paper's own page.
 async function popetsDoi(pageUrl: string) {
 	const page = await fetchText(pageUrl, "PETS");
 	if (page.text === undefined) return undefined;
@@ -374,7 +360,7 @@ async function main(args: string[]) {
 	const unnamed = new Set<string>();
 	const unread = new Set<string>();
 	const changed = new Set<number>();
-	// One fetch and parse per file.
+	// One fetch per file
 	const listed = new Map<string, Promise<PublishedPaper[] | null>>();
 	let crossrefTurn: Promise<unknown> = Promise.resolve();
 	const fetchInTurn = (url: string, line: ProceedingsLine) => {

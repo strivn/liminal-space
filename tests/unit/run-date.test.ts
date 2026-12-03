@@ -1,13 +1,9 @@
-// Unit tests for scripts/lib/run-date.ts: runDateProblem(value, today), the --date rule digests.ts, arxiv.ts, search.ts and
-// surprise.ts share. Each test is named after what the --date scenarios of the features say.
-
 import assert from "node:assert/strict";
 import { test, vi } from "vitest";
 import type * as RunDate from "../../scripts/lib/run-date.ts";
 
 const SCRIPT = new URL("../../scripts/lib/run-date.ts", import.meta.url);
 
-// The three refusals, as the contract writes them.
 const MALFORMED = "--date must be YYYY-MM-DD";
 const AFTER_TODAY = "--date is after today";
 const TOO_EARLY = "--date is more than 7 days before today";
@@ -45,7 +41,6 @@ test("A --date 8 days before today is refused", async () => {
 	assert.equal(runDateProblem("2025-10-12", "2026-10-12"), TOO_EARLY);
 });
 
-// Today is 3 October, so 7 days back is 26 September, across the month's end.
 test("The 7 days count back across a month's end", async () => {
 	const { runDateProblem }: typeof RunDate = await import(SCRIPT.href);
 	assert.equal(runDateProblem("2026-09-26", "2026-10-03"), null);

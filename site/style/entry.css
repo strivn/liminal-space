@@ -1,4 +1,3 @@
-/* An entry: the kicker and the meta line, then the text with the icon rail to its right. */
 .entry {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) 78px;
@@ -12,7 +11,7 @@
 	overflow-wrap: break-word;
 }
 
-/* display: grid above outranks the browser's own [hidden] rule, so a filtered-out entry needs its own. */
+/* display outranks [hidden] */
 .entry[hidden] {
 	display: none;
 }
@@ -29,8 +28,6 @@
 section.day > h2 + .entry {
 	border-top: 0;
 }
-/* While the tag filter hides entries and days, the first entry shown under today's heading still has no hairline,
-   the first older day shown keeps the space above it and the last one its hairline below. */
 section.day > .entry:nth-child(1 of .entry:not([hidden])) {
 	border-top: 0;
 }
@@ -40,7 +37,7 @@ details.day:nth-child(1 of details.day:not([hidden])) {
 details.day:nth-last-child(1 of details.day:not([hidden])) {
 	border-bottom: 1px solid var(--border);
 }
-/* The paragraphs' default margins go; :where() gives the reset no weight, so a class's own margin wins over it. */
+/* :where() carries no specificity */
 :where(.entry) p {
 	margin: 0;
 }
@@ -64,8 +61,6 @@ details.day:nth-last-child(1 of details.day:not([hidden])) {
 .entry__abstract {
 	margin-top: 8px;
 }
-/* A paper's OpenAlex lines under its abstract: the secondary text colour at the abstract's weight; the topic or keyword
-   the Search sentence holds is in the text colour with a solid accent underline. */
 .entry__about {
 	margin-top: 10px;
 	font-size: 13px;
@@ -102,7 +97,6 @@ details.day:nth-last-child(1 of details.day:not([hidden])) {
 .small-caps {
 	font-variant-caps: small-caps;
 }
-/* A paper's other links (Code, ...) and a news item's links, after the figure. */
 .entry__links {
 	display: flex;
 	flex-wrap: wrap;
@@ -111,17 +105,6 @@ details.day:nth-last-child(1 of details.day:not([hidden])) {
 	font-size: 14px;
 	line-height: 20px;
 }
-/* The icon rail: two columns 6px apart, centred on each other. Each group sits on a pill band in the surface colour,
-   reaching 6px past its first and last button;
-   buttons 2px apart in a band, bands 8px apart in a column.
-   While its entry is in view the rail stays centred on the window's middle (sticky at both edges, centred in its
-   cell), but never leaves its grid cell, the row of the entry's text: no higher than the text's top, no lower than
-   its bottom. An entry whose text is shorter than the rail is as tall as the rail.
-   Sticky can't centre on its own height, so the height is written out from the taller, left column: a band of n
-   buttons is 34px * n + 10px, four bands with three 8px gaps make 34px * n + 64px. Its n is 6 for a news item, article
-   or report, 8 for a paper, and the comment count adds one below 1386px when it shows.
-   z-index 1 keeps it above the comment cards, which come later in the page, so a label sliding right isn't hidden
-   under them. */
 .entry__rail {
 	--rail-left: 6;
 	--rail-count: 0;
@@ -157,8 +140,6 @@ details.day:nth-last-child(1 of details.day:not([hidden])) {
 	border-radius: 999px;
 	background: var(--surface);
 }
-/* The hairline between OK and Like: 16px long, centred in the 2px gap above Like, so it takes no room; half-way between
-   the grey text and the band, so it shows on the band in both themes. */
 .entry__rail-group--divided > .rail-button:nth-child(2)::after {
 	content: "";
 	position: absolute;
@@ -170,7 +151,6 @@ details.day:nth-last-child(1 of details.day:not([hidden])) {
 	pointer-events: none;
 }
 
-/* Surprise: a kicker (Salience: 12/16, 600, +2px, uppercase, grey). A label, not emphasis. */
 .entry__kicker {
 	margin-bottom: 4px;
 	font-size: 12px;
@@ -180,7 +160,6 @@ details.day:nth-last-child(1 of details.day:not([hidden])) {
 	text-transform: uppercase;
 	color: var(--text-secondary);
 }
-/* Journal reference and comments: arXiv's own words, quiet. */
 .entry__venue {
 	font-size: 14px;
 	line-height: 20px;
@@ -189,13 +168,9 @@ details.day:nth-last-child(1 of details.day:not([hidden])) {
 .entry__description {
 	margin-top: 8px;
 }
-/* A paper's Figure 1 after its abstract. The browser's default figure margin is 40px each side; here the figure
-   takes the column's full width, and its caption is quiet like the byline. */
 .entry__figure {
 	margin: 16px 0 0;
 }
-/* Every figure is as wide as the text, whatever its own size; its width and height attributes keep its proportions
-   and reserve its space before it loads. */
 .entry__figure img {
 	display: block;
 	width: 100%;
@@ -211,7 +186,6 @@ details.day:nth-last-child(1 of details.day:not([hidden])) {
 .entry__figure-link {
 	display: block;
 }
-/* A news item's source icon before its title: as tall as a capital letter, a little apart from the first word. */
 .entry__icon {
 	height: 0.9em;
 	width: 0.9em;
@@ -219,8 +193,7 @@ details.day:nth-last-child(1 of details.day:not([hidden])) {
 	vertical-align: -0.1em;
 	object-fit: contain;
 }
-/* In the dark theme an icon sits on a light tile: some are black marks on a transparent background (LessWrong's star,
-   OpenAI's knot) and would vanish on the dark page. */
+/* Light tile under black icons */
 @media (prefers-color-scheme: dark) {
 	.entry__icon,
 	.entry__preprint-icon {
@@ -230,10 +203,7 @@ details.day:nth-last-child(1 of details.day:not([hidden])) {
 		box-sizing: content-box;
 	}
 }
-/* arXiv's logomark after a paper's title: as tall as a capital letter, a little apart from the last word. */
-/* The arXiv mark is about 12 by 16px; its padding makes the link a 24px target (WCAG 2.5.8). The left padding is the
-   6px after the title's last letter, and the other sides' negative margins take their padding back, so the mark sits
-   where it did. */
+/* 24px target (WCAG 2.5.8) */
 .entry__arxiv,
 .entry__preprint {
 	display: inline-block;
@@ -246,15 +216,12 @@ details.day:nth-last-child(1 of details.day:not([hidden])) {
 	height: 0.9em;
 	width: auto;
 }
-/* Another preprint server's stored icon in place of arXiv's logomark: as tall as a capital letter. */
 .entry__preprint-icon {
 	height: 0.9em;
 	width: 0.9em;
 	object-fit: contain;
 }
-/* The conference mark between the title and the preprint's logo: the logomark's height, in the secondary text colour
-   so it follows the theme. It is a link, so its padding makes it a 24px target (WCAG 2.5.8) and the negative margins
-   take the padding back: the mark sits 6px after the title's last letter. */
+/* 24px target (WCAG 2.5.8) */
 .entry__conference {
 	display: inline-block;
 	padding: 5px;
@@ -273,13 +240,11 @@ details.day:nth-last-child(1 of details.day:not([hidden])) {
 	stroke-linejoin: round;
 }
 
-/* Display math scrolls inside its own box rather than widening the page. */
 .katex-display {
 	overflow-x: auto;
 	overflow-y: hidden;
 }
 
-/* Links are always underlined; titles stay in text colour so a list of them doesn't shout. */
 a {
 	color: var(--link);
 	font-weight: 500;
@@ -289,22 +254,17 @@ a {
 a:hover {
 	color: var(--link-hover);
 }
-/* A title's underline is red; its words stay ink. */
 .entry__title a {
 	color: var(--text);
 	font-weight: 600;
 	text-decoration-color: var(--accent);
 }
-/* A title's words, and an address linked in the text, can be selected for a comment. A mouse drag in a link selects nothing in Chrome unless the link
-   has both draggable="false" (set in site/page/) and user-select: text (measured: either alone selects nothing). */
+/* Link selection needs user-select: text */
 .entry__title a,
 .text-link {
 	user-select: text;
 }
 
-/* The Highlight and Comment buttons beside a selection, each word with its 16px Lucide icon before it, as in the
-   touch screen's bar: Salience's ghost button (a grey outline, 3:1 or more on the page) and, for Comment, its primary
-   button (below). The rail's Discuss link has the .discuss class too; .rail-button below overrides its look. */
 .discuss,
 .highlight-float,
 .comment-float {
@@ -336,7 +296,6 @@ a:hover {
 .highlight-float:hover {
 	background: var(--surface);
 }
-/* Discuss is a link: no underline, and the text's colour. */
 .discuss {
 	color: var(--text);
 	text-decoration: none;
@@ -344,10 +303,6 @@ a:hover {
 .discuss:hover {
 	color: var(--text);
 }
-/* The icon rail's buttons: a round 32px target around a 20px Lucide icon, quiet until hovered. After .discuss, so
-   Discuss in the rail drops the outlined look. Three layers, kept inside the button by isolation: the word's label
-   (z-index -1), the square's own background (::before, 0), the icon (1), so the label slides out from behind the
-   square. The comment count shows its number in the square and has no label. */
 .rail-button {
 	position: relative;
 	isolation: isolate;
@@ -387,24 +342,16 @@ a:hover {
 .rail-button:hover {
 	color: var(--text);
 }
-/* On its band, which is the surface colour, a hovered button takes the border grey. */
 .rail-button:hover::before,
 .rail-button:focus-visible::before {
 	background: var(--border);
 }
-/* A pressed toggle is filled hovered or not: the text colour, its icon in the page's colour.
-   The fill is on the button and on its square, which lies over the label, so the label slides out from behind a
-   whole square. */
 .toggle[aria-pressed="true"],
 .toggle[aria-pressed="true"]::before,
 .toggle[aria-pressed="true"]:hover::before {
 	background: var(--pressed);
 	color: var(--on-pressed);
 }
-/* A rail button's word, shown while it is hovered or focused: it slides out from behind the icon, starting at the
-   button's centre, to the left: from the left column over the text, and from the right column below 1386px, where
-   the rail is near the window's edge. From the right column at 1386px and wider it slides right (below). Hidden, it
-   takes no part in what shows: visibility switches off once the slide back has run. */
 .rail-label {
 	position: absolute;
 	top: 50%;

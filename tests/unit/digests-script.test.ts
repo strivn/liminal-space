@@ -1,7 +1,3 @@
-// Unit tests for the program scripts/digests/digests.ts (status, add, check), run as the scout runs it, on files in a folder of
-// the test's own. The checks each command makes are tested through their exports in digests.test.ts; these tests run
-// the program itself: what it writes, prints and leaves alone, and its exit code. One add call carries many entries that
-// each go their own way; the commands that write nothing run side by side.
 import { execFile } from "node:child_process";
 import {
 	lstatSync,
@@ -36,7 +32,6 @@ afterAll(() => {
 
 type Result = { code: number; stdout: string; stderr: string };
 
-// digests.ts with the given arguments, in the run's folder, with today set.
 async function digests(
 	args: string[],
 	script: string = SCRIPT.pathname,
@@ -54,7 +49,6 @@ async function digests(
 	}
 }
 
-// A news entry as an items file holds it; n picks its address.
 function news(n: number | string, extra: Record<string, unknown> = {}) {
 	return {
 		type: "news",
@@ -67,12 +61,10 @@ function news(n: number | string, extra: Record<string, unknown> = {}) {
 	};
 }
 
-// A news entry as the digests file holds it.
 function storedNews(n: number | string, extra: Record<string, unknown> = {}) {
 	return { id: `url:https://example.com/news/${n}`, ...news(n, extra) };
 }
 
-// A paper as the digests file holds it.
 function paper(n: number) {
 	const id = `2601.${String(n).padStart(5, "0")}`;
 	return {
@@ -88,14 +80,12 @@ function paper(n: number) {
 	};
 }
 
-// One digest line as the scripts write it, ending in a line break.
 function line(date: string, entries: unknown[]) {
 	return `digest(${JSON.stringify({ date: date, entries: entries })});\n`;
 }
 
 const OLD_LINE = line("2026-10-01", [paper(1)]);
 
-// A file in the run's folder holding `content`; its path.
 function fileWith(name: string, content: string | object) {
 	const file = join(folder, name);
 	if (typeof content === "string") {
@@ -106,7 +96,6 @@ function fileWith(name: string, content: string | object) {
 	return file;
 }
 
-// The entries of every line a digests file holds after its first, each line with its date.
 function addedLines(file: string) {
 	return readFileSync(file, "utf8")
 		.trimEnd()
@@ -196,6 +185,28 @@ describe("add", () => {
 		]);
 	});
 
+	test("an added item carrying its own ad hoc mark is refused unless the add was asked for as ad hoc", async () => {
+		const marked = news(1, { ad_hoc: true });
+		const file = fileWith("digests.js", OLD_LINE);
+		const items = fileWith("items.json", [marked, news(2)]);
+
+		const plain = await digests(["add", file, items]);
+		expect(plain.code).toBe(1);
+		expect(plain.stderr).toContain("refused https://example.com/news/1");
+		expect(plain.stderr).toContain("ad_hoc");
+		expect(addedLines(file)[0]?.entries).toEqual([
+			{ id: "url:https://example.com/news/2", ...news(2) },
+		]);
+
+		const asked = await digests(["add", file, items, "--ad-hoc"]);
+		expect(asked.code).toBe(0);
+		expect(addedLines(file)[1]?.entries[0]).toEqual({
+			id: "url:https://example.com/news/1",
+			...news(1),
+			ad_hoc: true,
+		});
+	});
+
 	test("add skips and names entries already in the file, adds the rest under today's date, and exits 0", async () => {
 		const file = fileWith(
 			"digests.js",
@@ -245,24 +256,21 @@ describe("add", () => {
 	});
 });
 
-// A command that writes nothing: its arguments (FILE and ITEMS stand for the files it is given), what the files hold,
-// the exit code and what it prints. `unchanged` names the file that must stay as it was.
 type Row = {
 	name: string;
 	args: string[];
-	digests?: string | null; // the digests file's content; null for none
+	digests?: string | null;
 	items?: string | object;
 	code: number;
 	stdout?: string[];
 	stderr?: string[];
-	never?: string[]; // text that must appear in neither stream
+	never?: string[];
 };
 
 const SECRET_LINE = `${OLD_LINE}SECRET-7f3a(not a digest)\n`;
 const ITEMS_OK = [news(1)];
 
 const ROWS: Row[] = [
-	// a --date that can't be filled in is refused before the file is read (a file that doesn't load would be named first)
 	{
 		name: "add --date after today",
 		args: ["add", "--date", "2026-10-21", "FILE", "ITEMS"],
@@ -296,7 +304,6 @@ const ROWS: Row[] = [
 		code: 1,
 		stderr: ["--date must be YYYY-MM-DD"],
 	},
-	// a line that doesn't load is named by its number and never quoted
 	{
 		name: "add on a line that doesn't load",
 		args: ["add", "FILE", "ITEMS"],
@@ -322,7 +329,6 @@ const ROWS: Row[] = [
 		stderr: ["line 2"],
 		never: ["SECRET-7f3a"],
 	},
-	// an items file that can't be used
 	{
 		name: "an items file that is not JSON",
 		args: ["add", "FILE", "ITEMS"],
@@ -344,7 +350,6 @@ const ROWS: Row[] = [
 		code: 1,
 		stderr: ["doesn't exist"],
 	},
-	// check names every line it can't accept
 	{
 		name: "check on two bad lines",
 		args: ["check", "FILE"],
@@ -394,7 +399,6 @@ const ROWS: Row[] = [
 		code: 0,
 		stdout: ["ok: 1 lines, 3 entries\n"],
 	},
-	// status
 	{
 		name: "status counts today's papers, not the ad hoc ones",
 		args: ["status", "FILE"],
@@ -425,7 +429,6 @@ const ROWS: Row[] = [
 			"papers today: 2\n",
 		],
 	},
-	// wrong arguments
 	...[
 		[],
 		["status"],

@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-// The owner's Logs view: the scout's runs, each with its log.
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { showScoutLogs } from "../../site/page/scout-logs.ts";
 import { openingView } from "../../site/page/selected.ts";
@@ -14,7 +13,7 @@ import {
 
 beforeEach(() => {
 	vi.useFakeTimers({ toFake: ["Date"] });
-	// 12:00 on Sunday 27 September 2026 in Jakarta.
+	// Sunday noon in Jakarta
 	vi.setSystemTime(new Date("2026-09-27T05:00:00Z"));
 });
 
@@ -116,7 +115,7 @@ test("Neither Selected nor Feed shows the scout's logs", async () => {
 	expect(document.querySelector(".scout-logs")).toBeNull();
 });
 
-// ---- the view's content ----
+// View content
 
 function answering(status: number, body: unknown) {
 	vi.stubGlobal(

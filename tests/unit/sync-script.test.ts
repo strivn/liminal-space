@@ -1,6 +1,3 @@
-// Unit tests for the program scripts/deploy/sync.ts (push, pull, pull --database, count), run as the scout and the workflows
-// run it, against stand-ins for the hosted site and Cloudflare's API on 127.0.0.1. Nothing here contacts a real site.
-// The runs are independent, so they all start together before the tests that read their outcomes.
 import { execFile } from "node:child_process";
 import {
 	existsSync,
@@ -28,8 +25,6 @@ const WORK = mkdtempSync(join(tmpdir(), "liminal-unit-sync-script-"));
 
 type Result = { code: number; stdout: string; stderr: string };
 
-// sync.ts with the given arguments in `dir`; `env` adds to (or, with undefined, removes from) the variables that give
-// it a token and a short retry second.
 async function sync(
 	dir: string,
 	args: string[],
@@ -62,7 +57,6 @@ async function sync(
 	}
 }
 
-// A paper as the scripts write it; n picks its id.
 function paper(n: number) {
 	const id = `2610.${String(n).padStart(5, "0")}`;
 	return {
@@ -78,7 +72,6 @@ function paper(n: number) {
 	};
 }
 
-// One digest line as the scripts write it, ending in a line break.
 function line(date: string, entries: unknown[]) {
 	return `digest(${JSON.stringify({ date: date, entries: entries })});\n`;
 }
@@ -89,7 +82,6 @@ type Push = {
 	entries: { date: string; entry: { id: string } }[];
 };
 
-// A stand-in for the site's push route; `answer` gives the results (or a status) for each request, counting from 1.
 async function pushSite(
 	answer: (
 		entries: Push["entries"],
@@ -122,7 +114,6 @@ async function pushSite(
 	return { url: base, pushes: pushes };
 }
 
-// A stand-in for the site's log route: every body it was sent, each answered 200.
 async function logSite() {
 	const sent: { id: string; date: string; log: string }[] = [];
 	const url = await serve((incoming, out) => {
@@ -143,7 +134,6 @@ const allAdded = (entries: Push["entries"]): PushResult[] =>
 const sentIds = (pushes: Push[]) =>
 	pushes.flatMap((push) => push.entries.map((each) => each.entry.id));
 
-// The hosted site's static files, by path under /data/, and what it was asked; a number answers every request with it.
 type Hosted = { index: unknown; months: Record<string, unknown> };
 
 async function dataSite(files: Hosted | number) {
@@ -182,7 +172,6 @@ function hostedOf(
 	return { index: { months: index }, months: files };
 }
 
-// A stand-in for Cloudflare's D1 query API: the rows of `database` by the statement asked; what it was asked.
 type Database = {
 	entries: { id: string; date: string; json: string }[];
 	reads?: string[];
@@ -248,7 +237,6 @@ const DATABASE_ENV = {
 	D1_DATABASE_ID: "database-1",
 };
 
-// Five papers dated today, one added ad hoc and one the surprise pick, three news items, and papers dated yesterday.
 const COUNTED = [
 	row(paper(1), TODAY),
 	row(paper(2), TODAY),
@@ -272,8 +260,6 @@ const COUNTED = [
 	...[9, 10, 11, 12].map((n) => row(paper(n), "2026-10-19")),
 ];
 
-// ---- The runs: each makes its own folder and stand-ins, and returns what the tests below check ----
-
 const OLD = line("2026-10-06", [paper(9)]);
 let nextDir = 0;
 function folderFor() {
@@ -286,7 +272,6 @@ function folderFor() {
 type Scenario = () => Promise<Record<string, unknown>>;
 
 const SCENARIOS: Record<string, Scenario> = {
-	// Two lines of 45 entries; the site judges four of them in its own ways and adds the rest.
 	async mixedPush() {
 		const dir = folderFor();
 		const control = { ...paper(5), id: "arxiv:2610.1\u001b[2J" };
@@ -334,7 +319,6 @@ const SCENARIOS: Record<string, Scenario> = {
 			pulled: existsSync(join(dir, "digests.pulled.js")),
 		};
 	},
-	// A push that succeeds, then the same push again.
 	async repeatedPush() {
 		const dir = folderFor();
 		const site = await pushSite(allAdded);
@@ -382,7 +366,6 @@ const SCENARIOS: Record<string, Scenario> = {
 			pulled: existsSync(join(dir, "digests.pulled.js")),
 		};
 	},
-	// A log at the site's limit, and logs one byte over it in ASCII and in two-byte characters.
 	async logSizes() {
 		const site = await logSite();
 		const logs = {
@@ -402,7 +385,6 @@ const SCENARIOS: Record<string, Scenario> = {
 		);
 		return { results: Object.fromEntries(results), sent: site.sent };
 	},
-	// Run ids that aren't a run's own and file names that aren't a log's, each with its file in place.
 	async logCommandLines() {
 		const site = await logSite();
 		const commandLines = [
@@ -427,7 +409,6 @@ const SCENARIOS: Record<string, Scenario> = {
 	},
 	async noConnection() {
 		const dir = folderFor();
-		// A port nothing answers on: a server that listened there is closed again.
 		const closed = http.createServer();
 		await new Promise<void>((resolve) =>
 			closed.listen(0, "127.0.0.1", resolve),
@@ -450,7 +431,6 @@ const SCENARIOS: Record<string, Scenario> = {
 			pulled: existsSync(join(dir, "digests.pulled.js")),
 		};
 	},
-	// Before anything is sent: a line that doesn't load, and each missing token variable.
 	async beforeSending() {
 		const dir = folderFor();
 		const site = await pushSite(allAdded);
@@ -515,7 +495,6 @@ const SCENARIOS: Record<string, Scenario> = {
 			pulled: readFileSync(join(dir, "digests.pulled.js"), "utf8"),
 		};
 	},
-	// An index that names a file the build never writes, or a month file of the wrong shape.
 	async hostedPullBadData() {
 		const bad: Record<string, Hosted> = {
 			"a month file that leaves the data folder": {
@@ -747,7 +726,7 @@ describe("push", () => {
 			expect(missing.stderr).toContain(
 				"ACCESS_SYNC_ID and ACCESS_SYNC_SECRET must both be set",
 			);
-			// The file doesn't load either: had it been read first, that would have been said.
+			// File was never read
 			expect(missing.stderr).not.toContain("doesn't load");
 		}
 		expect(o.requests).toBe(0);

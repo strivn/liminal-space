@@ -1,6 +1,3 @@
-// Unit tests for the program scripts/scout/newsfeed/newsfeed.ts, run as the morning run runs it, against feed servers on 127.0.0.1
-// that serve RSS, Atom and LessWrong GraphQL answers written in the tests. Nothing here contacts a real source. One run
-// reads many sources at once, as the morning run does, and each rule is read off its own source's items.
 import { execFile } from "node:child_process";
 import {
 	existsSync,
@@ -14,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { plainText } from "../../scripts/scout/newsfeed/item.ts";
 import { closeServers, serve } from "./local-server.ts";
 
 const SCRIPT = new URL(
@@ -24,10 +22,8 @@ const run = promisify(execFile);
 const WORK = mkdtempSync(join(tmpdir(), "liminal-unit-newsfeed-"));
 const HOUR_MS = 3600 * 1000;
 
-// A moment `hours` ago.
 const ago = (hours: number) => new Date(Date.now() - hours * HOUR_MS);
 
-// The Asia/Jakarta date of a moment, as YYYY-MM-DD.
 const jakartaDay = (moment: Date) =>
 	moment.toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" });
 
@@ -41,7 +37,7 @@ type Post = {
 	categories?: string[];
 };
 
-// An RSS feed of the posts. A post with no `at` has no date; one with no `link` has no link element.
+// No `at` means no date
 function rss(posts: Post[]) {
 	const items = posts.map((post) => {
 		let xml = `<title>${post.title}</title>`;
@@ -72,7 +68,6 @@ function rss(posts: Post[]) {
 	);
 }
 
-// An Atom feed of the posts.
 function atom(posts: Post[]) {
 	const entries = posts.map((post) => {
 		let xml = `<title>${post.title}</title><link rel="alternate" href="${post.link}"/>`;
@@ -99,7 +94,6 @@ type LessWrongPost = {
 	tags?: string[];
 };
 
-// LessWrong's GraphQL answer for the posts.
 function lesswrong(posts: LessWrongPost[]) {
 	const results = posts.map((post) => ({
 		_id: post.id,
@@ -115,10 +109,9 @@ function lesswrong(posts: LessWrongPost[]) {
 	return JSON.stringify({ data: { posts: { results: results } } });
 }
 
-// One answer of a feed server: its body, status and delay.
 type Answer = { body: string; status?: number; delayMs?: number };
 
-// A server with one path for each name in `answers`; `served` counts the requests, `inFlight` the most at once.
+// Counts requests and concurrency
 async function feeds(answers: Record<string, Answer>) {
 	const state = { served: 0, inFlight: 0, mostInFlight: 0 };
 	const base = await serve((incoming, out) => {
@@ -138,7 +131,6 @@ async function feeds(answers: Record<string, Answer>) {
 
 type Source = Record<string, unknown>;
 
-// A feed source named `name` read from `${base}${path}`.
 function feed(name: string, base: string, path: string, more: Source = {}) {
 	return {
 		name: name,
@@ -149,7 +141,6 @@ function feed(name: string, base: string, path: string, more: Source = {}) {
 	};
 }
 
-// A page source named `name` on the stand-in's `path`, taking its links under /lab/blog/.
 function page(name: string, base: string, path: string) {
 	const host = base.replaceAll(".", "\\.");
 	return {
@@ -161,7 +152,6 @@ function page(name: string, base: string, path: string) {
 	};
 }
 
-// An OpenRouter source named `name` on the stand-in's `path`, keeping Qwen's models.
 function models(name: string, base: string, path: string) {
 	return {
 		name: name,
@@ -172,7 +162,6 @@ function models(name: string, base: string, path: string) {
 	};
 }
 
-// A LessWrong source named `name`, read from the stand-in's `path`.
 function lessWrong(name: string, base: string, path: string, more: Source) {
 	return {
 		name: name,
@@ -194,8 +183,6 @@ type Result = {
 
 let counter = 0;
 
-// newsfeed.ts on the sources, with a digests file holding `digests`; the items file and describe list it wrote, each
-// null for none.
 async function newsfeed(sources: unknown[], digests = ""): Promise<Result> {
 	counter += 1;
 	const dir = join(WORK, `run-${counter}`);
@@ -240,7 +227,6 @@ async function newsfeed(sources: unknown[], digests = ""): Promise<Result> {
 	};
 }
 
-// A digests line holding an entry with this address.
 const digestWith = (url: string) =>
 	`digest(${JSON.stringify({ date: "2026-10-01", entries: [{ id: `url:${url}`, type: "news", title: "Seen", authors: [], published: "2026-10-01", source: "S", url: url }] })});\n`;
 
@@ -251,7 +237,7 @@ const post = (title: string, extra: Partial<Post> = {}): Post => ({
 	...extra,
 });
 
-// A lab's blog page linking to its posts. `day` is a date within the run's window, written as pages write dates.
+// Day within the window
 function blogPage(day: Date) {
 	const written = day.toLocaleDateString("en-US", {
 		month: "short",
@@ -796,4 +782,12 @@ describe("items left for describe.ts", () => {
 		expect(allDescribed.items).toHaveLength(1);
 		expect(allDescribed.describeList).toBeNull();
 	});
+});
+
+test("a feed item whose text is 200,000 unclosed tags is read in under one second", () => {
+	const started = performance.now();
+	const text = plainText(`<p>kept</p>${"<".repeat(200_000)}`);
+
+	expect(performance.now() - started).toBeLessThan(1000);
+	expect(text).toBe(`kept ${"<".repeat(200_000)}`);
 });

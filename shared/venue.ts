@@ -1,4 +1,3 @@
-// A venue as the Search sentence names it: the conference and year, and the track within it.
 export type Venue = { conference: string; track: string; label: string };
 
 const YEAR = /\b20\d\d\b/;

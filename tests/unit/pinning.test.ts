@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-// Reading on a phone (site/page/pinning.ts): which post's title and buttons pin.
 import { afterEach, describe, expect, test, vi } from "vitest";
 import {
 	type PostBox,
@@ -12,7 +11,7 @@ import {
 
 const BAR = 100;
 
-// A post whose box starts at `top` and is `height` tall; its title is 40px high at the top, so its bottom is top + 40.
+// Title is 40px high
 function post(key: string, top: number, height: number): PostBox {
 	return {
 		key: key,
@@ -25,7 +24,7 @@ function post(key: string, top: number, height: number): PostBox {
 
 describe("the post being read", () => {
 	test("no post is being read before any title reaches the bar", () => {
-		// The first title's bottom is at 160, still below the bar's bottom at 100.
+		// Title bottom 160, bar 100
 		const posts = [post("a", 120, 500), post("b", 640, 500)];
 		expect(postBeingRead(posts, BAR)).toBeNull();
 	});
@@ -36,7 +35,7 @@ describe("the post being read", () => {
 	});
 
 	test("a post whose end passed the bar is no longer being read", () => {
-		// The post's title is far above the bar, and its end is at the bar's bottom edge or above it.
+		// Title far above the bar
 		expect(postBeingRead([post("a", -400, 500)], BAR)).toBeNull();
 		expect(postBeingRead([post("a", -500, 500)], BAR)).toBeNull();
 		expect(postBeingRead([post("a", -399, 500)], BAR)).toBe(0);
@@ -49,7 +48,7 @@ describe("the post being read", () => {
 
 	test("the pinned title is pushed up by its post's end", () => {
 		const height = 34;
-		// The end is far below the bar: nothing pushes. The end 10px under the title's slot pushes it up by the rest.
+		// Only a near end pushes
 		expect(pinnedTitleOffset(400, BAR, height)).toBe(0);
 		expect(pinnedTitleOffset(BAR + height, BAR, height)).toBe(0);
 		expect(pinnedTitleOffset(BAR + height - 10, BAR, height)).toBe(-10);
@@ -60,13 +59,13 @@ describe("the post being read", () => {
 describe("the pinned button row", () => {
 	const SCREEN = 956;
 	const ROW = 61;
-	// The pinned row's top edge: the spot where a post's own row takes over.
+	// Own row takes over here
 	const SPOT = SCREEN - ROW;
 
 	test("a long post's row pins while its own row is below the screen", () => {
 		const long = post("a", 0, 3000);
 		expect(pinnedRow(long, long.rowTop, SCREEN, ROW)).toBe(true);
-		// Part of its own row is on screen but still below the pinned spot.
+		// Partly on screen, above spot
 		expect(pinnedRow(long, SPOT + 1, SCREEN, ROW)).toBe(true);
 	});
 
@@ -77,7 +76,7 @@ describe("the pinned button row", () => {
 	});
 
 	test("a short post pins no row", () => {
-		// The title has just gone under the bar, and the whole 480px post, its row too, is already on screen.
+		// Title under bar, post visible
 		const short = post("a", 30, 480);
 		expect(pinnedRow(short, short.rowTop, SCREEN, ROW)).toBe(false);
 		expect(pinnedRow(null, SCREEN + 500, SCREEN, ROW)).toBe(false);
@@ -89,9 +88,9 @@ describe("the pinned button row", () => {
 	});
 
 	test("the pinned row appears without sliding when scrolling back up past the post's own row, or when the post stays the same", () => {
-		// Scrolling up, the post's own row leaves the pinned spot and the pinned row takes its place.
+		// Scrolling up: own row leaves
 		expect(slidesIn(null, "a", SPOT + 1, SCREEN)).toBe(false);
-		// The same post staying pinned is no new post.
+		// Staying pinned is no change
 		expect(slidesIn("a", "a", SCREEN + 400, SCREEN)).toBe(false);
 		expect(slidesIn("a", null, SCREEN + 400, SCREEN)).toBe(false);
 	});
@@ -107,11 +106,10 @@ describe("the pinned title and row in the page", () => {
 		document.head.replaceChildren();
 	});
 
-	// One long post, 3000px tall, whose title is under the bar and whose own row is below the screen; the observer's
-	// callback is returned, as the browser calls it when a post crosses the bar.
+	// Long post; returns observer callback
 	function longPost() {
 		const watchers: (() => void)[] = [];
-		// A reader who asked for less motion: the row appears without sliding in.
+		// Reduced motion: no sliding
 		vi.stubGlobal("matchMedia", () => ({ matches: true }));
 		vi.stubGlobal(
 			"IntersectionObserver",

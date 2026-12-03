@@ -1,6 +1,3 @@
-// Unit tests for what one fetched page can cost describe.ts and where its fetches may go: the description is read from
-// the head only, in time proportional to the page, with no control character; a link to the cloud host's own address
-// is never fetched.
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -14,7 +11,6 @@ const SCRIPT = new URL("../../scripts/scout/web/describe.ts", import.meta.url);
 const NO_NETWORK = new URL("../fixtures/no-network.ts", import.meta.url);
 const run = promisify(execFile);
 
-// A whole page with `headTags` in its head, among tags that are not descriptions.
 function page(headTags: string) {
 	return [
 		"<!doctype html>",

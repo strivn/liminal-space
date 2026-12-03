@@ -1,5 +1,3 @@
-// scripts/scout/web/fetch-guard.ts and scripts/lib/public-address.ts: the output folders fulltext.sh may write to,
-// and the addresses that may be fetched.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -7,7 +5,6 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, test, vi } from "vitest";
 
-// What a name resolves to in these tests; an IP address resolves to itself, as in Node.
 const resolved = vi.hoisted(() => new Map<string, string[]>());
 vi.mock("node:dns/promises", () => ({
 	lookup: async (host: string) =>
@@ -32,7 +29,6 @@ afterEach(() => {
 	}
 });
 
-// A fresh folder of the test's own inside the system's temporary folder, as its real path.
 function tempFolder(): string {
 	const folder = fs.realpathSync(
 		fs.mkdtempSync(path.join(os.tmpdir(), "liminal-guard-")),
@@ -41,7 +37,6 @@ function tempFolder(): string {
 	return folder;
 }
 
-// Ask the guard about an output folder, with TMPDIR set to `tmp`.
 function checkFolder(folder: string, tmp: string) {
 	const run = spawnSync(process.execPath, [GUARD, "folder", folder], {
 		encoding: "utf8",
@@ -80,7 +75,6 @@ test("security: a link in TMPDIR that leads into the repository is refused, nami
 });
 
 test("security: a folder whose name only starts with TMPDIR's is refused", () => {
-	// The repository's own folder stands in for TMPDIR, so its neighbour is in no temporary folder.
 	const run = checkFolder(`${ROOT}-beside`, ROOT);
 	assert.equal(run.code, 1);
 	assert.match(run.stderr, /is not inside TMPDIR or /);

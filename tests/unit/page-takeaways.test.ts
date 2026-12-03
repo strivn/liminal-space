@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
-// The takeaway panel and button on the owner's page, drawn by start() from an in-memory site (site/page/takeaway-board.ts).
-// The page shows times in the computer's zone; the reader's is Jakarta's.
+// Reader's zone is Jakarta
 process.env.TZ = "Asia/Jakarta";
 
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -15,7 +14,7 @@ import {
 
 beforeEach(() => {
 	vi.useFakeTimers({ toFake: ["Date"] });
-	// 23:20 on Sunday 27 September 2026 in Jakarta.
+	// Sunday 23:20 in Jakarta
 	vi.setSystemTime(new Date("2026-09-27T16:20:00Z"));
 });
 

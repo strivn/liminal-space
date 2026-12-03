@@ -1,5 +1,4 @@
-// Add OpenAlex topics to papers.
-// Usage: node scripts/scout/openalex/topics.ts <digests file> [--all]
+// Add OpenAlex topics to papers
 import { setTimeout as sleep } from "node:timers/promises";
 import { isArxivId, normalizeId } from "../../../shared/arxiv-id.ts";
 import { isJsonObject, type JsonObject } from "../../../shared/narrow.ts";
@@ -34,11 +33,9 @@ const PER_PAGE = 50;
 const RECENT_DAYS = 30;
 const SELECT = "title,doi,primary_topic,topics,keywords,locations";
 const ARXIV_DOI_PREFIX = "10.48550/arXiv.";
-// An arXiv paper's address.
 const ARXIV_ADDRESS =
 	/^https?:\/\/(?:www\.)?arxiv\.org\/(?:abs|pdf)\/(.+?)(?:v\d+)?(?:\.pdf)?$/i;
 
-// A paper asked about.
 export type OpenAlexQuestion = { id: string; title: string; doi: string };
 
 // Title without case, TeX, punctuation.
@@ -81,7 +78,6 @@ function topicOf(value: unknown): OpenAlexTopic | null {
 	};
 }
 
-// Main topic first.
 function topicsOf(work: JsonObject) {
 	const listed = Array.isArray(work.topics) ? work.topics : [];
 	const topics: OpenAlexTopic[] = [];
@@ -102,7 +98,6 @@ function keywordsOf(work: JsonObject) {
 	return [...new Set(names)].slice(0, OPENALEX_CAPS.keywords);
 }
 
-// arXiv ids of a work.
 function arxivIdsOf(work: JsonObject) {
 	const ids: string[] = [];
 	for (const location of Array.isArray(work.locations) ? work.locations : []) {
@@ -126,7 +121,6 @@ function doiOf(work: JsonObject) {
 	return work.doi.replace(/^https?:\/\/doi\.org\//i, "").toLowerCase();
 }
 
-// Topics for each matched paper.
 export function topicsFromAnswer(
 	questions: OpenAlexQuestion[],
 	answer: unknown,
@@ -168,14 +162,12 @@ export function topicsFromAnswer(
 	return found;
 }
 
-// A paper's entries.
 type Target = {
 	question: OpenAlexQuestion;
 	entries: JsonObject[];
 	lines: number[];
 };
 
-// The DOI to ask for.
 function doiToAsk(id: string) {
 	let doi: string | null = null;
 	if (id.startsWith("arxiv:") && isArxivId(normalizeId(id))) {

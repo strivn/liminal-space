@@ -1,4 +1,3 @@
-// Each topic's arXiv search into the pool, the topic's candidates from the pool, and the abstracts of listed papers.
 import { normalizeId } from "../../../shared/arxiv-id.ts";
 import { isJsonObject } from "../../../shared/narrow.ts";
 import { daysBefore } from "../../lib/run-date.ts";
@@ -19,14 +18,10 @@ import { addToPool, jevTopic, namesListedVenue } from "./pool.ts";
 
 export const SEARCH_DAYS = 60;
 
-// A topic's result as output.json keeps it: the counts, with today's ids as a list and without the candidates, which a
-// replay takes from the pool again.
 export function keptTopic(result: TopicResult): Record<string, unknown> {
 	return { ...result, today: [...result.today], candidates: [] };
 }
 
-// The topics output.json kept, as results whose candidates topicCandidates fills in again; null when the field is
-// absent (a file kept before it existed) or of the wrong shape, and then the plan runs instead.
 export function keptTopics(value: unknown): TopicResult[] | null {
 	if (!Array.isArray(value)) {
 		return null;
@@ -62,7 +57,6 @@ export function keptTopics(value: unknown): TopicResult[] | null {
 	return results;
 }
 
-// A list of strings as output.json keeps it; null for anything else.
 export function keptStrings(value: unknown): string[] | null {
 	if (
 		!Array.isArray(value) ||
@@ -73,8 +67,6 @@ export function keptStrings(value: unknown): string[] | null {
 	return value;
 }
 
-// Fetch, through arXiv's id_list, 100 ids a request, the title, authors and abstract of every found paper lookups.json
-// keeps without an abstract. Stops, like any arXiv request, once arXiv has failed.
 export async function fillAbstracts(
 	lookups: Record<string, Lookup>,
 	run: Run,
@@ -108,9 +100,6 @@ export async function fillAbstracts(
 	}
 }
 
-// One topic's search: papers first submitted in the window, without those already in the digests, read in pages of
-// 100 until 100 such papers are found or the results end, and added to the pool. A topic arXiv couldn't search today
-// still has the candidates of earlier searches (topicCandidates).
 export async function searchTopic(
 	topic: Topic,
 	start: string,
@@ -143,7 +132,7 @@ export async function searchTopic(
 		);
 		const answer = read.stoppedBy;
 		if (answer !== null) {
-			// arXiv answers a query it can't parse with HTTP 400; the other topics' queries may still work.
+			// 400 means a bad query
 			if (answer.status === 400) {
 				console.error(
 					`search.ts: arXiv rejected topic ${topic.topic}'s query (${answer.url})`,
@@ -169,18 +158,13 @@ export async function searchTopic(
 	return result;
 }
 
-// A topic's candidates, once every search and list has added to the pool: the pool's papers for the topic, first
-// submitted in the 60 days ending on `day` or on a conference list whatever their date; those accepted at a conference
-// of `venues` (the venues of interests.md's lists) first, each group newest first.
 export function topicCandidates(
 	result: TopicResult,
 	pool: Pool,
 	day: string,
 	venues: string[],
 ): void {
-	// The scout's rule for papers: first submitted in the 60 days ending on the run's day, whenever a search found it.
 	const oldest = daysBefore(day, SEARCH_DAYS);
-	// A Hugging Face paper no search found is a candidate of the topic Jev put it in.
 	const fromHuggingFace = (record: PoolRecord) =>
 		!record.topics.includes(result.topic) &&
 		record.huggingFace !== undefined &&
@@ -191,11 +175,7 @@ export function topicCandidates(
 			record.published <= day &&
 			(record.published >= oldest || record.listed !== undefined),
 	);
-	// Newest first by first-version date; sort keeps the pool's order for papers of the same day, and filter keeps that
-	// order within each group below.
 	candidates.sort((a, b) => b.published.localeCompare(a.published));
-	// Papers accepted at a conference of interests.md first: on one of its lists, or with a venue note naming it. Within
-	// each group, those Jev hasn't scored yet first, newest first, then the scored ones by weighted score, then confidence.
 	const ordered = (group: PoolRecord[]) => {
 		const unscored = group.filter((record) => record.weighted === undefined);
 		const scored = group.filter((record) => record.weighted !== undefined);

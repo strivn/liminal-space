@@ -1,8 +1,3 @@
-// Tests of the search plan's pieces as scripts/scout/search.ts runs them, in this process, against stand-ins for arXiv, Google
-// News and the conference lists on 127.0.0.1: one topic's arXiv search and its printed candidates, the retries, the
-// conference lists and the title lookups, and each topic's news. The environment is set before the modules load, since
-// they read it once.
-
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -31,7 +26,6 @@ process.env.LIMINAL_CACHE = join(TMP, "cache");
 process.env.ARXIV_API = `${stand.base}/api/query`;
 process.env.NEWS_RSS = `${stand.base}/rss`;
 process.env.ARXIV_PAUSE_MS = "0";
-// A minute of the retry waits lasts 5 ms.
 process.env.ARXIV_RETRY_MINUTE_MS = "5";
 
 const search: typeof TopicSearch = await import(
@@ -62,7 +56,6 @@ const TOPIC_1: Topic = {
 };
 const TOPIC_2: Topic = { topic: 2, phrases: ["labor market"] };
 
-// stderr lines the code under test prints, captured for the length of one call.
 async function withStderr<T>(
 	work: () => Promise<T>,
 ): Promise<{ result: T; stderr: string }> {
@@ -95,7 +88,6 @@ function idOf(n: number): string {
 	return `2610.${String(n).padStart(5, "0")}`;
 }
 
-// n papers, the first `newest` published on 2026-10-11 and the rest on 2026-10-01, as arXiv lists them (newest first).
 function papers(count: number, newest = count): ArxivPaper[] {
 	return Array.from({ length: count }, (_, n) => ({
 		id: idOf(n),
@@ -104,7 +96,6 @@ function papers(count: number, newest = count): ArxivPaper[] {
 	}));
 }
 
-// One topic's search of `listed` papers and the text it prints; `inDigests` are ids already on the page.
 async function searchOne(
 	listed: ArxivPaper[],
 	inDigests: string[] = [],
@@ -202,7 +193,7 @@ test("A topic with no results prints its header and 'none'", async () => {
 });
 
 test("Papers accepted at a listed conference come first when the 40 are chosen, each with its journal reference", async () => {
-	// 50 papers, newest first; the 2 oldest are accepted at ACL, which has a list.
+	// 2 oldest accepted at ACL
 	const listed = papers(50).map((paper, n) => {
 		if (n >= 48) {
 			return { ...paper, journal: "Proceedings of ACL 2026" };
@@ -226,7 +217,7 @@ test("Papers accepted at a listed conference come first when the 40 are chosen, 
 		`2026-09-01 ${idOf(49)} Paper 49 | Proceedings of ACL 2026`,
 	);
 	assert.equal(lines.length, 41);
-	// The other 38 are the newest of the rest.
+	// 38 newest of the rest
 	assert.equal(
 		lines.slice(3).some((line) => line.includes("ACL")),
 		false,
@@ -356,8 +347,6 @@ test("limit: A search refused once is answered on the second try, and the run no
 	assert.match(stderr, /retry 1 of 4 in 1 minute/);
 });
 
-// ---- the candidate pool ----
-
 function record(
 	id: string,
 	extra: Partial<Pool.PoolRecord> = {},
@@ -384,7 +373,6 @@ test("The pool keeps a paper found last week and drops one found 61 days ago and
 		}),
 		c: record("2610.00003"),
 	};
-	// Keyed as pool.json is, by the record's own id.
 	const byId = Object.fromEntries(
 		Object.values(kept).map((value) => [value.id, value]),
 	);
@@ -512,9 +500,6 @@ test("A topic arXiv can't search today still prints its earlier candidates and s
 	);
 });
 
-// ---- Google News ----
-
-// The run starts at 05:00 in Jakarta on 2026-10-12; a headline is published so many hours before it.
 const RUN_START = Date.parse("2026-10-12T05:00:00+07:00");
 const hoursBefore = (hours: number) =>
 	new Date(RUN_START - hours * 3600 * 1000);
@@ -683,11 +668,8 @@ test("With a date given, Google News is asked for the days around it, and only h
 	]);
 });
 
-// ---- the conference lists and the title lookups ----
-
 const TOPICS = [TOPIC_1, TOPIC_2];
 
-// The stand-in's catalogue of arXiv papers: a title search finds the paper whose title it names, an id_list the ones listed.
 function serveCatalogue(catalogue: ArxivPaper[]) {
 	const squash = (text: string) =>
 		text
@@ -710,7 +692,6 @@ function serveCatalogue(catalogue: ArxivPaper[]) {
 	};
 }
 
-// A CSV list at `path` holding these titles; the plan reads it as FAccT's list.
 function serveList(path: string, titles: string[]) {
 	stand.pages[path] = () => ({
 		status: 200,
@@ -724,7 +705,6 @@ function listAt(venue: string, path: string, published: string | null = null) {
 
 type Lookups = Record<string, ArxivSearch.Lookup>;
 
-// Reads the lists, looks the matching titles up and prints each list's lines, as the plan does.
 async function readAndLookUp(
 	lists: ReturnType<typeof listAt>[],
 	keptLists: Record<string, unknown> = {},
@@ -793,7 +773,6 @@ test("An arXiv paper whose title differs from the list title is not taken, and t
 			published: "2026-06-02",
 		},
 	]);
-	// arXiv's phrase search misses nothing here, but answers with a longer title for whatever is asked.
 	stand.arxiv.answer = (request) =>
 		pageOf(
 			[
@@ -868,7 +847,7 @@ test("limit: At most 60 titles are looked up per run, titles never asked first, 
 			checked: "2026-09-11",
 		};
 	}
-	// The AIES list comes first in interests.md order, yet its answers are 31 days old: the never-asked titles go first.
+	// Never-asked titles go first
 	const { waiting } = await readAndLookUp(
 		[
 			listAt("AIES", "/lists/aies.csv"),
@@ -956,7 +935,6 @@ test("A list's publication date is shown when interests.md gives one", async () 
 	assert.match(lines[0] ?? "", /\(published 2026-10-01; /);
 });
 
-// A paper listed twice, as an oral and as a poster, in the JSON format the NeurIPS list uses.
 function serveTwoNames(path: string) {
 	stand.pages[path] = () => ({
 		status: 200,
@@ -1105,8 +1083,6 @@ test("A list page in a format the script doesn't read is named and fails the run
 	assert.equal(result.run.failed, true);
 });
 
-// ---- conference papers in the pool ----
-
 test("Papers found by title lookup get their abstracts through arXiv's id_list, 100 per request, and one with no abstract stays out of the pool", async () => {
 	const titles = Array.from({ length: 150 }, (_, n) => FIND(n));
 	const lookups: Lookups = {};
@@ -1117,7 +1093,7 @@ test("Papers found by title lookup get their abstracts through arXiv's id_list, 
 			arxivDate: "2026-06-02",
 			checked: "2026-10-01",
 		};
-		// arXiv has every paper but the last.
+		// arXiv lacks the last paper
 		if (n < 149) {
 			catalogue.push({ id: idOf(n), title: title, published: "2026-06-02" });
 		}
@@ -1213,9 +1189,6 @@ test("A conference title not on arXiv stays out of the pool", () => {
 	assert.deepEqual(kept, {});
 });
 
-// ---- the order of a topic's candidates ----
-
-// A topic's printed ids in order, for these pool records and listed venues.
 function order(records: Pool.PoolRecord[], venues: string[] = []): string[] {
 	const kept: Pool.Pool = {};
 	for (const one of records) {

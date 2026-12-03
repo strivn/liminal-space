@@ -1,4 +1,3 @@
-// Read marks, likes and dislikes and tags as the page holds them in memory.
 import { isDay } from "../../shared/entry-checks.ts";
 import { isJsonObject, type JsonObject } from "../../shared/narrow.ts";
 import {
@@ -16,14 +15,12 @@ import type {
 	Tags,
 } from "./types.ts";
 
-// An entry's takeaways, newest first.
 export function newestFirst(takeaways: Takeaway[]): Takeaway[] {
 	return takeaways
 		.slice()
 		.sort((a, b) => Date.parse(b.created) - Date.parse(a.created));
 }
 
-// The site's takeaways by entry id, each list newest first. A takeaway that isn't one is passed over and logged.
 export function takeawaysOf(json: Record<string, unknown>): AllTakeaways {
 	const all: AllTakeaways = Object.create(null);
 	for (const entryId of Object.keys(json)) {
@@ -39,7 +36,6 @@ export function takeawaysOf(json: Record<string, unknown>): AllTakeaways {
 	return all;
 }
 
-// A takeaway as the site answers it (shared/owner-protocol.ts).
 function isTakeaway(value: unknown): value is Takeaway {
 	if (!isJsonObject(value)) return false;
 	const question = value.question;
@@ -56,8 +52,6 @@ function isTakeaway(value: unknown): value is Takeaway {
 	);
 }
 
-// Read state from a value read as JSON: { id: { depth, date } }. A value that isn't an object counts as nothing read;
-// an entry with an unknown depth is dropped, every other id is kept, whether or not a digest still has it.
 export function readStateOf(saved: unknown): ReadState {
 	if (!isJsonObject(saved)) return Object.create(null);
 	const state: ReadState = Object.create(null);
@@ -68,7 +62,6 @@ export function readStateOf(saved: unknown): ReadState {
 	return state;
 }
 
-// A copy of read state, each mark its own object, so changing one copy never changes the other.
 export function copyReadState(state: ReadState): ReadState {
 	const copy: ReadState = Object.create(null);
 	for (const id of Object.keys(state)) {
@@ -78,7 +71,6 @@ export function copyReadState(state: ReadState): ReadState {
 	return copy;
 }
 
-// Press a toggle: the entry's own depth again clears it; any other depth replaces it, dated today.
 export function toggleRead(
 	state: ReadState,
 	id: string,
@@ -92,9 +84,6 @@ export function toggleRead(
 	state[id] = { depth: depth, date: today };
 }
 
-// One day's tally: its entries, its papers, how many papers are read and at which depth. Only papers are tracked, so
-// a read mark on a news item, an article or a report counts nowhere, and a paper counts once. Only ids and types are
-// read, so a day of a month not loaded yet counts from the index.
 export function readCounts(
 	entries: { id: string; type: string }[],
 	state: ReadState,
@@ -118,10 +107,6 @@ export function readCounts(
 	return counts;
 }
 
-// ---- likes and dislikes ----
-
-// Dislike, OK and Like marks from the saved state: { id: { mark: "dislike", "ok" or "like", date } }. A value that
-// isn't one is left out.
 export function feedbackOf(saved: JsonObject): FeedbackMarks {
 	const marks: FeedbackMarks = Object.create(null);
 	for (const id of Object.keys(saved)) {
@@ -139,10 +124,6 @@ export function feedbackOf(saved: JsonObject): FeedbackMarks {
 	return marks;
 }
 
-// ---- marked papers ----
-
-// The papers with a note or a mark from the saved state: { id: { date, note } }, a date of null for a paper no longer
-// marked. A value that isn't one is left out; saved state without the key (an older site) holds none.
 export function standoutsOf(saved: unknown): Standouts {
 	const rows: Standouts = Object.create(null);
 	if (!isJsonObject(saved)) return rows;
@@ -156,19 +137,12 @@ export function standoutsOf(saved: unknown): Standouts {
 	return rows;
 }
 
-// ---- tags ----
-
-// The two next-action tags an entry can carry, each independent of the other, by the name they are saved under.
 export const TAG_NAMES: TagName[] = ["toRead", "learnFirst"];
-// What each tag's toggle and the Search sentence say.
 export const TAG_LABELS: Record<TagName, string> = {
 	toRead: "To read",
 	learnFirst: "Learn first",
 };
 
-// Tags from a value read as JSON: { id: { toRead: true, learnFirst: true } }, a tag that is off left out. A value
-// that isn't an object counts as no tags. Per id only a tag set to true is kept, and an id left with none is
-// dropped; every other id is kept, whether or not a digest still has it, as read state keeps them.
 export function tagsOf(saved: unknown): Tags {
 	if (!isJsonObject(saved)) return Object.create(null);
 	const tags: Tags = Object.create(null);
@@ -179,7 +153,6 @@ export function tagsOf(saved: unknown): Tags {
 	return tags;
 }
 
-// One entry's tags from a value: a new object holding only the tags set to true.
 export function entryTagsOf(value: unknown): Partial<Record<TagName, true>> {
 	const kept: Partial<Record<TagName, true>> = {};
 	if (!isJsonObject(value)) return kept;
@@ -189,12 +162,10 @@ export function entryTagsOf(value: unknown): Partial<Record<TagName, true>> {
 	return kept;
 }
 
-// Press a tag's toggle: a tag that is on turns off, one that is off turns on.
 export function toggleTag(tags: Tags, id: string, name: TagName): void {
 	setTag(tags, id, name, !matchesTags(tags, id, [name]));
 }
 
-// Turn one tag of an entry on or off.
 export function setTag(
 	tags: Tags,
 	id: string,
@@ -209,14 +180,12 @@ export function setTag(
 	tags[id][name] = true;
 }
 
-// Turn a tag off; nothing changes when it is off. An entry left with no tag loses its key.
 export function clearTag(tags: Tags, id: string, name: TagName): void {
 	if (!tags[id]) return;
 	delete tags[id][name];
 	if (Object.keys(tags[id]).length === 0) delete tags[id];
 }
 
-// Whether an entry carries every tag in `names`. Every entry does when `names` is empty.
 export function matchesTags(tags: Tags, id: string, names: TagName[]): boolean {
 	for (const name of names) {
 		if (!tags[id] || tags[id][name] !== true) return false;
@@ -224,9 +193,6 @@ export function matchesTags(tags: Tags, id: string, names: TagName[]): boolean {
 	return true;
 }
 
-// The site's state taken as the page's own: each entry's value from `fresh`, except for an entry `keeps` names (a
-// change to it is still on its way to the site), which keeps the page's value from `current`. Each value goes
-// through `copy`.
 export function takeSiteState<T>(
 	fresh: Record<string, T>,
 	current: Record<string, T>,
@@ -243,7 +209,6 @@ export function takeSiteState<T>(
 	return next;
 }
 
-// A copy of every entry's tags, each entry's its own object, so changing one copy never changes the other.
 export function copyTags(tags: Tags): Tags {
 	const copy: Tags = Object.create(null);
 	for (const id of Object.keys(tags)) {

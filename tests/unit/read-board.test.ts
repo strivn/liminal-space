@@ -1,4 +1,3 @@
-// The read board: the page's read marks, and their trip to the site.
 import { afterEach, expect, test, vi } from "vitest";
 import type { Sender } from "../../site/page/owner.ts";
 import { createReadBoard } from "../../site/page/read-board.ts";
@@ -6,7 +5,6 @@ import type { ReadState } from "../../site/page/types.ts";
 
 const ID = "arxiv:2601.00001";
 
-// A sender whose answers the test controls; it records each change it was given.
 function fakeSender(answers: boolean[], pendingIds: string[] = []) {
 	const sent: { route: string; entryId: string; change: object }[] = [];
 	const sender: Sender = {
@@ -36,7 +34,6 @@ function boardOver(readState: ReadState, sender: Sender) {
 	return { board, notices, afterChange, afterRollBack };
 }
 
-// The answer arrives on a later turn of the event loop.
 const settled = () => new Promise((resolve) => setImmediate(resolve));
 
 afterEach(() => {

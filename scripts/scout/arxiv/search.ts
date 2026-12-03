@@ -1,4 +1,4 @@
-// arXiv searches of the plan with their retries, and the arXiv lookup of the conference lists' titles.
+// arXiv searches and title lookups
 import { setTimeout as pause } from "node:timers/promises";
 import { normalizeId } from "../../../shared/arxiv-id.ts";
 import CONSTANTS from "../../lib/constants.json" with { type: "json" };
@@ -16,20 +16,14 @@ import { apiFailed, arxivRequest, parseFeed, whatHappened } from "./api.ts";
 export const ARXIV_API = process.env.ARXIV_API || CONSTANTS.arxivApi;
 export const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
-export const PAGE_SIZE = 100; // arXiv results per request
+export const PAGE_SIZE = 100;
 const LIST_LINES = 8;
 export const TITLE_CHARS = 100;
-// Each title lookup is one arXiv request, 3 s apart: 60 take at least 3 minutes.
 const LOOKUPS_PER_RUN = 60;
-// A "not on arXiv" answer is asked again once it is older than this; a found id is kept for good. The same holds for a
-// "not in the proceedings" answer.
 export const NOT_ON_ARXIV_KEPT_DAYS = 30;
 
-// One paper of a list: its title, or the array of names it is listed under.
 export type ListTitle = string | string[];
-// What a run keeps track of: whether a source failed, and whether arXiv requests stopped.
 export type Run = { failed: boolean; arxivStopped: boolean };
-// One list as read in this run, with its papers that hold a topic phrase.
 export type ReadList = {
 	venue: string;
 	url: string;
@@ -39,9 +33,6 @@ export type ReadList = {
 	problem: string | null;
 	matching: string[][];
 };
-// One kept answer of lookups.json: the arXiv id and date of a title, null for "not on arXiv", and when it was asked.
-// A found paper's title, authors and abstract are kept with it, so the paper can join the pool; an older answer has
-// none, until fillAbstracts fetches them.
 export type Lookup = {
 	id: string | null;
 	arxivDate: string | null;
@@ -50,10 +41,8 @@ export type Lookup = {
 	authors?: string[];
 	abstract?: string;
 };
-// A paper of a list found on arXiv: the name it was found under, its id and its arXiv date.
 type FoundPaper = { name: string; id: string; arxivDate: string };
 
-// The number of results arXiv has for a query, from the feed's <opensearch:totalResults>; `fallback` when it has none.
 function totalResults(xml: string, fallback: number) {
 	const match = xml.match(/<opensearch:totalResults[^>]*>\s*(\d+)\s*</);
 	if (match === null) {
@@ -62,13 +51,9 @@ function totalResults(xml: string, fallback: number) {
 	return Number(match[1]);
 }
 
-// The waits before the retries of a failed arXiv request, in minutes: 15 minutes in all before the run stops asking.
 const RETRY_WAITS_MINUTES = [1, 2, 4, 8];
-// The length of a minute for those waits; ARXIV_RETRY_MINUTE_MS shortens it (tests only).
 const MINUTE_MS = Number(process.env.ARXIV_RETRY_MINUTE_MS) || 60 * 1000;
 
-// One arXiv request of the daily plan, asked again after each wait of RETRY_WAITS_MINUTES while arXiv fails
-// (apiFailed). Each retry is one stderr line. Returns the last answer; the caller stops arXiv when it still failed.
 export async function askArxiv(url: string): Promise<ArxivAnswer> {
 	let answer = await arxivRequest(url);
 	for (const [index, minutes] of RETRY_WAITS_MINUTES.entries()) {
@@ -90,11 +75,9 @@ export async function askArxiv(url: string): Promise<ArxivAnswer> {
 	return answer;
 }
 
-// After an arXiv request failed (at every try, when it was one askArxiv retries), make no more in this run, and say so.
 export function stopArxiv(run: Run, answer: ArxivAnswer): void {
 	run.arxivStopped = true;
 	run.failed = true;
-	// Only a failure apiFailed names was retried; another (a 403, a 404) stopped at the first try.
 	let retried = "";
 	if (apiFailed(answer)) {
 		retried = `arXiv refused the search after ${RETRY_WAITS_MINUTES.length} retries: `;
@@ -105,8 +88,6 @@ export function stopArxiv(run: Run, answer: ArxivAnswer): void {
 	);
 }
 
-// What reading one arXiv search gave: arXiv's total (null when no page was read), how many results were already in
-// the digests, the others in arXiv's order, and the answer that stopped the reading when one did.
 type Candidates = {
 	found: number | null;
 	alreadyIn: number;
@@ -114,9 +95,6 @@ type Candidates = {
 	stoppedBy: ArxivAnswer | null;
 };
 
-// Read one arXiv search, page by page of 100, leaving out papers already in the digests, until `wanted` others are
-// found or the results end. `request` asks arXiv: askArxiv for the daily plan, arxivRequest for an ad-hoc search. A 400
-// (arXiv can't parse the query) or a failed request stops the reading; the caller says what happened.
 export async function readCandidates(
 	query: string,
 	sortBy: string,
@@ -153,7 +131,7 @@ export async function readCandidates(
 			}
 		}
 		offset += papers.length;
-		// An empty page also ends the reading, so a total arXiv overstates can't loop forever.
+		// Empty page ends the reading
 		if (
 			result.unused.length >= wanted ||
 			papers.length === 0 ||
@@ -164,12 +142,10 @@ export async function readCandidates(
 	}
 }
 
-// Whole days from one YYYY-MM-DD date to a later one; NaN when either isn't a date.
 export function daysBetween(earlier: string, later: string): number {
 	return Math.round((Date.parse(later) - Date.parse(earlier)) / DAY_MS);
 }
 
-// The kept arXiv answer for a paper: { name, id, arxivDate } of its first name found on arXiv; null when none was.
 export function keptId(
 	names: string[],
 	lookups: Record<string, Lookup>,
@@ -187,7 +163,6 @@ export function keptId(
 	return null;
 }
 
-// True when a kept "not on arXiv" answer is older than 30 days, or has no readable date, and should be asked again.
 function isStale(kept: Lookup, today: string) {
 	if (kept.id) {
 		return false;
@@ -196,8 +171,6 @@ function isStale(kept: Lookup, today: string) {
 	return Number.isNaN(age) || age > NOT_ON_ARXIV_KEPT_DAYS;
 }
 
-// The paper of an arXiv answer that a list title names: the one whose title is the same once normalised, else the
-// first whose title titlesMatch finds alike; null for none.
 function namedPaper(papers: Paper[], name: string) {
 	const key = normaliseTitle(name);
 	const same = papers.find((paper) => normaliseTitle(paper.title) === key);
@@ -207,10 +180,6 @@ function namedPaper(papers: Paper[], name: string) {
 	return papers.find((paper) => titlesMatch(name, paper.title)) || null;
 }
 
-// Look one list title up on arXiv and keep the answer in `lookups` under its normalised title: the id of the paper the
-// title names (namedPaper), else null for "not on arXiv". The exact-title search comes first; when it finds no such
-// paper, a second search asks for the title's four longest words (wordsQuery), since arXiv's phrase search misses a
-// title with a word added or a "Position:" label. Returns true when an answer was kept, false when a request failed.
 async function lookUp(
 	name: string,
 	lookups: Record<string, Lookup>,
@@ -230,7 +199,6 @@ async function lookUp(
 			`${ARXIV_API}?search_query=${encodeURIComponent(query)}&max_results=5`,
 		);
 		if (answer.status === 400) {
-			// arXiv couldn't read the search; the title counts as not on arXiv until that answer is old.
 			console.error(
 				`search.ts: arXiv rejected the title search for "${name}" (${answer.url})`,
 			);
@@ -262,29 +230,20 @@ async function lookUp(
 	return true;
 }
 
-// Look up the arXiv ids of the lists' matching titles that have no answer yet, or whose "not on arXiv" answer is older
-// than 30 days: never-asked titles first, then old answers, each with lists in interests.md order and titles in list
-// order, at most 60 per run. A paper listed under several names has them asked in that order until one is found.
-// Returns the normalised titles still to look up after this run.
-// lookups.json is written after each answer: 60 lookups take 3 to 6 minutes (a title the exact search misses is asked
-// twice), longer than a tool may let a command run, and a run stopped part-way then keeps what it learned, so the next
-// run goes on from there.
 export async function lookUpTitles(
 	read: ReadList[],
 	lookups: Record<string, Lookup>,
 	today: string,
 	run: Run,
 ): Promise<{ waiting: Set<string> }> {
-	// Each queued title as { name, names, answered }: names are its paper's names, answered is set once arXiv answers.
 	const never = [];
 	const stale = [];
-	const queued = new Set<string>(); // normalised titles, so a title in two lists is asked once
+	const queued = new Set<string>();
 	for (const list of read) {
 		for (const names of list.matching) {
 			if (keptId(names, lookups) !== null) {
 				continue;
 			}
-			// Every name of a paper may be asked: an oral's name or its poster's may be the arXiv title.
 			for (const name of names) {
 				const key = normaliseTitle(name);
 				if (queued.has(key)) {
@@ -304,12 +263,11 @@ export async function lookUpTitles(
 	const titles = never.concat(stale);
 
 	let asked = 0;
-	let writable = true; // after one failed write, stop trying, so the failure is named once
+	let writable = true; // Stop trying after one failure
 	for (const title of titles) {
 		if (asked >= LOOKUPS_PER_RUN || run.arxivStopped) {
 			break;
 		}
-		// An earlier name of the same paper was found: this one isn't asked and costs no lookup.
 		if (keptId(title.names, lookups) !== null) {
 			continue;
 		}
@@ -321,7 +279,6 @@ export async function lookUpTitles(
 		}
 	}
 
-	// Still to look up: the titles arXiv didn't answer this run, unless another name of their paper was found.
 	const waiting = new Set<string>();
 	for (const title of titles) {
 		if (!title.answered && keptId(title.names, lookups) === null) {
@@ -331,7 +288,6 @@ export async function lookUpTitles(
 	return { waiting: waiting };
 }
 
-// True when no name of a list paper was found on arXiv and at least one was asked: a paper "not on arXiv".
 export function notOnArxiv(
 	names: string[],
 	lookups: Record<string, Lookup>,
@@ -342,8 +298,6 @@ export function notOnArxiv(
 	);
 }
 
-// One list's header and lines: its matching papers with an arXiv id that aren't in the digests, newest arXiv date
-// first, at most 8; then, when arXiv failed this run, at most 8 matching titles whose lookup is still due.
 export function listLines(
 	list: ReadList,
 	lookups: Record<string, Lookup>,
@@ -356,8 +310,8 @@ export function listLines(
 	}
 	let onArxiv = 0;
 	let alreadyIn = 0;
-	const candidates = []; // { name, id, arxivDate }
-	const notLookedUp: string[] = []; // titles
+	const candidates = [];
+	const notLookedUp: string[] = [];
 	for (const names of list.matching) {
 		const found = keptId(names, lookups);
 		if (found !== null) {
@@ -374,7 +328,7 @@ export function listLines(
 			}
 		}
 	}
-	// Newest arXiv date first; sort keeps list order for papers of the same day.
+	// Ties keep list order
 	candidates.sort((a, b) => b.arxivDate.localeCompare(a.arxivDate));
 	const printed = candidates.slice(0, LIST_LINES);
 	const leftOut = candidates.length - printed.length;

@@ -1,4 +1,3 @@
-// Word tooltips on Chinese entries, for a mouse only.
 import { isJsonObject } from "../../shared/narrow.ts";
 import { type CharFile, charFilePath } from "../../shared/site-data-shape.ts";
 import type { Study } from "../../shared/study-protocol.ts";
@@ -15,14 +14,11 @@ import {
 	wordAt,
 } from "./study-words.ts";
 
-// The pointer the tooltips need.
 export const HOVER_QUERY = "(hover: hover) and (pointer: fine)";
 
-// The name of the CSS highlight on the word under the pointer (style/study.css).
 const HIGHLIGHT = "study-word";
 const FIELDS: Field[] = ["title", "description"];
 
-// What a character's file must hold to be drawn.
 function isCharFile(json: unknown, character: string): json is CharFile {
 	return (
 		isJsonObject(json) &&
@@ -31,7 +27,6 @@ function isCharFile(json: unknown, character: string): json is CharFile {
 	);
 }
 
-// Where the tooltips' data come from, each linked to its licence.
 function creditsLine(): HTMLElement {
 	const licence = (name: string, file: string) =>
 		el("a", { href: siteFile(`study/licences/${file}`) }, name);
@@ -54,7 +49,6 @@ function creditsLine(): HTMLElement {
 	);
 }
 
-// The title or description under the pointer, and the entry it belongs to.
 type Under = { article: Element; field: Element; kind: Field };
 
 function fieldAt(target: EventTarget | null): Under | null {
@@ -68,12 +62,8 @@ function fieldAt(target: EventTarget | null): Under | null {
 	return null;
 }
 
-// The tooltip open, and the word it explains: where that word starts in its field's text.
 type Shown = { field: Element; start: number; tip: Tooltip };
 
-// Open a word's tooltip when the pointer rests on it in a studied entry under root, without changing the entry's
-// text: the word under the pointer is found by its offset and shown with a CSS highlight. wordsFiles maps an entry's id
-// to its words file, as data/index.json names it; fetchJson reads a file of the site's own.
 export function startStudy(
 	root: HTMLElement,
 	wordsFiles: ReadonlyMap<string, string>,
@@ -81,7 +71,7 @@ export function startStudy(
 ): void {
 	if (wordsFiles.size === 0 || !window.matchMedia(HOVER_QUERY).matches) return;
 	root.append(creditsLine());
-	// Each entry's study and each character's file, fetched the first time and kept, a failure too.
+	// Cached, failures too
 	const studies = new Map<string, Promise<Study | null>>();
 	const characters = new Map<string, Promise<CharFile | null>>();
 	let shown: Shown | null = null;
@@ -129,7 +119,7 @@ export function startStudy(
 		const caret = document.caretPositionFromPoint(x, y);
 		const at = caret && offsetIn(field, caret.offsetNode, caret.offset);
 		if (at === null || at === undefined) return close();
-		// The caret sits between two characters: the pointer is on the one before it or the one after.
+		// Caret sits between characters
 		for (const offset of [at, at - 1]) {
 			const found = wordAt(study[kind], offset);
 			if (found === null) continue;
@@ -170,7 +160,6 @@ export function startStudy(
 			open(under, study, event.clientX, event.clientY);
 		});
 	});
-	// The tooltip stays while the pointer is on it.
 	root.addEventListener("pointerleave", (event) => {
 		const to = event.relatedTarget;
 		if (!(to instanceof Node && shown?.tip.element.contains(to))) close();

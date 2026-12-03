@@ -1,7 +1,3 @@
-// Unit tests for scripts/scout/arxiv/html-store.ts, the day store of arXiv HTML pages first-page.ts fills and figure.ts reads:
-// where the folder is, a page round-tripping through storePage and
-// readStoredPage, what readStoredPage returns when nothing is stored, when the copy is too old or when its file is
-// unreadable, and the file an id is kept in. Each test gets a fresh ARXIV_HTML_STORE folder, deleted after it.
 import assert from "node:assert/strict";
 import {
 	existsSync,
@@ -23,7 +19,6 @@ import {
 	storePage,
 } from "../../scripts/scout/arxiv/html-store.ts";
 
-// The folder the test under way points ARXIV_HTML_STORE at, and the value it had before, put back afterwards.
 let base = "";
 let previousBase: string | undefined;
 
@@ -44,7 +39,6 @@ afterEach(() => {
 
 const HOUR_MS = 3600 * 1000;
 
-// A stored page of an arXiv paper that has an HTML version, as first-page.ts stores it: stored `agoMs` before `now`.
 function pageOf(id: string, agoMs: number, now: number): StoredPage {
 	return {
 		status: 200,
@@ -54,7 +48,7 @@ function pageOf(id: string, agoMs: number, now: number): StoredPage {
 	};
 }
 
-// ---- The folder ----
+// The folder
 
 test("the store is liminal-arxiv-html inside ARXIV_HTML_STORE when it is set", () => {
 	assert.equal(storeFolder(), join(base, "liminal-arxiv-html"));
@@ -65,7 +59,7 @@ test("without ARXIV_HTML_STORE the store is liminal-arxiv-html inside the system
 	assert.equal(storeFolder(), join(tmpdir(), "liminal-arxiv-html"));
 });
 
-// ---- Round trips ----
+// Round trips
 
 test("a page stored is read back with its status, final address, text and time", () => {
 	const now = Date.now();
@@ -105,7 +99,6 @@ test("pages of different ids are kept apart", () => {
 	assert.deepEqual(readStoredPage("1706.03762", now), second);
 });
 
-// An old-style id in normalizeId form holds a slash; the stub leaves how its file is named to the implementation.
 test("an old-style id such as hep-th/9711200 is stored and read back too", () => {
 	const now = Date.now();
 	const page = pageOf("hep-th/9711200", 0, now);
@@ -114,7 +107,7 @@ test("an old-style id such as hep-th/9711200 is stored and read back too", () =>
 	assert.equal(readStoredPage("9711200", now), null);
 });
 
-// ---- Nothing stored ----
+// Nothing stored
 
 test("nothing stored gives null, whether or not the folder exists", () => {
 	assert.equal(existsSync(storeFolder()), false);
@@ -123,7 +116,7 @@ test("nothing stored gives null, whether or not the folder exists", () => {
 	assert.equal(readStoredPage("2507.11473"), null);
 });
 
-// ---- Age ----
+// Age
 
 test("a page stored an hour ago is read back", () => {
 	const now = Date.now();
@@ -138,7 +131,6 @@ test("a page stored 25 hours ago reads as null and its file is removed", () => {
 	assert.equal(readdirSync(storeFolder()).length, 1);
 	assert.equal(readStoredPage("2507.11473", now), null);
 	assert.deepEqual(readdirSync(storeFolder()), []);
-	// Gone for good: a later read at an earlier `now` finds nothing either.
 	assert.equal(readStoredPage("2507.11473", now - 24 * HOUR_MS), null);
 });
 
@@ -161,8 +153,6 @@ test("without a given time, a read uses the clock, so a page stored a day and a 
 	storePage("1706.03762", pageOf("1706.03762", HOUR_MS, Date.now()));
 	assert.notEqual(readStoredPage("1706.03762"), null);
 });
-
-// ---- A file that doesn't load ----
 
 test("a stored file that is not JSON reads as null and is removed", () => {
 	const folder = storeFolder();
@@ -191,10 +181,6 @@ test("a file that doesn't load leaves the other pages alone", () => {
 	assert.deepEqual(readStoredPage("1706.03762", now), kept);
 });
 
-// ---- A store that can't be written ----
-
-// The scripts fetched the page; not keeping it is reported, not thrown. ARXIV_HTML_STORE naming a file is the case
-// where even removing the temporary file fails (ENOTDIR).
 test("storing a page when ARXIV_HTML_STORE names a file does not throw and stores nothing", () => {
 	const file = join(base, "a-file");
 	writeFileSync(file, "");
@@ -206,8 +192,6 @@ test("storing a page when ARXIV_HTML_STORE names a file does not throw and store
 	assert.equal(readStoredPage("2507.11473", now), null);
 	assert.equal(readFileSync(file, "utf8"), "");
 });
-
-// ---- The file: <folder>/<id>.json, holding the page as JSON, which the scenarios write by hand ----
 
 test("a new-style id is kept in <folder>/<id>.json holding the page as JSON, and nothing else is left in the folder", () => {
 	const now = Date.now();

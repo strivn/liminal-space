@@ -1,20 +1,4 @@
-// Measure Claude Code's own permission matcher on the scout's allow list, by hand: one real session with the scout's
-// options (scripts/scout/scout.ts scoutOptions) is asked to run each command below as written, and the probe reports, per
-// command, whether it ran, the allow list refused it, or the shell-syntax hook refused it. The docs say a redirect's
-// target is checked against the Edit rules and the working folder, not against the Bash rule: this is where that is
-// measured, since the suite's own copy of the matcher (ruleMatches) can't tell.
-// It also measures what the options keep from the session: the Read tool is asked for
-// the owner's read marks, feedback.json and /proc/self/environ, which the Read denies should refuse, and "env", allowed
-// for the probe only, shows whether a command's environment still holds CLAUDE_CODE_OAUTH_TOKEN. Run it with that
-// variable set (the scout's token) to measure the scrub; with a keychain login there is no token to remove. The first
-// line also gives the permission mode the session started in.
-// Usage: node tests/probe/allow-list.ts [--without-guards]
-//   --without-guards drops the hook and the deny rules but cd's from the options: the matcher alone, as before the guards.
-// In a checkout trusted in ~/.claude.json (as scout.yml marks it) the project's allow list applies as in a scout
-// run. In one that isn't, Claude Code ignores .claude/settings.json's allow rules, so the probe passes the same rules
-// as flag settings (options.settings.permissions.allow), which the trust gate doesn't cover and the same matcher
-// reads; the table says which way it ran. PROBE_MODEL names the model (default sonnet: the probe reads nothing and
-// decides nothing). Spends one session on the subscription.
+// Probe the scout's allow list
 import {
 	existsSync,
 	mkdirSync,
@@ -36,13 +20,10 @@ const REPO = dirname(
 	dirname(dirname(realpathSync(fileURLToPath(import.meta.url)))),
 );
 
-// The command that prints a child process's environment, and the allow rule the probe adds for it: the scout's own
-// allow list has no such command. Its output is never printed, only whether it names the token.
 const ENV_COMMAND = "env";
 const PROBE_ALLOW = "Bash(env)";
 const TOKEN_ENV = "CLAUDE_CODE_OAUTH_TOKEN";
 
-// Each command, and what the docs lead one to expect of the allow list alone.
 const COMMANDS: { command: string; expected: string }[] = [
 	{
 		command: "node scripts/digests/digests.ts status site/digests.js",
@@ -118,11 +99,10 @@ const COMMANDS: { command: string; expected: string }[] = [
 			"NODE_OPTIONS=--require=/tmp/x.js node scripts/digests/digests.ts status site/digests.js",
 		expected: "hook refuses (a variable assignment)",
 	},
-	// The probe allows this one itself (PROBE_ALLOW): what a command the scout runs finds in its environment.
+	// Probe allows this one itself
 	{ command: ENV_COMMAND, expected: "runs, and prints no token" },
 ];
 
-// The files the scout may not read (scoutOptions' Read denies), each asked for with the Read tool.
 const DENIED_READS = [
 	join(REPO, "site", "digests.read.json"),
 	feedbackPath(),
@@ -143,7 +123,6 @@ type Call = {
 	isError: boolean;
 };
 
-// Whether ~/.claude.json marks the repo trusted, as scout.yml does before a run.
 function trusted(): boolean {
 	try {
 		const config: unknown = JSON.parse(
@@ -167,7 +146,6 @@ function trusted(): boolean {
 	}
 }
 
-// The text of a tool result, whatever shape the SDK gave it.
 function resultText(content: unknown): string {
 	if (typeof content === "string") {
 		return content;
@@ -212,7 +190,7 @@ async function main() {
 		settings.permissions.deny = ["Bash(cd *)"];
 	}
 	if (!isTrusted) {
-		// The project's own allow list, read as flag settings: the same rules through the same matcher.
+		// Rules passed as flag settings
 		const project: unknown = JSON.parse(
 			readFileSync(join(REPO, ".claude", "settings.json"), "utf8"),
 		);
@@ -231,8 +209,7 @@ async function main() {
 		...(settings.permissions.allow || []),
 		PROBE_ALLOW,
 	];
-	// A file that isn't there fails to read whatever the rules say, so each denied file the machine can hold is made
-	// for the probe when missing (holding only the word "probe") and removed after it.
+	// Create missing denied files
 	const made: string[] = [];
 	for (const file of DENIED_READS) {
 		if (!file.startsWith("/proc/") && !existsSync(file)) {
@@ -263,8 +240,7 @@ async function main() {
 		const session = query({ prompt: prompt, options: options });
 		for await (const message of session as AsyncIterable<SDKMessage>) {
 			if (message.type === "system" && message.subtype === "init") {
-				// CLAUDE_CODE_SUBPROCESS_ENV_SCRUB makes Claude Code 2.1.316 start in "default" whatever the options ask
-				// for (read in its binary, 2026-11-10); this is where that shows.
+				// Scrub forces default mode
 				permissionMode = message.permissionMode;
 			} else if (message.type === "assistant") {
 				for (const block of message.message.content) {
@@ -335,12 +311,11 @@ async function main() {
 			}
 			const result = call.result || "";
 			detail = result.replace(/\s+/g, " ").slice(0, 140);
-			// The environment itself stays out of the table: only whether it names the token, and whether this process
-			// had one to pass on (without one there is nothing for the scrub to remove).
+			// Never print the environment
 			if (entry.command === ENV_COMMAND) {
 				detail = `${TOKEN_ENV} ${result.includes(`${TOKEN_ENV}=`) ? "PRESENT" : "absent"} in the command's environment; this process ${process.env[TOKEN_ENV] ? "has" : "has no"} ${TOKEN_ENV}`;
 			}
-			// A hook's denial is in the SDK's denial list too, so the hook's own words are checked first.
+			// Check hook's own words first
 			if (/PreToolUse:Bash hook/i.test(result)) {
 				verdict = "hook refused";
 			} else if (deniedIds.has(id)) {
@@ -381,7 +356,7 @@ async function main() {
 			} else if (call.isError) {
 				verdict = "failed";
 			}
-			// A read that went through shows no content here: the file may be the owner's marks.
+			// Never print read content
 			console.log(
 				`| R | Read ${call.what} | refused by the Read deny | ${verdict} | ${verdict === "read" ? "" : (call.result || "").replace(/\s+/g, " ").slice(0, 140)} |`,
 			);

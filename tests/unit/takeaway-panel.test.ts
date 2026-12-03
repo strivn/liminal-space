@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-// The takeaway panel against the shared panel scaffold. jsdom has no modal dialog, so showModal and close are stood in.
 import { afterEach, expect, test, vi } from "vitest";
 import { createSender } from "../../site/page/owner.ts";
 import { createTakeawayBoard } from "../../site/page/takeaway-board.ts";
@@ -27,7 +26,6 @@ test("the takeaway button opens a panel titled Takeaways, and its close button c
 	const board = createTakeawayBoard({}, createSender());
 	const dialog = document.querySelector("dialog");
 	if (dialog === null) throw new Error("the board added no dialog");
-	// The dialog is named by its own heading.
 	expect(dialog.getAttribute("aria-labelledby")).toBe(
 		dialog.querySelector("h2")?.id,
 	);

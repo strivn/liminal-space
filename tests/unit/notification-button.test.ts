@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-// The owner's page side of notifications (site/page/notifications.ts): the button, this device's subscription and the badge.
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { startStatusRegion } from "../../site/page/dom.ts";
 import {
@@ -10,7 +9,6 @@ import {
 
 type Permission = "default" | "granted" | "denied";
 
-// A browser that can take notifications, asked or not, holding a subscription or not.
 function browser(options: {
 	permission: Permission;
 	subscribed?: boolean;
@@ -53,7 +51,6 @@ function browser(options: {
 	return { requestPermission, register, subscribe, subscription };
 }
 
-// A fetch that answers the site's key and takes the subscription.
 function site(options: { key?: unknown; postStatus?: number } = {}) {
 	const calls: { url: string; init: RequestInit | undefined }[] = [];
 	vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
@@ -125,7 +122,7 @@ describe("turning notifications on", () => {
 		const button = notificationButton() as HTMLButtonElement;
 		document.body.append(button);
 		button.click();
-		// Straight from the tap, before anything is awaited: iOS allows the question from no other place.
+		// iOS: before any await
 		expect(device.requestPermission).toHaveBeenCalledTimes(1);
 
 		await vi.waitFor(() => expect(button.isConnected).toBe(false));

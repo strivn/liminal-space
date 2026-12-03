@@ -1,10 +1,9 @@
 {
-	// Lint and format rules, with two turned off
 	"$schema": "https://biomejs.dev/schemas/2.6.8/schema.json",
 	"vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
 	"files": {
 		"ignoreUnknown": true,
-		// Generated data, vendored KaTeX, fixture pages and other worktrees are not ours to format
+		// Skip generated and vendored files
 		"includes": [
 			"**",
 			"!site/digests.js",
@@ -34,7 +33,7 @@
 				"useNodejsImportProtocol": "error",
 				"useThrowOnlyError": "error"
 			},
-			// Off: this repo writes plain if-checks instead of ?. so the code reads easily
+			// Off: plain checks over ?.
 			"complexity": { "useOptionalChain": "off" },
 			"correctness": {
 				"noUnusedImports": "error",
@@ -44,20 +43,19 @@
 		}
 	},
 	"overrides": [
-		// index.html declares globals that digests.js and app.js read, so they only look unused here
+		// Globals read by other files
 		{
 			"includes": ["site/index.html"],
 			"linter": {
 				"rules": { "correctness": { "noUnusedVariables": "off" } }
 			}
 		},
-		// arXiv's own logomark files, shown through <img> with alt text, stay as arXiv ships them
+		// arXiv logos stay as shipped
 		{
 			"includes": ["site/*.svg"],
 			"linter": { "rules": { "a11y": { "noSvgWithoutTitle": "off" } } }
 		},
-		// The !important margins beat element resets such as .contents p { margin: 0 }, and reordering rules
-		// by specificity would change how the page looks, which a lint fix should not do
+		// Lint fixes would change looks
 		{
 			"includes": ["site/style/*.css"],
 			"linter": {
@@ -67,7 +65,7 @@
 				}
 			}
 		},
-		// Tests drive one script run after another, so their awaits must happen in order
+		// Awaits must run in order
 		{
 			"includes": ["tests/**"],
 			"linter": {

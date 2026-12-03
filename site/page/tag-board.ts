@@ -1,4 +1,3 @@
-// The tag toggles, and the tags the Search sentence reads.
 import type { TagName, TagsChange } from "../../shared/owner-protocol.ts";
 import { railToggles } from "./icons.ts";
 import { type Sender, sendOrRollBack } from "./owner.ts";
@@ -15,41 +14,30 @@ import {
 } from "./state.ts";
 import type { Entry, Tags } from "./types.ts";
 
-// What createTagBoard hands the rest of the page.
 export type TagBoard = {
 	toggles: (entry: Entry) => HTMLElement;
 	clear: (id: string, name: TagName) => void;
-	// An entry's tag labels.
 	labelsOf: (id: string) => string[];
 	replace: (fresh: Tags) => void;
 };
 
-// The next-action tags on every entry. `saved` is the site's tags; each press goes to the site through `sender`, and
-// one the site refuses is undone and `notice` says so. `onChange` runs after the tags change.
 export function createTagBoard(
 	saved: Tags,
 	sender: Sender,
 	notice: (text: string) => void,
 	onChange: () => void,
 ): TagBoard {
-	// The page's tags, changed at once by a press, and the tags the site is known to hold, for undoing a refused one.
-	// Both are replaced when the site's state is read again. The functions below read whichever is current, like a
-	// `nonlocal` in Python.
 	let tags = copyTags(saved);
 	let siteTags = copyTags(saved);
-	const views: (() => void)[] = []; // each entry's toggle redraw
-	let presses = 0; // tag presses sent since the page opened
-	const lastPress = new Map<string, number>(); // "<tag> <entry id>" -> the number of its last press
+	const views: (() => void)[] = [];
+	let presses = 0;
+	const lastPress = new Map<string, number>();
 
-	// Redraw the toggles.
 	function redraw() {
 		for (const showPressed of views) showPressed();
 		onChange();
 	}
 
-	// Send one tag of an entry as it now is; the site leaves the entry's other tag as it holds it. When the site doesn't
-	// save it, and this was the last press of that tag on that entry, the tag goes back to what the site holds, and
-	// the page says why.
 	function send(id: string, name: TagName) {
 		const change: TagsChange = {
 			id: id,
@@ -66,7 +54,6 @@ export function createTagBoard(
 			id,
 			change,
 			{
-				// The site now holds what this press sent.
 				stored: () => setTag(siteTags, id, name, change.on),
 				superseded: () => lastPress.get(pressKey) !== press,
 				rollBack: () => {
@@ -79,7 +66,6 @@ export function createTagBoard(
 		);
 	}
 
-	// Take the site's tags as the page's own; an entry with a press still on its way keeps what the page shows.
 	function replace(fresh: Tags) {
 		tags = takeSiteState(
 			fresh,
@@ -91,13 +77,10 @@ export function createTagBoard(
 		redraw();
 	}
 
-	// To read and Learn first, the icon rail's last group, after the read toggles. A press shows at once, goes to the
-	// site, and redraws.
 	function toggles(entry: Entry) {
 		const tagToggles = TAG_NAMES.map((name) => ({
 			icon: name,
 			name: TAG_LABELS[name],
-			// A toggle is pressed when the entry carries its tag.
 			pressed: () => matchesTags(tags, entry.id, [name]),
 			press: () => {
 				toggleTag(tags, entry.id, name);
@@ -108,7 +91,6 @@ export function createTagBoard(
 		return railToggles(tagToggles, views);
 	}
 
-	// Turn one tag off an entry, sent at once. Nothing is sent when it was already off.
 	function clear(id: string, name: TagName) {
 		if (!matchesTags(tags, id, [name])) return;
 		clearTag(tags, id, name);

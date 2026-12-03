@@ -1,4 +1,3 @@
-// The owner's standouts: marking a paper that shaped their thinking, and its public note, through the owner API.
 import assert from "node:assert/strict";
 import type { DatabaseSync } from "node:sqlite";
 import { afterAll, beforeAll, test } from "vitest";
@@ -30,7 +29,6 @@ afterAll(async () => {
 	await access.close();
 });
 
-// A database holding two entries.
 function databaseWithEntries(): DatabaseSync {
 	const db = migratedDatabase();
 	for (const [seq, id] of [ENTRY, OTHER].entries()) {
@@ -41,7 +39,6 @@ function databaseWithEntries(): DatabaseSync {
 	return db;
 }
 
-// POST to the standouts route.
 async function post(
 	db: DatabaseSync,
 	body: unknown,
@@ -57,7 +54,6 @@ async function post(
 	);
 }
 
-// The owner's state.
 async function stateOf(db: DatabaseSync): Promise<OwnerState> {
 	const worker = await loadWorker();
 	const answer = await worker.fetch(

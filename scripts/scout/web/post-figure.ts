@@ -1,7 +1,4 @@
-// List a lab post's images; write the scout's pick.
-// Usage: node scripts/scout/web/post-figure.ts <digests file> <url>
-//        node scripts/scout/web/post-figure.ts <digests file> <url> --pick <n>
-// Tests set LAB_PAGE_BASE: the stand-in origin.
+// List a lab post's images
 import { existsSync } from "node:fs";
 import { decodeHTMLAttribute } from "entities";
 import {
@@ -22,13 +19,10 @@ const USAGE = [
 ].join("\n");
 const MAX_PAGE_BYTES = 4 * 1024 * 1024;
 const POST_TYPES: unknown[] = ["news", "article", "report"];
-// Page furniture, not the post.
 const FURNITURE = ["header", "nav", "footer", "aside"];
 
-// One image the scout sees.
 export type FigureCandidate = { src: string; alt: string; caption: string };
 
-// An element's place in the page.
 type Span = {
 	start: number;
 	innerStart: number;
@@ -36,7 +30,6 @@ type Span = {
 	end: number;
 };
 
-// Pair opening and closing tags.
 function spansOf(tags: Tag[], names: string[]): Span[] {
 	const spans: Span[] = [];
 	const open = new Map<string, Tag[]>();
@@ -74,7 +67,7 @@ function paragraphText(html: string, paragraphs: Span[], span: Span) {
 	return length;
 }
 
-// Addresses may hold commas.
+// Addresses may hold commas
 function largestInSrcset(srcset: string) {
 	let best = "";
 	let bestSize = -1;
@@ -89,7 +82,7 @@ function largestInSrcset(srcset: string) {
 	return best;
 }
 
-// Unwrap Next.js image links.
+// Unwrap Next.js image links
 function imageAddress(raw: string, pageUrl: string) {
 	const address = URL.parse(decodeHTMLAttribute(raw), pageUrl);
 	if (address === null || address.protocol === "data:") return null;
@@ -107,7 +100,6 @@ function textOf(html: string) {
 	return htmlToText(html).replace(/\s+/g, " ").trim();
 }
 
-// The article body's images, in order.
 export function listImages(html: string, pageUrl: string): FigureCandidate[] {
 	const tags = tagsNamed(html, null);
 	const paragraphs = spansOf(tags, ["p"]);

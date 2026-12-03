@@ -1,9 +1,3 @@
-// Unit tests for the exports of scripts/scout/search.ts, derived from the scout-search
-// contract: reading interests.md's two sections, building the arXiv and Google News queries, matching list titles to topic
-// phrases, normalising titles, reading each list format, parsing CSV and cutting text. Expected values are written out by
-// hand. The list formats are short excerpts of the real pages in tests/fixtures/lists. Nothing here contacts arXiv, Google
-// News or a conference site.
-
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import http from "node:http";
@@ -41,13 +35,11 @@ const VENUE_LISTS = new URL(
 const listFixture = (name: string) =>
 	readFileSync(new URL(`../fixtures/lists/${name}`, import.meta.url), "utf8");
 
-// TMPDIR and LIMINAL_CACHE point at a fresh folder before the script is first imported (the tests import it later, after
-// this module's top level has run, as setting os.environ before the first `import` in Python), so nothing set up on import
-// lands in the repo. The folder is deleted when this file's tests end.
+// Fresh folders before import
 const TEST_TMPDIR = mkdtempSync(join(tmpdir(), "liminal-unit-search-"));
 process.env.TMPDIR = TEST_TMPDIR;
 process.env.LIMINAL_CACHE = join(TEST_TMPDIR, "cache");
-// The same way, arXiv's 3 s pause between requests is 0, and a minute of retry waiting lasts 100 ms.
+// 100 ms retry minute
 const TEST_MINUTE_MS = 100;
 process.env.ARXIV_PAUSE_MS = "0";
 process.env.ARXIV_RETRY_MINUTE_MS = String(TEST_MINUTE_MS);
@@ -55,8 +47,6 @@ afterAll(() => {
 	rmSync(TEST_TMPDIR, { recursive: true, force: true });
 });
 
-// interests.md laid out as the real file is: a Topics section of numbered prose lines first, then "Search phrases" (with
-// a prose line), then "Conferences" (with prose lines), then a section whose lines look like topics and lists but aren't.
 const INTERESTS = [
 	"# Interests",
 	"What the scout looks for.",
@@ -84,7 +74,6 @@ const INTERESTS = [
 	"- Not a list: https://example.org/surprise",
 ].join("\n");
 
-// The Background's two topics, as the Search phrases section writes them.
 const TOPIC_1 = [
 	"sparse autoencoder",
 	"activation steering",
@@ -92,9 +81,7 @@ const TOPIC_1 = [
 ];
 const TOPIC_2 = ["labor market"];
 
-// ---- interests.md ----
-
-// Topic numbers are compared as text, so a number or a string both pass; the contract doesn't fix the type.
+// Number or string both pass
 test("The Search phrases section gives each topic its phrases as written, and nothing outside it is read", async () => {
 	const { searchPhrases }: typeof Interests = await import(
 		INTERESTS_MODULE.href
@@ -117,8 +104,6 @@ test("The Search phrases section gives each topic its phrases as written, and no
 	]);
 });
 
-// The CLI stops on this before any request ('the "Search phrases" section in interests.md has no topic lines'). The
-// numbered lines of the sections around it are not topic lines of "Search phrases".
 test("A Search phrases section holding only prose gives no topics, whatever numbered lines other sections hold", async () => {
 	const { searchPhrases }: typeof Interests = await import(
 		INTERESTS_MODULE.href
@@ -139,7 +124,7 @@ test("A Search phrases section holding only prose gives no topics, whatever numb
 	assert.deepEqual(searchPhrases(markdown), []);
 });
 
-// A missing publication date is compared as null, so null, undefined or an empty string all pass.
+// null, undefined or empty pass
 test("The Conferences section gives each list its venue, URL and publication date, and two lists may share a venue", async () => {
 	const { conferenceLists }: typeof Interests = await import(
 		INTERESTS_MODULE.href
@@ -175,9 +160,6 @@ test("The Conferences section gives each list its venue, URL and publication dat
 	]);
 });
 
-// ---- Queries ----
-
-// start and end are the Jakarta dates as arXiv's submittedDate takes them, YYYYMMDD.
 test('A topic\'s arXiv query joins its phrases with OR, asks for both halves of "A & B", and covers the dates given', async () => {
 	const { topicQuery }: typeof Interests = await import(INTERESTS_MODULE.href);
 	assert.equal(
@@ -190,7 +172,7 @@ test('A topic\'s arXiv query joins its phrases with OR, asks for both halves of 
 	);
 });
 
-// The script adds " when:2d" itself when it builds the URL.
+// The script adds when:2d
 test('A topic\'s Google News queries: its plain phrases quoted and joined with OR, then each "A & B" alone', async () => {
 	const { newsQueries }: typeof Interests = await import(INTERESTS_MODULE.href);
 	assert.deepEqual(newsQueries(TOPIC_1), [
@@ -207,8 +189,6 @@ test('A topic of "A & B" phrases only has no OR query', async () => {
 		'"AI" "labor market"',
 	]);
 });
-
-// ---- Matching list titles to topic phrases ----
 
 test("A phrase matches its words in order and next to each other, whatever their case and punctuation", async () => {
 	const { phraseMatches }: typeof TitleMatch = await import(TITLE_MATCH.href);
@@ -255,8 +235,7 @@ test('A title word may be the phrase word plus "s" or "es", and the other way ro
 		phraseMatches("gender bias", "Gender Biases in Hiring Models"),
 		true,
 	);
-	// Until 2026-11-05 a phrase's plural didn't stand for a title's singular. The Rule "A title word stands for a phrase
-	// word when the two share a stem" compares stems both ways ("models" and "model" share "model"), so it does now.
+	// Plural stands for singular
 	assert.equal(
 		phraseMatches("language models", "A Language Model for Contract Law"),
 		true,
@@ -308,13 +287,6 @@ test("A title holding none of the phrase does not match", async () => {
 	);
 });
 
-// ---- Stems: when a title word stands for a phrase word (Rule "A title word stands for a phrase word when the two share
-// a stem", 2026-11-05). A stem is the word without one ending, the longest that fits (ability, ities, ions, ion, ives, ive,
-// able, ings, ing, ity, ics, ic, als, al, ies, ed, es, cy, ly, s), with a "t" kept after "cy" comes off "ncy", then
-// without a final "e"; shorter than 3 letters, it is the word itself; "s" is no ending after "ss", "us", "is" or "ias".
-// words() lowercases before sameWord compares, so stemOf gets lowercase words. ----
-
-// Pairs the feature names as sharing a stem, with the word each pair's stem comes from.
 const SHARING_PAIRS: [string, string][] = [
 	["sycophantic", "sycophancy"],
 	["agents", "agent"],
@@ -328,7 +300,6 @@ const SHARING_PAIRS: [string, string][] = [
 	["biases", "bias"],
 ];
 
-// Pairs that only begin alike: a shared stem here would make a list title stand for a phrase it has nothing to do with.
 const DIFFERING_PAIRS: [string, string][] = [
 	["module", "model"],
 	["age", "agent"],
@@ -362,23 +333,22 @@ test("Words that only begin alike do not share a stem", async () => {
 
 test("A stem is the word without one ending, the longest that fits, and without a final e", async () => {
 	const { stemOf }: typeof TitleMatch = await import(TITLE_MATCH.href);
-	// "ability" is taken whole, not "ity" (leaving "interpretabil") nor "y".
+	// "ability" comes off whole
 	assert.equal(stemOf("interpretability"), "interpret");
 	assert.equal(stemOf("interpretable"), "interpret");
-	// "ion" and "ive" come off whole; "ic" too.
+	// ion, ive, ic come off
 	assert.equal(stemOf("deception"), "decept");
 	assert.equal(stemOf("deceptive"), "decept");
 	assert.equal(stemOf("sycophantic"), "sycophant");
 	assert.equal(stemOf("agentic"), "agent");
-	// "es" is taken whole, leaving "prob" (not "s", which would leave "probe").
+	// "es" goes, not "s"
 	assert.equal(stemOf("probes"), "prob");
-	// Without an ending, a final "e" still goes: "probe" -> "prob", so it meets "probing".
+	// Final "e" still goes
 	assert.equal(stemOf("probe"), "prob");
 	assert.equal(stemOf("probing"), "prob");
-	// A word with no ending and no final "e" is its own stem.
 	assert.equal(stemOf("labor"), "labor");
 	assert.equal(stemOf("market"), "market");
-	// "police" only loses its "e"; "policy" loses "cy": the two stems differ.
+	// cy comes off policy
 	assert.equal(stemOf("police"), "polic");
 	assert.notEqual(stemOf("policy"), "polic");
 });
@@ -391,15 +361,15 @@ test('A word ending in "ncy" keeps a "t" when "cy" comes off', async () => {
 
 test("A stem shorter than 3 letters is the word itself", async () => {
 	const { stemOf }: typeof TitleMatch = await import(TITLE_MATCH.href);
-	// "age" without its final "e" would be "ag" (2 letters), so "age" stays and never stands for "agent".
+	// Two-letter stems are refused
 	assert.equal(stemOf("age"), "age");
-	// "ions" is an ending whole: nothing would be left.
+	// Nothing would be left
 	assert.equal(stemOf("ions"), "ions");
-	// "ally" without "ly" would be "al" (2 letters).
+	// "al" would be too short
 	assert.equal(stemOf("ally"), "ally");
-	// "its" without "s" would be "it" (2 letters).
+	// "it" would be too short
 	assert.equal(stemOf("its"), "its");
-	// Three letters is long enough: "llms" -> "llm", so it meets "llm".
+	// Three letters is enough
 	assert.equal(stemOf("llms"), "llm");
 	assert.equal(stemOf("jails"), "jail");
 });
@@ -410,7 +380,7 @@ test('A lone "s" is not an ending after "ss", "us", "is" or "ias"', async () => 
 	assert.equal(stemOf("consensus"), "consensus");
 	assert.equal(stemOf("analysis"), "analysis");
 	assert.equal(stemOf("bias"), "bias");
-	// "es" still is: "biases" -> "bias".
+	// "es" still is an ending
 	assert.equal(stemOf("biases"), "bias");
 });
 
@@ -461,8 +431,6 @@ test("Stems do not loosen the order of the words or their being next to each oth
 	);
 });
 
-// ---- Normalised titles: how a list title and an arXiv title are compared, and the key of a kept answer ----
-
 test("Normalising drops a trailing parenthetical, case, curly quotes and punctuation", async () => {
 	const { normaliseTitle }: typeof TitleMatch = await import(TITLE_MATCH.href);
 	assert.equal(
@@ -489,7 +457,7 @@ test("Only a trailing parenthetical is dropped", async () => {
 	);
 });
 
-// U+FB03 "ﬃ" and U+FB01 "ﬁ" are single characters that NFKC spells out as letters.
+// NFKC spells ligatures as letters
 test("Normalising applies NFKC and collapses whitespace", async () => {
 	const { normaliseTitle }: typeof TitleMatch = await import(TITLE_MATCH.href);
 	assert.equal(normaliseTitle("Eﬃcient ﬁne-tuning"), "efficient fine tuning");
@@ -498,8 +466,6 @@ test("Normalising applies NFKC and collapses whitespace", async () => {
 		"sparse autoencoders revisited",
 	);
 });
-
-// ---- Each list format, read whole ----
 
 test("AIES paper sessions: every WordPress table, the title in the second of three cells, entities decoded", async () => {
 	const { listTitles }: typeof VenueLists = await import(VENUE_LISTS.href);
@@ -528,7 +494,7 @@ test("AIES poster sessions: the title in the third of three cells, since the URL
 	]);
 });
 
-// The excerpt has 5 physical lines for 3 records: one abstract holds a line break, doubled quotes and commas.
+// 5 lines hold 3 records
 test("FAccT: the Title column of a CSV whose quoted fields hold commas, quotes and line breaks", async () => {
 	const { listTitles }: typeof VenueLists = await import(VENUE_LISTS.href);
 	const titles = listTitles(
@@ -542,7 +508,6 @@ test("FAccT: the Title column of a CSV whose quoted fields hold commas, quotes a
 	]);
 });
 
-// The page's menu items are <li> too, outside the accepted lists; they are not titles.
 test("PETS: the text before the first tag of each item in every accepted list", async () => {
 	const { listTitles }: typeof VenueLists = await import(VENUE_LISTS.href);
 	const titles = listTitles(
@@ -556,7 +521,7 @@ test("PETS: the text before the first tag of each item in every accepted list", 
 	]);
 });
 
-// The second entry is the one Markdown broke ("T*: ..."): its title is read up to the line break, without the authors.
+// Markdown broke the second entry
 test("ACL: each item of the page content up to its first line break, tags stripped", async () => {
 	const { listTitles }: typeof VenueLists = await import(VENUE_LISTS.href);
 	const titles = listTitles(
@@ -586,8 +551,7 @@ test("ACL: each item of the page content up to its first line break, tags stripp
 	);
 });
 
-// Six rows, three papers: one poster row three times, its oral row under another id with the same OpenReview id, and a
-// journal-track row with no OpenReview id.
+// Six rows, three papers
 test("NeurIPS: results[].name, a paper counted once however many rows it has", async () => {
 	const { listTitles }: typeof VenueLists = await import(VENUE_LISTS.href);
 	const titles = listTitles(
@@ -614,8 +578,6 @@ test("A page in none of the known formats gives no titles", async () => {
 		[],
 	);
 });
-
-// ---- CSV (RFC 4180) ----
 
 test("CSV: quoted fields keep their commas, doubled quotes and line breaks", async () => {
 	const { parseCsv }: typeof VenueLists = await import(VENUE_LISTS.href);
@@ -661,8 +623,6 @@ test("CSV: the FAccT excerpt is a header and three records of four fields", asyn
 	);
 });
 
-// ---- Cutting ----
-
 test('A text over the limit is cut to one character less than the limit and ends in "…", and a text that fits is left alone', async () => {
 	const { cut }: typeof Interests = await import(INTERESTS_MODULE.href);
 	assert.equal(cut("Sparse autoencoders", 10), "Sparse au…");
@@ -671,7 +631,6 @@ test('A text over the limit is cut to one character less than the limit and ends
 	assert.equal(cut("Short title", 100), "Short title");
 });
 
-// The feature's lengths: titles at 100 characters, venue notes at 60.
 test("A 150-character title is cut to 100 characters and a 200-character venue note to 60", async () => {
 	const { cut }: typeof Interests = await import(INTERESTS_MODULE.href);
 	const title =
@@ -692,9 +651,6 @@ test("A 150-character title is cut to 100 characters and a 200-character venue n
 	);
 });
 
-// ---- Venue notes: hasAcceptanceHint says whether a paper has one ----
-
-// A paper as arxiv.ts reads it, with this comment and journal reference when given.
 function paperWith(comment: string | null, journalRef: string | null): Paper {
 	const found: Paper = {
 		id: "arxiv:2609.10000",
@@ -712,7 +668,6 @@ function paperWith(comment: string | null, journalRef: string | null): Paper {
 	return found;
 }
 
-// The venue note a comment gives a line (its ending is " | <note>"), or null where the line ends with its title.
 const COMMENT_NOTES: [string, string | null][] = [
 	["Accepted to ICML 2026", "Accepted to ICML 2026"],
 	[
@@ -773,8 +728,6 @@ test("A paper with neither a comment nor a journal reference has no venue note",
 	assert.equal(hasAcceptanceHint(paperWith(null, null)), false);
 });
 
-// Title pairs for the looser match: the list's title, then arXiv's, as the two sites wrote them (2026-10-27), and
-// whether they name the same paper. The last two are the near misses that must stay apart.
 const NEAR_TITLES: [string, string, boolean][] = [
 	[
 		"Mechanistic Interpretability Should Prioritize Feature Consistency in SAEs",
@@ -831,7 +784,6 @@ test("A title search by words asks arXiv for the four longest words of four lett
 	assert.equal(wordsQuery("AI vs ML"), "");
 });
 
-// A venue note against the venues of interests.md's conference lists: the name with no letter on either side, in any case.
 const LISTED_VENUES = ["NeurIPS", "ACL", "ACL Findings", "PETS"];
 const NOTES_NAMING_ONE = [
 	"Accepted at NeurIPS 2026",
@@ -867,8 +819,6 @@ test("No venue note names a conference when interests.md lists none", async () =
 	assert.equal(namesListedVenue("Accepted at NeurIPS 2026", []), false);
 });
 
-// ---- News phrases ----
-
 test("The News phrases section gives each topic its news phrases, read as Search phrases are", async () => {
 	const { newsPhrases }: typeof Interests = await import(INTERESTS_MODULE.href);
 	const markdown = INTERESTS.replace(
@@ -891,9 +841,6 @@ test("Without a News phrases section there are no news phrases", async () => {
 	assert.equal(newsPhrases(INTERESTS), null);
 });
 
-// ---- Hugging Face papers in the pool ----
-
-// A Hugging Face paper as scripts/scout/hugging-face/hugging-face.ts gives it, first submitted on 2026-10-27, with `upvotes`.
 function huggingFacePaper(id: string, upvotes: number) {
 	return {
 		id: id,
@@ -949,7 +896,7 @@ test("A Hugging Face paper joins the pool with its upvotes and no topic, a paper
 test("Jev's topic is the number of the topic with the highest probability, and a tie goes to the one listed first", async () => {
 	const { jevTopic }: typeof PoolModule = await import(POOL.href);
 	assert.equal(jevTopic({ t1: 0.2, t5: 0.7, none: 0.1 }), 5);
-	// A tie goes to the option Jev listed first.
+	// A tie goes to first
 	assert.equal(jevTopic({ t3: 0.5, t6: 0.5 }), 3);
 });
 
@@ -960,13 +907,6 @@ test("A paper Jev puts on none of the topics, or hasn't scored, has no topic", a
 	assert.equal(jevTopic({}), null);
 });
 
-// =====================================================================================================
-// isPoolRecord: pool.json read as data
-// =====================================================================================================
-// "Records of the wrong shape are dropped and counted": the cache folder
-// comes back from GitHub's cache, so each record of pool.json is checked, field by field, before the pool uses it.
-
-// A whole record, every field present, as addToPool and scripts/scout/score.ts write it; its key in pool.json is its id.
 const GOOD_POOL_ID = "2610.00042";
 function goodRecord(): PoolModule.PoolRecord {
 	return {
@@ -989,7 +929,6 @@ function goodRecord(): PoolModule.PoolRecord {
 	};
 }
 
-// The good record with its id (and so its key) changed.
 function withId(id: string): PoolModule.PoolRecord {
 	return Object.assign(goodRecord(), { id: id });
 }
@@ -999,7 +938,6 @@ test("A whole record under its own id is a pool record", async () => {
 	assert.equal(isPoolRecord(GOOD_POOL_ID, goodRecord()), true);
 });
 
-// A proceedings paper's id is "doi:" or "url:" and the DOI or URL; an old-style arXiv id has a slash.
 test("A record with a doi:, url: or old-style arXiv id is a pool record", async () => {
 	const { isPoolRecord }: typeof PoolModule = await import(POOL.href);
 	for (const id of [
@@ -1018,7 +956,6 @@ test("A record is dropped when its id isn't its key, or isn't an id as the pool 
 		false,
 		"the id differs from the key",
 	);
-	// The pool writes an arXiv id in normalizeId form: no "arxiv:" prefix, no version. A path is no id at all.
 	for (const id of ["../x", "arxiv:2610.00042", "2507.11473v2"]) {
 		assert.equal(isPoolRecord(id, withId(id)), false, `the id ${id}`);
 	}
@@ -1050,7 +987,6 @@ test("A record is dropped when a field has the wrong type", async () => {
 	}
 });
 
-// An abstract is a few thousand characters: a text field of 20,000 is not a paper's.
 test("A record is dropped when a text field is longer than 10,000 characters", async () => {
 	const { isPoolRecord, POOL_FIELD_CHARS }: typeof PoolModule = await import(
 		POOL.href
@@ -1078,7 +1014,6 @@ test("A record is dropped when a text field is longer than 10,000 characters", a
 	assert.equal(isPoolRecord(GOOD_POOL_ID, longAuthor), false, "a long author");
 });
 
-// An earlier run's record may lack the fields later runs added; a note is null for a paper without a venue note.
 test("A record without abstract or authors, with a null note and none of the scoring fields, is a pool record", async () => {
 	const { isPoolRecord }: typeof PoolModule = await import(POOL.href);
 	const record: Record<string, unknown> = {
@@ -1092,7 +1027,6 @@ test("A record without abstract or authors, with a null note and none of the sco
 	assert.equal(isPoolRecord(GOOD_POOL_ID, record), true);
 });
 
-// The fields a candidate line and the pruning read are never optional.
 test("A record without an id, title, published, firstSeen or topics is dropped", async () => {
 	const { isPoolRecord }: typeof PoolModule = await import(POOL.href);
 	for (const field of ["title", "published", "firstSeen", "topics", "id"]) {
@@ -1102,10 +1036,6 @@ test("A record without an id, title, published, firstSeen or topics is dropped",
 	}
 });
 
-// ---- --cached: the kept output without the papers now in the digests ----
-
-// A kept output as the plan prints it: headers with their counts, candidate lines "<date> <id> <title>...", a news
-// line "<date> <source>: <headline>", "none" under an empty header, and a trailing newline.
 const KEPT_OUTPUT = [
 	"topic 1 (3 found):",
 	"2026-10-20 2606.33333 Sparse probes for deception",
@@ -1173,10 +1103,6 @@ test("A candidate line with a versioned id is dropped by its normalized id", asy
 	);
 });
 
-// A refused search is asked again before the scout gives up.
-// A local stand-in answers every request with arXiv's "Rate exceeded." (HTTP 429). askArxiv waits with the timers/promises
-// setTimeout, which Vitest's fake clock doesn't replace (measured: a 60 s wait stays pending after advancing 61 s), so
-// the minute is shortened to 100 ms through ARXIV_RETRY_MINUTE_MS at the top of this file.
 test("limit: A refused search waits 1, 2, 4 and 8 minutes and asks arXiv five times in all", async () => {
 	const { askArxiv }: typeof ArxivSearch = await import(ARXIV_SEARCH.href);
 	const arrivals: number[] = [];
@@ -1205,7 +1131,7 @@ test("limit: A refused search waits 1, 2, 4 and 8 minutes and asks arXiv five ti
 			.map(
 				(arrival, index) => (arrival - (arrivals[index] ?? 0)) / TEST_MINUTE_MS,
 			);
-		// A timer may fire a millisecond early, so each wait is allowed 5% under its minutes.
+		// Timers may fire early
 		for (const [index, expected] of [1, 2, 4, 8].entries()) {
 			const waited = waitsInMinutes[index] ?? 0;
 			assert.ok(
@@ -1220,7 +1146,6 @@ test("limit: A refused search waits 1, 2, 4 and 8 minutes and asks arXiv five ti
 	}
 });
 
-// A NeurIPS-shaped list of one paper, padded to `bytes`.
 function neuripsListOf(bytes: number) {
 	const row = {
 		name: "Sparse Autoencoder Circuits",
@@ -1231,7 +1156,6 @@ function neuripsListOf(bytes: number) {
 	return JSON.stringify({ results: [row] });
 }
 
-// What readLists gives for one NeurIPS list that a local server answers with `body`.
 async function readNeuripsList(body: string) {
 	const base = await serve((_in, out) => {
 		out.writeHead(200, { "content-type": "application/json" });

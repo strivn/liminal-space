@@ -1,4 +1,3 @@
-// The versions script, scripts/scout/web/versions.ts: which papers it checks and what it writes into the digests file.
 import { readFileSync, writeFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
@@ -38,7 +37,6 @@ function paper(id: string, title: string, firstAuthor: string) {
 	};
 }
 
-// Crossref, OpenAlex and the Kafka paper's repository page, answering from the real answers.
 async function standIn() {
 	const answers: Record<string, string> = {
 		"/works/10.1145/3442188.3445922": fixture("crossref-acm.json"),

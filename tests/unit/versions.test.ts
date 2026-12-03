@@ -1,4 +1,3 @@
-// A paper's published and preprint versions (scripts/scout/web/versions.ts).
 import { readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
@@ -50,8 +49,6 @@ function json(value: unknown): Answer {
 	return { type: "application/json", body: JSON.stringify(value) };
 }
 
-// A stand-in for Crossref (/works), OpenAlex (/openalex/works), the DOI resolver (/doi) and the versions' pages
-// (their own paths), answering from the paths given, 404 for any other; the paths it was asked for are kept.
 async function standIn(answers: Record<string, Answer>) {
 	const asked: string[] = [];
 	const base = await serve(
@@ -85,7 +82,6 @@ function paper(id: string, title: string, firstAuthor: string): JsonObject {
 	};
 }
 
-// A page with the tags a publisher's page carries.
 function citationPage(tags: {
 	title: string;
 	authors: string[];
@@ -109,7 +105,6 @@ function crossrefAnswer(name: string, change: JsonObject = {}): Answer {
 	return json({ ...record, message: { ...record.message, ...change } });
 }
 
-// An OpenAlex answer for one work, its locations replaced when given.
 function openalexAnswer(locations?: JsonObject[], title = KAFKA): Answer {
 	const answer = JSON.parse(fixture("openalex-ssrn.json"));
 	const work = answer.results[0];
@@ -305,6 +300,28 @@ describe("the preprint", () => {
 });
 
 describe("checks", () => {
+	test("a DOI with a . or .. path segment is refused before its published version is looked up", async () => {
+		const { asked } = await standIn({
+			...KAFKA_ROUTES,
+			"/doi/10.2139/ssrn.4685553": citationPage({
+				title: KAFKA,
+				authors: ["Solove, Daniel"],
+				pdf: "https://publisher.example.org/papers/kafka.pdf",
+			}),
+		});
+		const found = await findVersions(
+			paper(
+				"doi:10.1/../../works/10.2139/ssrn.4685553",
+				KAFKA,
+				"Daniel J. Solove",
+			),
+		);
+
+		expect(found.camera_ready_pdf).toBeUndefined();
+		expect(asked.filter((path) => path.startsWith("/works/"))).toEqual([]);
+		expect(asked.filter((path) => path.startsWith("/doi/"))).toEqual([]);
+	});
+
 	test("a version is linked only when its title and first author's surname match the paper's", async () => {
 		const refused = [
 			{

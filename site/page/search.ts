@@ -1,4 +1,3 @@
-// The Search sentence: its blanks, what they match, and the choices each blank opens.
 import type { SearchEntry } from "../../shared/site-data-shape.ts";
 import { venueOf } from "../../shared/venue.ts";
 import { el } from "./dom.ts";
@@ -15,8 +14,6 @@ import {
 } from "./search-choices.ts";
 import type { Thread } from "./types.ts";
 
-// What the sentence says. `subjects` holds "t:<topic>", "f:<field>", "k:<keyword>" or "none"; `time` is "today",
-// "week", "m:YYYY-MM" or "any"; `marks` is the owner's only.
 export type Sentence = {
 	kind: "all" | "paper" | "reading";
 	subjects: string[];
@@ -32,7 +29,6 @@ export type Sentence = {
 	};
 };
 
-// What the owner's marks are for an entry, as the read blank needs them.
 export type EntryMarks = {
 	read: "unread" | "abstract" | "paper";
 	tags: string[];
@@ -58,7 +54,7 @@ export function startingSentence(today: string): Sentence {
 	};
 }
 
-// Null marks: the public page.
+// Null marks: the public page
 export function matchesSentence(
 	entry: SearchEntry,
 	sentence: Sentence,
@@ -80,7 +76,6 @@ function matchesKind(entry: SearchEntry, kind: Sentence["kind"]): boolean {
 	return true;
 }
 
-// "none" means a paper without a topic.
 function matchesSubjects(entry: SearchEntry, sentence: Sentence): boolean {
 	if (sentence.subjects.length === 0) return true;
 	const hits = sentence.subjects.map((subject) =>
@@ -98,7 +93,7 @@ function matchesSubject(entry: SearchEntry, subject: string): boolean {
 	return false;
 }
 
-// "conference" or "conference|track".
+// "conference" or "conference|track"
 function matchesVenue(entry: SearchEntry, venue: string): boolean {
 	if (venue === "") return true;
 	if (entry.venue === null) return false;
@@ -137,7 +132,6 @@ function matchesMarks(
 	return !wanted.adHoc || marks.adHoc;
 }
 
-// Any blank but time set.
 export function isNarrowed(sentence: Sentence): boolean {
 	return (
 		sentence.kind !== "all" ||
@@ -151,7 +145,6 @@ export function isNarrowed(sentence: Sentence): boolean {
 	);
 }
 
-// `marksOf` is null on the public page.
 export type SearchDeps = {
 	entries: () => SearchEntry[];
 	marksOf: ((id: string) => EntryMarks) | null;
@@ -163,7 +156,6 @@ export type SearchDeps = {
 	) => void;
 };
 
-// What createSearch hands the page.
 export type Search = {
 	focusOn: (subject: string) => void;
 	reset: () => void;
@@ -172,9 +164,7 @@ export type Search = {
 };
 
 const WIDE_QUERY = "(min-width: 1080px)";
-// Quiet time before the count is spoken.
 const COUNT_SPOKEN_AFTER_MS = 600;
-// The wide panel's gap and widths.
 const PANEL_MARGIN = 16;
 const PANEL_WIDTH = 440;
 const SUBJECT_PANEL_WIDTH = 520;
@@ -243,7 +233,7 @@ export function createSearch(
 	let open: Blank | null = null;
 	let typed = "";
 	let drawWords: (() => void) | null = null;
-	// Drops a load finished too late.
+	// Drops stale loads
 	let version = 0;
 	let spoken: ReturnType<typeof setTimeout> | undefined;
 
@@ -280,7 +270,6 @@ export function createSearch(
 		}
 		return ids;
 	}
-	// Entries shown with `change` made.
 	function countWith(change: Partial<Sentence>): number {
 		return showing({ ...sentence, ...change }).size;
 	}
@@ -440,7 +429,6 @@ export function createSearch(
 		place();
 	}
 
-	// Beside the sidebar, level with the sentence.
 	function place() {
 		if (open === null || !isWide()) return;
 		const sidebar = root.closest(".sidebar") ?? root;
@@ -506,7 +494,6 @@ export function createSearch(
 		if (closes && was !== null) focusBlank(was);
 	}
 
-	// Draw, tell the Feed, load months.
 	function apply() {
 		version += 1;
 		const mine = version;
@@ -515,7 +502,6 @@ export function createSearch(
 		drawPanel();
 		const shown = showing(sentence);
 		deps.onChange(shown, isNarrowed(sentence), sentence.subjects);
-		// Ad hoc is known once drawn.
 		const wanted = sentence.marks.adHoc
 			? showing({ ...sentence, marks: { ...sentence.marks, adHoc: false } })
 			: shown;
@@ -588,7 +574,7 @@ export function createSearch(
 			first.focus();
 		}
 	});
-	// The path outlives a redrawn button.
+	// Path outlives redrawn button
 	document.addEventListener("focusin", (event) => {
 		if (open === null || isPhone()) return;
 		if (!event.composedPath().includes(root)) {
@@ -613,7 +599,6 @@ export function createSearch(
 	return { focusOn, reset, showDay, refresh };
 }
 
-// Whether an entry holds a comment and a highlight, for the marks blank.
 export type EntryNotes = { commented: boolean; highlighted: boolean };
 
 export function notesOfThreads(threads: Thread[]): EntryNotes {

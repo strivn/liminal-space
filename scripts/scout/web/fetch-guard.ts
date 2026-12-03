@@ -1,12 +1,4 @@
-// Checks for scripts/scout/web/fulltext.sh, which runs it before each fetch and before writing: is an address on the public
-// internet (scripts/lib/public-address.ts), and is an output folder a temporary folder. Bash has no address-range or
-// path tools, Node does.
-// Usage:
-//   node scripts/scout/web/fetch-guard.ts url <url>     prints "::<address>:<port>" to pin curl to (curl --connect-to),
-//                                                    or nothing for a local address LIMINAL_ALLOW_LOCAL names
-//   node scripts/scout/web/fetch-guard.ts folder <dir>  prints the folder's real path, when it is inside TMPDIR or the
-//                                                    system's temporary folder (/private/tmp on macOS, /tmp on Linux)
-// On a refusal it prints the reason to standard error and exits 1.
+// Guard checks for fulltext.sh
 import { execFileSync } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
 import { isIP } from "node:net";
@@ -21,7 +13,6 @@ function refuse(reason: string): never {
 	process.exit(1);
 }
 
-// Check one address and print what curl should connect to.
 async function checkUrl(text: string) {
 	let checked: { address: string; port: string } | null;
 	try {
@@ -35,8 +26,7 @@ async function checkUrl(text: string) {
 	if (checked === null) {
 		return;
 	}
-	// Pin curl to the address just checked: "--connect-to ::<address>:<port>" matches every host and port, so curl
-	// connects there whatever host it reads from the URL, and a second DNS answer can't point it elsewhere.
+	// Pin curl to checked address
 	let address = checked.address;
 	if (isIP(address) === 6) {
 		address = `[${address}]`;
@@ -44,7 +34,6 @@ async function checkUrl(text: string) {
 	console.log(`::${address}:${checked.port}`);
 }
 
-// The real path of a folder that may not exist yet: the real path of its nearest existing parent, plus the rest.
 function realPathOf(folder: string) {
 	let existing = resolve(folder);
 	const rest = [];
@@ -55,7 +44,6 @@ function realPathOf(folder: string) {
 	return join(realpathSync(existing), ...rest);
 }
 
-// The system's temporary folder, as refusals name it: /private/tmp on macOS (its /tmp links there), /tmp elsewhere.
 function systemTemp() {
 	if (process.platform === "darwin") {
 		return "/private/tmp";
@@ -63,7 +51,6 @@ function systemTemp() {
 	return "/tmp";
 }
 
-// The temporary folders output may go to; macOS adds its per-user temp folder.
 function temporaryRoots() {
 	const roots = [realPathOf(systemTemp())];
 	if (process.env.TMPDIR) {
@@ -95,7 +82,6 @@ function checkFolder(folder: string) {
 	refuse(`${refusal}: it resolves to ${real}`);
 }
 
-// Run only when called as a script, not when imported.
 if (import.meta.main) {
 	const [command, value] = process.argv.slice(2);
 	if (command === "url" && value) {

@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-// Keeping the page in step with the site across devices (site/page/owner.ts): reading the state, reading it again when the page returns, and the order of changes.
 import { afterEach, describe, expect, test, vi } from "vitest";
 import {
 	createSender,
@@ -10,7 +9,6 @@ import {
 } from "../../site/page/owner.ts";
 import type { OwnerData } from "../../site/page/types.ts";
 
-// The five parts of the owner's state as the site answers them, with `comments` as given.
 const state = (comments: unknown = {}) => ({
 	read: {},
 	tags: {},
@@ -59,7 +57,7 @@ describe("reading the owner's state", () => {
 });
 
 describe("reading the state again", () => {
-	// A refresh over a state the site answers once per call, from `answers`; `show` records what the page shows.
+	// show records what is displayed
 	function refresh(answers: (() => Response)[], sender = createSender()) {
 		const shown: OwnerData[] = [];
 		const asked = vi.fn(async () =>
@@ -104,7 +102,7 @@ describe("reading the state again", () => {
 		});
 		const run = createStateRefresh(sender, (fresh) => shown.push(fresh));
 		const done = run();
-		// A change goes out and is answered while the first read is still open.
+		// Change lands during first read
 		await sender.send("comments", "arxiv:1", { entryId: "arxiv:1" });
 		release();
 		expect(await done).toBe(true);

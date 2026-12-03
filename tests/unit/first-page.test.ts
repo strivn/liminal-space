@@ -1,4 +1,3 @@
-// Unit tests for scripts/scout/arxiv/first-page.ts, run as the scout runs it, against servers on 127.0.0.1 only.
 import { execFile } from "node:child_process";
 import {
 	mkdirSync,
@@ -29,8 +28,6 @@ afterAll(() => {
 	removeTempFolders();
 });
 
-// first-page.ts for one id, its HTML and PDF addresses pointed at the given bases; the run's stdout and stderr (the
-// run ends with exit code 1 when the PDF can't be read).
 async function firstPage(id: string, htmlBase: string, pdfBase: string) {
 	try {
 		const done = await run(process.execPath, [SCRIPT.pathname, id], {
@@ -112,9 +109,6 @@ test("page 1 of a PDF is read through a range request", async () => {
 	expect(asked[0]).toBe("bytes=0-65535");
 });
 
-// ---- runs of several papers, the day's page store and the arguments ----
-
-// An arXiv HTML page that marks an affiliation, as LaTeXML writes it.
 function htmlWith(affiliation: string): string {
 	return [
 		'<h1 class="ltx_title ltx_title_document">Fixture paper title</h1>',
@@ -124,8 +118,6 @@ function htmlWith(affiliation: string): string {
 	].join("\n");
 }
 
-// A stand-in for arXiv's HTML and PDF pages: HTML by id (an id not listed answers HTTP 404), the PDF of every id in
-// `pdfs` served in ranges (or whole, when `ignoreRange`), and every request recorded by path with its time.
 async function serveArxiv(options: {
 	html?: Record<string, string>;
 	pdfs?: string[];
@@ -176,7 +168,6 @@ async function serveArxiv(options: {
 	return { html: `${base}/html`, pdf: `${base}/pdf`, seen: seen };
 }
 
-// first-page.ts for these arguments against the stand-in, with its own store folder unless `store` is given.
 function firstPages(
 	args: string[],
 	arxiv: { html: string; pdf: string },
@@ -326,7 +317,6 @@ test("limit: The wait between two HTML requests starts when the first one has fi
 	);
 	expect(ran.code).toBe(0);
 	const [first, second] = arxiv.seen;
-	// A timer may fire a millisecond early.
 	expect((second?.at ?? 0) - (first?.ended ?? 0)).toBeGreaterThanOrEqual(395);
 });
 
@@ -352,7 +342,6 @@ test("A run leaves the working folder and the temp folder empty", async () => {
 	expect(readdirSync(tmp)).toEqual([]);
 });
 
-// The store's file for an id, and a page as first-page.ts keeps it.
 function storedFile(store: string, id: string): string {
 	return join(store, "liminal-arxiv-html", `${id}.json`);
 }
