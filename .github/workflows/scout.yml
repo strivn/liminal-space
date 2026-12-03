@@ -223,6 +223,8 @@ jobs:
           archive: false
           if-no-files-found: error
           retention-days: 1
+          # A second attempt replaces a first attempt's file that publish didn't delete.
+          overwrite: true
 
       # publish writes the summary on a day the scout runs.
       - name: Write the job summary
