@@ -1053,4 +1053,9 @@ test("a converter that runs past its time limit is stopped", async () => {
 	}
 });
 
-test.todo("an address holding a bracket range is fetched once, as written");
+test("an address holding a bracket range is fetched once, as written", async () => {
+	useStandIn(servesEverything);
+	const result = await runOnItem(`${standIn.url}/news/[1-5].html`);
+	assert.equal(result.code, 0, result.stderr);
+	assert.deepEqual(requestedPaths(), ["/news/[1-5].html"]);
+});
