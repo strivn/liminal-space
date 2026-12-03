@@ -98,6 +98,7 @@ function noteCard(
 		rows: "2",
 		maxlength: String(OWNER_TEXT_CHARS),
 		placeholder: SELECTED_TEXT.addNote,
+		"aria-describedby": `note-hint-${position}`,
 	});
 	box.value = paper.note;
 	box.addEventListener("change", () => {
@@ -111,6 +112,11 @@ function noteCard(
 			"label",
 			{ class: "kicker", for: `note-${position}` },
 			SELECTED_TEXT.note,
+		),
+		el(
+			"p",
+			{ class: "note__hint", id: `note-hint-${position}` },
+			SELECTED_TEXT.noteHint,
 		),
 		box,
 	);

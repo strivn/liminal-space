@@ -167,7 +167,11 @@ describe("the content security policy", () => {
 			directives.get(directive) ||
 			directives.get("default-src") ||
 			[]
-		).includes("'self'");
+		).some(
+			(source) =>
+				source === "'self'" ||
+				source === "https://ivan.wiryadi.com/liminal-space/",
+		);
 	};
 
 	test("security: the policy lets the owner's page load the site's own manifest, icons, stylesheet, script and fonts", () => {

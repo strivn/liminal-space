@@ -147,6 +147,12 @@
 	text-transform: uppercase;
 	color: var(--text-secondary);
 }
+.note__hint {
+	margin: 4px 0 0;
+	font-size: 13px;
+	line-height: 18px;
+	color: var(--text-secondary);
+}
 .standout__note {
 	display: block;
 	width: 100%;
