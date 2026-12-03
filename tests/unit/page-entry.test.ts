@@ -1313,3 +1313,7 @@ test("every icon the two icon indexes name is stored in site/icons", () => {
 		}
 	}
 });
+
+test.todo(
+	"a link whose host is named like a built-in property gets the default icon",
+);

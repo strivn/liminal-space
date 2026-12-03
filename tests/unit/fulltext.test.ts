@@ -1052,3 +1052,5 @@ test("a converter that runs past its time limit is stopped", async () => {
 		assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
 	}
 });
+
+test.todo("an address holding a bracket range is fetched once, as written");

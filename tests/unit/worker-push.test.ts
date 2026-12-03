@@ -384,3 +384,11 @@ test("A push adds openalex to a stored paper that has none and never changes one
 	assert.deepEqual(stored(sqlite, "arxiv:2610.00001").json.openalex, first);
 	assert.deepEqual(stored(sqlite, "arxiv:2610.00002").json.openalex, first);
 });
+
+test.todo(
+	"a fill whose type differs from the stored entry's is refused and changes nothing",
+);
+test.todo(
+	"a fill that would leave the stored entry failing the entry checks is refused",
+);
+test.todo("a fill that would grow a stored entry past 256 KB is refused");

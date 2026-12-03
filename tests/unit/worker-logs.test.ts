@@ -156,3 +156,9 @@ test("the stored runs are listed newest date first, and runs on the same date wi
 	);
 	assert.equal(listed.logs[0]?.log, RUN.log);
 });
+
+test.todo(
+	"a log dated more than a day from today in Jakarta is refused and deletes nothing",
+);
+test.todo("a date that already holds 20 runs refuses a further run");
+test.todo("the owner's log list holds at most the newest 200 runs");

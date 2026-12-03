@@ -148,3 +148,5 @@ test("text from HTML: an encoded &lt;b&gt; stays visible as <b> instead of being
 		"<b> tags & more",
 	);
 });
+
+test.todo("a page of 200,000 unclosed tags is stripped in under one second");

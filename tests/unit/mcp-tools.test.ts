@@ -1351,3 +1351,10 @@ test("a published version given by hand is checked against its own page before i
 		assert.deepEqual(requestRows(refusedEnv.db), [], named);
 	}
 });
+
+test.todo(
+	"a search answer is cut at the size limit a digest answer has, and says it was cut",
+);
+test.todo(
+	"a search answer lists an entry's first 20 authors and the count of the rest",
+);

@@ -797,3 +797,7 @@ describe("items left for describe.ts", () => {
 		expect(allDescribed.describeList).toBeNull();
 	});
 });
+
+test.todo(
+	"a feed item whose text is 200,000 unclosed tags is read in under one second",
+);

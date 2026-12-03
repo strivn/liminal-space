@@ -545,3 +545,10 @@ test("a published version on a private or local address is refused before any re
 	);
 	assert.deepEqual(asked, []);
 });
+
+test.todo(
+	"a paper with a DOI is stored with Crossref's abstract and venue, whatever the scout claimed",
+);
+test.todo(
+	"a paper with a DOI whose Crossref record has no abstract is stored without one",
+);

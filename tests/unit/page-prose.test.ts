@@ -87,3 +87,6 @@ test("security: an abstract at its length cap full of math openers that never cl
 		expect(ms, `${opener}: took ${Math.round(ms)} ms`).toBeLessThan(20);
 	}
 });
+
+test.todo("a macro one entry defines does not change another entry's formula");
+test.todo("a TeX command named like a built-in property is left as text");

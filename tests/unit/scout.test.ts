@@ -1494,3 +1494,5 @@ test("the session's first message holds no disliked paper", async () => {
 	assert.ok(!prompt.includes(disliked.title), prompt);
 	assert.ok(!prompt.includes(disliked.abstract), prompt);
 });
+
+test.todo("a scout command carrying --ad-hoc is refused");

@@ -45,3 +45,7 @@ test("Talk about it opens a new ChatGPT chat holding the same text Discuss gives
 		discussText(paper),
 	);
 });
+
+test.todo(
+	"a title's line breaks and control characters become single spaces in the copied reference and the chat prompt",
+);

@@ -343,3 +343,7 @@ describe("addProceedingsToPool", () => {
 		expect(pool).toEqual({});
 	});
 });
+
+test.todo(
+	"a DOI with a . or .. path segment is refused before Crossref is asked",
+);

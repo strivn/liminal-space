@@ -187,3 +187,10 @@ test("a report with a missing id, an unknown status or a malformed result is ref
 	assert.equal(row?.status, "queued");
 	assert.equal(row?.result, null);
 });
+
+test.todo(
+	"a finished add request stays finished when it is marked running again",
+);
+test.todo(
+	"finished add requests older than 30 days are deleted when a new one is queued",
+);

@@ -982,3 +982,10 @@ describe("the API key", () => {
 		});
 	});
 });
+
+test.todo(
+	"a web address in a paper's title, authors, venue or abstract reaches Claude in a form it cannot fetch",
+);
+test.todo(
+	"the entry's own paper links and the addresses in the owner's comments stay fetchable",
+);

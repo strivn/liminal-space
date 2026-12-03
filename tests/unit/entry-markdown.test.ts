@@ -539,3 +539,11 @@ test('the marks line says "rated OK" for an OK mark and "liked" for a Like', () 
 	assert.ok(marksOf("like").includes("- The user's marks: liked\n"));
 	assert.ok(marksOf("dislike").includes("- The user's marks: disliked\n"));
 });
+
+test.todo(
+	"an entry's publisher text sits inside a block labelled as the publisher's text, to be read as data",
+);
+test.todo("publisher text cannot close its own block");
+test.todo(
+	"a comment or takeaway holding any line-break character stays indented under its heading",
+);

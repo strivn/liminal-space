@@ -1954,3 +1954,8 @@ test("An openalex field on news, an article or a report is refused", async () =>
 		}
 	}
 });
+
+test.todo("an entry whose id has no arxiv:, doi: or url: prefix is refused");
+test.todo(
+	"a stored paper whose title holds a control character is refused by the check",
+);

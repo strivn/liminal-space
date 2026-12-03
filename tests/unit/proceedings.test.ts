@@ -505,3 +505,7 @@ test("security: A paper page whose PDF link is not a web address gives the paper
 		'<meta name="citation_pdf_url" content="javascript:alert(1)" />';
 	assert.equal(pagePaper(html, "https://petsymposium.org/p.php")?.pdf, null);
 });
+
+test.todo(
+	"a proceedings page with a 200,000-character unclosed abstract block is read in under one second",
+);
