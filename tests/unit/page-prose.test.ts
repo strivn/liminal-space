@@ -1,6 +1,4 @@
 // @vitest-environment jsdom
-// Prose formatting in an entry's text keeps comments working: a passage can be found and highlighted across the
-// elements the formatting makes (site/page/typeset.ts, comments/passage.ts).
 import { afterEach, expect, test } from "vitest";
 import { FIELD_CAPS } from "../../shared/entry-checks.ts";
 import {
@@ -17,7 +15,6 @@ afterEach(() => {
 	document.body.replaceChildren();
 });
 
-// A paper whose abstract holds nested prose formatting, drawn for the public page.
 function formattedAbstract() {
 	loadKatex();
 	const article = renderEntry(

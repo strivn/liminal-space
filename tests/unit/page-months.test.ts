@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-// The page's days and older months, drawn by start() from an in-memory site (site/page/render.ts, months.ts, data.ts).
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
 	type FakeSite,
@@ -49,7 +48,6 @@ function dayDetails(date: string) {
 	return day;
 }
 
-// Unfold a day the way a click on its row does; jsdom fires the toggle event, and the page loads the month on it.
 async function unfold(date: string) {
 	const day = dayDetails(date);
 	const errorBefore = day.querySelector(".day__error");
@@ -107,7 +105,7 @@ test("a month that fails to load shows an error in its unfolded day, and unfoldi
 		"Couldn't load this day",
 	);
 	expect(day.querySelector("article")).toBeNull();
-	// October's own day is still drawn.
+	// October's own day is drawn
 	expect(texts("section.day .entry__title")).toEqual(["October paper"]);
 
 	delete site.statuses["data/months/2026-09.json"];
@@ -151,7 +149,6 @@ test("after a month fails to load, unfolding its day again fetches the month fil
 	).toHaveLength(2);
 });
 
-// A site that answers with something the page can't use, and what the page then says.
 const BROKEN: [string, (site: FakeSite) => void][] = [
 	[
 		"data/index.json is missing",
@@ -220,7 +217,6 @@ test("every day is an h2 holding its date, the older ones inside their summary, 
 	).toBe(true);
 });
 
-// What the page leaves out and why, for an entry of today.
 const UNDRAWABLE: [string, Record<string, unknown>, string][] = [
 	[
 		"a published time",
@@ -252,7 +248,7 @@ for (const [problem, change, reason] of UNDRAWABLE) {
 		expect(texts(".skipped li")).toEqual([`news:9: ${reason}`]);
 		expect(texts(".contents__newest a")).toEqual(["One", "Two", "Three"]);
 		expect(warn).toHaveBeenCalledWith(`Not shown: news:9: ${reason}`);
-		// The warning names the entries and links nowhere: an id is whatever the data holds.
+		// Warning names entries, links nothing
 		expect(document.querySelector(".skipped a")).toBeNull();
 	});
 }

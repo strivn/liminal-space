@@ -1,17 +1,13 @@
-// Asking Claude in a comment: the stand-in for Anthropic's API, the @ suggestion, the mention's colour and the reply.
 import { expect, type Locator, type Page } from "@playwright/test";
 import { commentPanel, entryOf, openCommentBox } from "./reading.steps.ts";
 import { Given, nthPaper, pageOf, Then, When, type World } from "./world.ts";
 
-// The question each scenario asked Claude.
 const asked = new WeakMap<World, string>();
 
-// The comment box of the open panel.
 function commentBox(page: Page): Locator {
 	return commentPanel(page).getByRole("textbox", { name: "Comment" });
 }
 
-// Whether every element of `mentions` is drawn in the colour of the page's --claude token.
 async function inClaudesColour(mentions: Locator): Promise<boolean[]> {
 	return mentions.evaluateAll((nodes) => {
 		const probe = document.createElement("span");
@@ -39,7 +35,6 @@ When(
 		world.paper = paper;
 		asked.set(world, text);
 		await openCommentBox(page, paper);
-		// A question to Claude is done once its answer has come back in full.
 		const answered = page.waitForResponse((response) =>
 			response.url().endsWith("/api/owner/ask"),
 		);
@@ -64,7 +59,6 @@ Then(
 	"the comment box suggests {string} after the {string}",
 	async ({ world, browser }, suggestion: string, typed: string) => {
 		const page = await pageOf(world, browser, "owner");
-		// The grey suggestion sits in the layer behind the box, right after what was typed.
 		const layer = commentPanel(page).locator(".comment-editor__layer");
 		await expect
 			.soft(layer.locator(".comment-editor__suggestion"))
@@ -95,7 +89,6 @@ Then(
 		if (paper === null || question === undefined) {
 			throw new Error("no comment was made");
 		}
-		// While typing: the layer behind the box draws the mention.
 		await openCommentBox(page, paper);
 		await commentBox(page).fill(question);
 		const typed = commentPanel(page).locator(
@@ -103,7 +96,6 @@ Then(
 		);
 		await expect.soft(typed).toHaveText([mention]);
 		expect.soft(await inClaudesColour(typed)).toEqual([true]);
-		// Once saved: the owner's comment draws it the same way.
 		const saved = commentPanel(page)
 			.locator(".comment")
 			.filter({ hasText: question })
@@ -113,7 +105,6 @@ Then(
 	},
 );
 
-// Open the asked paper's comments, unless they are open, and give back Claude's reply in them.
 async function claudesReply(page: Page, world: World): Promise<Locator> {
 	const paper = world.paper;
 	if (paper === null) {
@@ -155,7 +146,7 @@ Then(
 	async ({ world, browser }, button: string) => {
 		const page = await pageOf(world, browser, "owner");
 		const reply = await claudesReply(page, world);
-		// Measured once drawn from Markdown, not its plain first draw.
+		// Measure after Markdown renders
 		await expect(reply).toHaveClass(/comment__text--markdown/);
 		const lines = await reply.evaluate((text) => {
 			const line = parseFloat(getComputedStyle(text).lineHeight);
@@ -176,7 +167,6 @@ Then(
 	},
 );
 
-// A thread's card, found by its first comment.
 function threadOf(page: Page, first: string): Locator {
 	return commentPanel(page)
 		.locator(".comment-thread")

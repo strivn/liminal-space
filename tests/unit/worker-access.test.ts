@@ -1,5 +1,3 @@
-// Which tokens the Worker trusts (worker/src/access.ts): what each of the three checks accepts and refuses, and how it
-// fetches Access's keys, run against a local stand-in for Access's key list.
 import assert from "node:assert/strict";
 import type { JWTPayload } from "jose";
 import { afterEach, beforeAll, beforeEach, test } from "vitest";
@@ -14,7 +12,6 @@ import {
 } from "../fixtures/access-keys.ts";
 import { workerModule } from "./owner-worker.ts";
 
-// A check's answer: accepted, or the status and the reason the request's log line keeps.
 type Check = { ok: true } | { ok: false; status: 403 | 503; reason: string };
 type AccessModule = {
 	checkSyncToken(request: Request, env: unknown): Promise<Check>;
@@ -36,7 +33,6 @@ beforeAll(async () => {
 	access = await workerModule<AccessModule>("access.ts");
 });
 
-// A fresh key list with one published key, for each test: the Worker keeps the keys it fetched per address.
 beforeEach(async () => {
 	keys = await startKeyServer();
 	key = await keys.newKey("published");
@@ -47,7 +43,6 @@ afterEach(async () => {
 	await keys.close();
 });
 
-// What the Worker is given, with the key list at the stand-in and no wait before fetching it again.
 function env(extra: Record<string, string> = {}) {
 	return {
 		ACCESS_TEAM_DOMAIN: keys.origin,
@@ -61,7 +56,6 @@ function env(extra: Record<string, string> = {}) {
 	};
 }
 
-// The claims Access signs, valid for an hour; `claims` changes any of them.
 function claims(audience: string[], more: JWTPayload): JWTPayload {
 	const now = nowSeconds();
 	return {
@@ -74,7 +68,6 @@ function claims(audience: string[], more: JWTPayload): JWTPayload {
 	};
 }
 
-// The service token "sync" as Access signs it, and a person's login token.
 function syncClaims(more: JWTPayload = {}): JWTPayload {
 	return claims([SYNC_AUD], { common_name: CLIENT_ID, ...more });
 }
@@ -82,7 +75,6 @@ function loginClaims(audience: string[], more: JWTPayload = {}): JWTPayload {
 	return claims(audience, { email: OWNER_EMAIL, ...more });
 }
 
-// A request carrying a token in the header and, when given, in the browser's cookie.
 function carrying(token: string | null, cookie: string | null = null): Request {
 	const headers: Record<string, string> = {};
 	if (token !== null) {
@@ -102,7 +94,6 @@ function reasonOf(answer: Check): string {
 	return answer.reason;
 }
 
-// A refused token's status and reason, and that the reason never quotes the token.
 async function refusal(
 	check: Promise<Check>,
 	token: string | null,

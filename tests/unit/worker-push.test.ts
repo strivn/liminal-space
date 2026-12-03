@@ -1,5 +1,3 @@
-// What the Worker's push route stores (worker/src/push.ts): new entries, fills, refusals and races, run on the real code
-// over a SQLite database with the real migrations.
 import assert from "node:assert/strict";
 import type { DatabaseSync } from "node:sqlite";
 import { afterAll, beforeAll, test } from "vitest";
@@ -54,7 +52,6 @@ afterAll(async () => {
 	await access.close();
 });
 
-// A paper as arxiv.ts writes it, without a figure.
 function paper(id: string, more: JsonObject = {}): JsonObject {
 	return {
 		id: `arxiv:${id}`,
@@ -73,7 +70,6 @@ function item(entry: JsonObject, date = "2026-10-20"): Item {
 	return { date: date, entry: entry };
 }
 
-// A migrated database, the Worker's D1 over it, and what a push wrote into it.
 function site() {
 	const sqlite = migratedDatabase();
 	const env = workerEnv(access, sqlite);
@@ -261,9 +257,6 @@ test("a push of 24 new entries runs within 50 database statements", async () => 
 	assert.ok(statements() <= 50, `${statements()} statements`);
 });
 
-// ---- the route's body ----
-
-// POST /liminal-space/api/sync/push with this body, answered by the Worker's handler.
 async function posted(env: unknown, body: BodyInit, chunked = false) {
 	const log: Log = {
 		method: "POST",
@@ -303,8 +296,6 @@ test("security: a push of 24 entries is taken and 25 is refused with 413, and no
 	assert.equal(count?.n, 24);
 });
 
-// The bytes of a JSON body of exactly `size` bytes with an empty entries list, sent in 64 KB chunks and no
-// Content-Length.
 function chunkedBody(size: number): ReadableStream<Uint8Array> {
 	const prefix = '{"entries":[],"pad":"';
 	const text = `${prefix}${"x".repeat(size - prefix.length - 2)}"}`;
@@ -385,7 +376,6 @@ test("A push adds openalex to a stored paper that has none and never changes one
 	assert.deepEqual(stored(sqlite, "arxiv:2610.00002").json.openalex, first);
 });
 
-// Store `entry` as a row, as an older push or an older version of the checks could have left it.
 function storeRaw(sqlite: DatabaseSync, entry: JsonObject) {
 	sqlite
 		.prepare(
@@ -412,7 +402,6 @@ test("a fill whose type differs from the stored entry's is refused and changes n
 	]);
 	assert.deepEqual(rowOf(sqlite, "arxiv:2610.00001"), before);
 	assert.equal(answer.fillsLeftOut, 1);
-	// The route says so in its log line and still answers every item.
 	const routed = await posted(
 		env,
 		JSON.stringify({

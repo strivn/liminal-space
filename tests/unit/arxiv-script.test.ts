@@ -1,7 +1,3 @@
-// Unit tests for the program scripts/scout/arxiv/arxiv.ts, run as the scout runs it, against stand-ins for arXiv's API and OAI-PMH on
-// 127.0.0.1 that serve the answers saved in tests/fixtures. Nothing here contacts arXiv. Each run covers many rules at
-// once (a call with several ids that each go wrong in their own way); the commands that are refused before arXiv is
-// asked run side by side.
 import { execFile } from "node:child_process";
 import {
 	chmodSync,
@@ -49,7 +45,6 @@ afterAll(() => {
 const fixture = (name: string) =>
 	readFileSync(new URL(`../fixtures/${name}`, import.meta.url), "utf8");
 
-// The ids the API stand-in has a saved entry for.
 const API_FILES: Record<string, string> = {
 	"2507.11473": "arxiv-2507.11473.xml",
 	"1706.03762": "arxiv-1706.03762.xml",
@@ -61,17 +56,15 @@ type Asked = { api: string[][]; oai: string[] };
 type Change = (xml: string) => string;
 
 type Behaviour = {
-	// Ids that have an entry made from 2507.11473's, each with a change to it (the API's entry, the OAI-PMH record).
 	made?: Record<
 		string,
 		{ entry?: Change; record?: Change; published?: string }
 	>;
-	rejects?: string[]; // ids the API answers HTTP 400 for
-	api?: () => Reply; // a reply in place of the feed
-	oai?: (id: string) => Reply | undefined; // a reply in place of a saved record
+	rejects?: string[];
+	api?: () => Reply;
+	oai?: (id: string) => Reply | undefined;
 };
 
-// The saved API entry for an id, or one made from 2507.11473's; null when the stand-in has none.
 function entryOf(id: string, behaviour: Behaviour) {
 	let source = "";
 	if (id in API_FILES) {
@@ -95,7 +88,6 @@ function entryOf(id: string, behaviour: Behaviour) {
 	return entry;
 }
 
-// One feed holding the saved entry of every id the stand-in has, sorted by id, as arXiv answers.
 function feedFor(ids: string[], behaviour: Behaviour) {
 	const head = fixture("arxiv-2507.11473.xml").split("<entry>")[0] as string;
 	const entries = ids
@@ -105,7 +97,6 @@ function feedFor(ids: string[], behaviour: Behaviour) {
 	return `${head}${entries.join("\n")}\n</feed>\n`;
 }
 
-// The saved OAI-PMH record of an id in a format, or one made from 2507.11473's; "idDoesNotExist" for any other id.
 function oaiRecord(id: string, format: string, behaviour: Behaviour) {
 	if (id === "2507.11473" || id === "1706.03762") {
 		return fixture(`oai-${id}-${format}.xml`);
@@ -124,11 +115,9 @@ function oaiRecord(id: string, format: string, behaviour: Behaviour) {
 	return record;
 }
 
-// An OAI-PMH error answer with a code and a reason.
 const oaiError = (code: string, reason: string) =>
 	`<?xml version="1.0"?><OAI-PMH xmlns="http://www.openarchives.org/OAI/2.0/"><error code="${code}">${reason}</error></OAI-PMH>`;
 
-// Stand-ins for arXiv's API (at /api) and OAI-PMH (at /oai); their addresses, and what they were asked.
 async function standIn(behaviour: Behaviour = {}) {
 	const asked: Asked = { api: [], oai: [] };
 	const base = await serve((incoming, out) => {
@@ -180,7 +169,6 @@ async function standIn(behaviour: Behaviour = {}) {
 	return { api: `${base}/api`, oai: `${base}/oai`, asked: asked };
 }
 
-// An address nothing listens on, for a service that can't be reached.
 async function closedAddress() {
 	const server = http.createServer();
 	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -192,7 +180,6 @@ async function closedAddress() {
 
 type Result = { code: number; stdout: string; stderr: string };
 
-// arxiv.ts with the given arguments, its API and OAI-PMH addresses set, run in the run's own folder.
 async function arxiv(
 	args: string[],
 	addresses: { api: string; oai: string },
@@ -223,7 +210,6 @@ const OLD_LINE =
 const KEPT_LINE =
 	'digest({"date":"2026-10-02","entries":[{"id":"arxiv:2507.11473","type":"paper","title":"Kept","authors":["Ada Example"],"published":"2025-07-15"}]});';
 
-// The digests file of the run, holding `content`; its path.
 function digestsFile(content: string | null = `${OLD_LINE}\n`) {
 	const file = join(folder, "digests.js");
 	if (content !== null) {
@@ -408,7 +394,6 @@ describe("appending to the digests file", () => {
 		]) {
 			expect(result.stderr).toContain(said);
 		}
-		// The rejected id is dropped and the rest asked again.
 		expect(stand.asked.api).toHaveLength(2);
 		expect(stand.asked.api[0]).toContain("2601.00001");
 		expect(stand.asked.api[1]).not.toContain("2601.00001");
@@ -583,8 +568,6 @@ describe("when arXiv's API fails", () => {
 	});
 });
 
-// A command that is refused before arXiv is asked: what it is, its arguments, and what it says. FILE, MISSING, NOTES,
-// FOLDER and READONLY stand for paths the test makes.
 const REFUSED: [string, string[], string][] = [
 	[
 		"an unknown option",

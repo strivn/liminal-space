@@ -1,4 +1,3 @@
-// Unit tests for the program scripts/scout/proceedings/abstracts.ts, against a Semantic Scholar stand-in on 127.0.0.1.
 import { readFileSync, writeFileSync } from "node:fs";
 import type { IncomingMessage } from "node:http";
 import { join } from "node:path";
@@ -22,7 +21,6 @@ const ABSTRACT = "We measured how resistance exercise changes lean mass loss.";
 afterEach(closeServers);
 afterAll(removeTempFolders);
 
-// A paper entry with this id.
 function paper(id: string, extra: Record<string, unknown> = {}) {
 	return {
 		id: id,
@@ -38,8 +36,6 @@ function paper(id: string, extra: Record<string, unknown> = {}) {
 
 type Asked = { path: string; key: string | undefined };
 
-// A Semantic Scholar stand-in answering each DOI from `answers` (status and body), after `busy` 429s; 404 for any
-// other DOI.
 async function semanticScholar(
 	answers: Record<string, { status?: number; body: unknown; busy?: number }>,
 ) {
@@ -65,7 +61,6 @@ async function semanticScholar(
 	return { base: base, asked: asked };
 }
 
-// abstracts.ts on a digests file holding `lines`; what it printed and the file's lines after.
 async function fill(
 	lines: string[],
 	base: string,

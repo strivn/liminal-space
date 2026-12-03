@@ -1,4 +1,3 @@
-// The preload of the newest month.
 import assert from "node:assert/strict";
 import { test } from "vitest";
 import { preloadLinks } from "../../scripts/deploy/build-site.ts";

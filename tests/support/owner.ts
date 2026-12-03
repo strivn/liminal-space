@@ -1,5 +1,3 @@
-// Owner-route helpers for the unit tests: the Worker's owner routes with the owner's login token, as the owner's page
-// sends it, straight to the Worker.
 import { isJsonObject } from "../../shared/narrow.ts";
 import type { OwnerState } from "../../shared/owner-protocol.ts";
 import { SITE_ORIGIN } from "../fixtures/worker-in-node.ts";
@@ -14,12 +12,10 @@ import {
 	startWorker,
 } from "./cloud.ts";
 
-// The owner routes (shared/owner-protocol.ts).
 const STATE_PATH = "/liminal-space/api/owner/state";
 export const COMMENTS_PATH = "/liminal-space/api/owner/comments";
 export const ASK_PATH = "/liminal-space/api/owner/ask";
 
-// The origin the Worker takes as the site's own: the page server's when one started it, wrangler.jsonc's otherwise.
 function siteOriginOf(cloud: Cloud): string {
 	if (cloud.siteOrigin !== null) {
 		return cloud.siteOrigin;
@@ -27,13 +23,10 @@ function siteOriginOf(cloud: Cloud): string {
 	return SITE_ORIGIN;
 }
 
-// A login token for the owner app, as Access signs it for `email` (the owner's by default).
 export function ownerToken(cloud: Cloud, email?: string): Promise<string> {
 	return signToken(firstKey(cloud), ownerClaims(cloud, email || OWNER_EMAIL));
 }
 
-// The headers the owner's page sends with a change, and the login Access adds, in the header and in the browser's
-// CF_Authorization cookie: JSON, "X-Liminal: 1", the site's origin.
 export async function ownerHeaders(
 	cloud: Cloud,
 ): Promise<Record<string, string>> {
@@ -47,7 +40,6 @@ export async function ownerHeaders(
 	);
 }
 
-// The answer's body for a failure message, shortened.
 function bodyNote(answer: Answer): string {
 	if (answer.body.includes("<html")) {
 		return "the local runtime's HTML error page (the Worker threw)";
@@ -55,8 +47,6 @@ function bodyNote(answer: Answer): string {
 	return JSON.stringify(answer.body.slice(0, 300));
 }
 
-// The site's saved state, read straight from the Worker with the owner's token. Fails, naming the answer, unless it
-// is 200 with the three parts of OwnerState.
 export async function readSiteState(cloud: Cloud): Promise<OwnerState> {
 	const headers = browserHeaders(await ownerToken(cloud));
 	const answer = await sendToWorker(cloud, "GET", STATE_PATH, headers, null);
@@ -76,12 +66,10 @@ export async function readSiteState(cloud: Cloud): Promise<OwnerState> {
 			`the site's saved state isn't {"read", "tags", "comments"}: ${answer.body.slice(0, 300)}`,
 		);
 	}
-	// Checked above: an object holding the three parts; their insides are left for the test to compare.
 	const state: OwnerState = JSON.parse(answer.body);
 	return state;
 }
 
-// Send one change straight to the Worker, as the owner's page sends it, and return the answer.
 export async function postToSite(
 	cloud: Cloud,
 	routePath: string,
@@ -96,8 +84,6 @@ export async function postToSite(
 	);
 }
 
-// Ask Claude about a thread, as the owner's page does: the answer as it streams, for a test that reads it piece by piece
-// or lets go of it (`signal`) before it ends.
 export async function openAsk(
 	cloud: Cloud,
 	body: unknown,

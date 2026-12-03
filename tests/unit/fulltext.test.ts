@@ -1,12 +1,3 @@
-// Unit tests for scripts/scout/web/fulltext.sh, one rule at a time: where each way of naming
-// an item is fetched from, what the output files are named, which user agent each site gets, what it says when a fetch
-// fails or an item isn't one, paths and curl options that are not items, redirects to addresses other than http(s),
-// challenge pages, character sets, and the guards: addresses on this machine or a private network, redirects, and the
-// output folder.
-// The script is bash, so there are no functions to import: each test runs it against a stand-in server in this process.
-// arXiv's PDFs come from the stand-in under /pdf and DOIs under /doi; every other host is behind a proxy that refuses,
-// so no test can reach a real site. LIMINAL_ALLOW_LOCAL opens the stand-in's address, and only it, to the script.
-
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import fs from "node:fs";
@@ -32,32 +23,26 @@ assert.ok(isJsonObject(CONSTANTS), "constants.json holds one object");
 const REFUSING_PROXY = "http://127.0.0.1:9";
 const CAFE = "Café crème — l’été, naïve";
 
-// --- The stand-in ---
+// The stand-in
 
-// One answer of the stand-in: status, Content-Type and body, with a Location header when location is set.
 type StandInAnswer = {
 	status: number;
 	type: string;
 	body: string | Buffer;
 	location?: string;
-	declaredLength?: number; // a Content-Length to declare; the headers go out and the body never follows
+	declaredLength?: number;
 };
 
-// What the stand-in answers for a request path; null answers 404.
 type Answerer = (urlPath: string) => StandInAnswer | null;
 
-// One request the stand-in received: its path and its User-Agent header.
 type LoggedRequest = { path: string; agent: string };
 
-// What the stand-in answers and what it has received; url is null until it listens, answer until useStandIn.
 type StandIn = {
 	url: string | null;
 	answer: Answerer | null;
 	log: LoggedRequest[];
 };
 
-// One run of the script: exit code (an error's code, which may be a signal name), output, its folders, and the output
-// folder when runOnItem made one.
 type ScriptRun = {
 	code: number | string | undefined;
 	stdout: string;
@@ -67,23 +52,18 @@ type ScriptRun = {
 	outDir?: string;
 };
 
-// A run on one item, with the output folder runOnItem made.
 type ItemRun = ScriptRun & { outDir: string };
 
-// The FTP stand-in: its ftp:// address (null until it listens) and how many connections it has had.
 type FtpStandIn = { url: string | null; connections: number };
 
-// A second local listener: its port, its server, and how many requests it received.
 type OtherListener = { port: number; requests: number; server: http.Server };
 
-// One server for the whole file; each test sets what it answers with useStandIn. Tests in a file run one at a time.
 const standIn: StandIn = {
 	url: null,
-	answer: null, // (path) => { status, type, body, location (optional, sent as the Location header) } or null for 404
-	log: [], // { path, agent } per request, in arrival order
+	answer: null,
+	log: [],
 };
 const server = http.createServer((request, response) => {
-	// An http.Server request always has a url; "" only satisfies TypeScript.
 	const requestUrl = request.url || "";
 	standIn.log.push({
 		path: requestUrl,
@@ -118,8 +98,6 @@ assert.ok(
 );
 standIn.url = `http://127.0.0.1:${address.port}`;
 
-// A bare TCP listener standing in for an FTP server: it counts the connections it gets and closes each at once, so a
-// redirect to ftp:// that curl followed shows up as a connection.
 const ftpStandIn: FtpStandIn = {
 	url: null,
 	connections: 0,
@@ -136,23 +114,19 @@ assert.ok(
 );
 ftpStandIn.url = `ftp://127.0.0.1:${ftpAddress.port}`;
 
-// Forget earlier requests and answer with `answer` from now on.
 function useStandIn(answer: Answerer) {
 	standIn.log = [];
 	standIn.answer = answer;
 }
 
-// The paths the stand-in was asked for, in order.
 function requestedPaths() {
 	return standIn.log.map((request) => request.path);
 }
 
-// A 200 answer holding the two-page PDF for `id` ("Page one of <id>", "Page two of <id>").
 function pdfAnswer(id: string): StandInAnswer {
 	return { status: 200, type: "application/pdf", body: twoPagePdf(id) };
 }
 
-// A 200 answer holding an HTML page whose body is `bodyHtml`, in UTF-8.
 function htmlAnswer(bodyHtml: string): StandInAnswer {
 	const page =
 		'<!doctype html>\n<html>\n<head>\n<meta charset="utf-8">\n</head>\n<body>\n' +
@@ -161,8 +135,6 @@ function htmlAnswer(bodyHtml: string): StandInAnswer {
 	return { status: 200, type: "text/html; charset=utf-8", body: page };
 }
 
-// Answers every arXiv path /pdf/<id> with that id's two-page PDF, every /doi/ path with the PDF for "doi", every /news/
-// path with a short article, and anything else with 404.
 function servesEverything(urlPath: string): StandInAnswer | null {
 	if (urlPath.startsWith("/pdf/")) {
 		return pdfAnswer(urlPath.slice("/pdf/".length));
@@ -176,7 +148,7 @@ function servesEverything(urlPath: string): StandInAnswer | null {
 	return null;
 }
 
-// --- Folders and runs ---
+// Folders and runs
 
 const tempDirs: string[] = [];
 afterAll(() => {
@@ -188,7 +160,6 @@ afterAll(() => {
 	}
 });
 
-// A fresh, empty folder, deleted when the file's tests end.
 function tempDir(prefix: string) {
 	const dir = fs.mkdtempSync(
 		path.join(os.tmpdir(), `liminal-fulltext-unit-${prefix}-`),
@@ -197,7 +168,6 @@ function tempDir(prefix: string) {
 	return dir;
 }
 
-// Every file under `dir`, at any depth, relative to it. Folders are not listed.
 function filesUnder(dir: string) {
 	const files: string[] = [];
 	for (const entry of fs.readdirSync(dir, {
@@ -211,9 +181,6 @@ function filesUnder(dir: string) {
 	return files;
 }
 
-// Run the script with `args` in `cwd` (a fresh folder when not given), with a fresh TMPDIR and no LIMINAL_TMP.
-// `extraEnv` (optional) adds variables to that environment or replaces them, e.g. a TMPDIR of the test's own.
-// Returns { code, stdout, stderr, tmpDir, cwd }.
 function run(
 	args: string[],
 	cwd?: string,
@@ -228,7 +195,7 @@ function run(
 			ARXIV_PDF_BASE: `${standIn.url}/pdf`,
 			DOI_BASE: `${standIn.url}/doi`,
 			TMPDIR: `${tmpDir}/`,
-			LIMINAL_TMP: undefined, // an undefined value drops the variable from the child's environment
+			LIMINAL_TMP: undefined,
 			http_proxy: REFUSING_PROXY,
 			https_proxy: REFUSING_PROXY,
 			all_proxy: REFUSING_PROXY,
@@ -237,7 +204,6 @@ function run(
 			ALL_PROXY: REFUSING_PROXY,
 			no_proxy: "127.0.0.1,localhost",
 			NO_PROXY: "127.0.0.1,localhost",
-			// The url is set when the stand-in listens, at the top of this file; the template only satisfies TypeScript.
 			LIMINAL_ALLOW_LOCAL: new URL(`${standIn.url}`).host,
 		},
 		extraEnv || {},
@@ -264,7 +230,6 @@ function run(
 	});
 }
 
-// Run on one item with a fresh output directory. Returns the run, plus `outDir`.
 async function runOnItem(
 	item: string,
 	cwd?: string,
@@ -275,7 +240,6 @@ async function runOnItem(
 	return Object.assign(result, { outDir: outDir });
 }
 
-// The run succeeded and printed one line, the path of a text file; returns that file's text.
 function printedText(result: ScriptRun) {
 	assert.equal(result.code, 0, result.stderr);
 	const printed = result.stdout.trim();
@@ -286,7 +250,6 @@ function printedText(result: ScriptRun) {
 	return fs.readFileSync(printed, "utf8");
 }
 
-// The run printed this exact line on stderr.
 function assertStderrLine(result: ScriptRun, expected: string) {
 	assert.ok(
 		result.stderr.split("\n").includes(expected),
@@ -294,7 +257,6 @@ function assertStderrLine(result: ScriptRun, expected: string) {
 	);
 }
 
-// The run printed a stderr line starting with `prefix` and holding `words` after it.
 function assertStderrLineStartingWith(
 	result: ScriptRun,
 	prefix: string,
@@ -312,19 +274,16 @@ function assertStderrLineStartingWith(
 	);
 }
 
-// The run failed with exit code 1 and printed no path.
 function assertFailed(result: ScriptRun) {
 	assert.equal(result.code, 1, result.stderr);
 	assert.equal(result.stdout, "");
 }
 
-// The run failed with exit code 1, printed no path, and left no file in TMPDIR or the output folder.
 function assertFailedCleanly(result: ScriptRun) {
 	assertFailed(result);
 	assertNoFilesLeft(result);
 }
 
-// No file is left in TMPDIR, the working folder, or the output folder when there is one. Folders may remain.
 function assertNoFilesLeft(result: ScriptRun) {
 	assert.deepEqual(filesUnder(result.tmpDir), [], "files left in TMPDIR");
 	assert.deepEqual(
@@ -341,8 +300,6 @@ function assertNoFilesLeft(result: ScriptRun) {
 	}
 }
 
-// Standard output is one line, the path of a file named `fileName` in `outDir` (compared after resolving symlinks,
-// since macOS's /var is /private/var).
 function assertPrintedPath(
 	result: ScriptRun,
 	outDir: string,
@@ -360,11 +317,6 @@ function assertPrintedPath(
 	assert.equal(fs.realpathSync(path.dirname(printed)), fs.realpathSync(outDir));
 }
 
-// =====================================================================================================
-// Where each item is fetched from
-// =====================================================================================================
-
-// Each row: an item, and the path the stand-in is asked for.
 const FETCHED_FROM: [string, string][] = [
 	["ARXIV:2507.11473", "/pdf/2507.11473"],
 	["2507.11473", "/pdf/2507.11473"],
@@ -379,14 +331,12 @@ const FETCHED_FROM: [string, string][] = [
 	["http://www.arxiv.org/pdf/2507.11473v2", "/pdf/2507.11473v2"],
 	["https://arxiv.org/pdf/2507.11473.pdf", "/pdf/2507.11473"],
 	["https://arxiv.org/pdf/2507.11473v2.pdf", "/pdf/2507.11473v2"],
-	// An arXiv URL loses its ?query and #fragment before its id is read.
 	[
 		"https://arxiv.org/abs/2507.11473v3?context=cs#abstract",
 		"/pdf/2507.11473v3",
 	],
 	["https://arxiv.org/pdf/2507.11473.pdf?download=1", "/pdf/2507.11473"],
 	["https://arxiv.org/abs/hep-th/9901001#S2", "/pdf/hep-th/9901001"],
-	// Any other URL is fetched as given, query included.
 	[`${standIn.url}/news/ferry.html?page=2`, "/news/ferry.html?page=2"],
 ];
 
@@ -401,22 +351,15 @@ for (const row of FETCHED_FROM) {
 	});
 }
 
-// =====================================================================================================
-// Something that isn't an item: only http and https addresses are fetched, a path is never read, and an item that
-// starts with "-" is not one
-// =====================================================================================================
-
-// The line the script prints for an item it refuses.
 function notAnItemLine(item: string) {
 	return `fulltext.sh: "${item}" is not an arXiv id, URL, doi: or url:`;
 }
 
-// The "-K" forms are below, with a real curl config file.
 const NOT_ITEMS = [
 	"2507.114",
 	"arxiv:hello",
 	"ftp://example.com/a.pdf",
-	"url:example.com/news/ferry.html", // no scheme, so not an http(s) address
+	"url:example.com/news/ferry.html",
 	"url:",
 	"-",
 ];
@@ -431,14 +374,12 @@ for (const item of NOT_ITEMS) {
 	});
 }
 
-// A curl config file that would make curl ask the stand-in for /injected, if curl ever read it.
 function curlConfigFile() {
 	const file = path.join(tempDir("curlrc"), "curlrc");
 	fs.writeFileSync(file, `url = "${standIn.url}/injected"\n`);
 	return file;
 }
 
-// "-K<file>" is curl's option to read a config file; the item never reaches curl, so the stand-in hears nothing.
 for (const prefix of ["-K", "url:-K"]) {
 	test(`security: "${prefix}<curl config file>" is refused, and curl never reads the file`, async () => {
 		useStandIn(servesEverything);
@@ -450,7 +391,6 @@ for (const prefix of ["-K", "url:-K"]) {
 	});
 }
 
-// A DOI is only ever a path on DOI_BASE, so one that looks like a curl option is asked for there like any other.
 test('security: "doi:-K<curl config file>" is asked for on doi.org, and curl never reads the file', async () => {
 	useStandIn(servesEverything);
 	const file = curlConfigFile();
@@ -459,7 +399,6 @@ test('security: "doi:-K<curl config file>" is asked for on doi.org, and curl nev
 	assert.deepEqual(requestedPaths(), [`/doi/-K${file}`]);
 });
 
-// A path is never read, even when the file is there.
 test("security: the absolute path of a saved PDF is refused, and the file is not read", async () => {
 	useStandIn(servesEverything);
 	const file = path.join(tempDir("saved"), "paper.pdf");
@@ -470,7 +409,6 @@ test("security: the absolute path of a saved PDF is refused, and the file is not
 	assert.deepEqual(requestedPaths(), []);
 });
 
-// The working folder holds the saved file, so only the output folder and TMPDIR must stay empty.
 test("security: a relative path to a saved PDF in the working folder is refused, and the file is not read", async () => {
 	useStandIn(servesEverything);
 	const dir = tempDir("saved");
@@ -491,7 +429,6 @@ test("security: a relative path to a saved PDF in the working folder is refused,
 	assert.deepEqual(fs.readdirSync(dir), ["report.pdf"]);
 });
 
-// A file named like an arXiv id sits in the working folder; the id still means the paper on arXiv.
 test("security: a file named like an arXiv id is not read: the id is fetched from arXiv", async () => {
 	useStandIn(servesEverything);
 	const dir = tempDir("saved");
@@ -502,11 +439,6 @@ test("security: a file named like an arXiv id is not read: the id is fetched fro
 	assert.deepEqual(requestedPaths(), ["/pdf/2507.11473"]);
 });
 
-// =====================================================================================================
-// Redirects: followed to http and https addresses only
-// =====================================================================================================
-
-// A stand-in that answers `fromPath` with HTTP 302 to `location`, and every other path as servesEverything does.
 function redirectsTo(fromPath: string, location: string): Answerer {
 	return (urlPath) => {
 		if (urlPath === fromPath) {
@@ -521,7 +453,6 @@ function redirectsTo(fromPath: string, location: string): Answerer {
 	};
 }
 
-// A file in a fresh folder holding `content`; its text must never show up in what a run prints or writes.
 function secretFile(name: string, content: string | Buffer) {
 	const file = path.join(tempDir("secret"), name);
 	fs.writeFileSync(file, content);
@@ -557,8 +488,6 @@ test("security: a DOI that redirects to a file:// address fails with a fetch err
 	);
 });
 
-// curl follows a redirect to ftp:// unless told not to (measured with curl 8.7.1: one connection to the FTP stand-in),
-// so this test is the one that shows the script limits redirects to http and https itself.
 test("security: a redirect to an ftp:// address fails with a fetch error for the URL, and no connection is made to it", async () => {
 	ftpStandIn.connections = 0;
 	useStandIn(redirectsTo("/news/moved.html", `${ftpStandIn.url}/a.pdf`));
@@ -573,7 +502,6 @@ test("security: a redirect to an ftp:// address fails with a fetch error for the
 	assert.equal(ftpStandIn.connections, 0, "connections to the FTP stand-in");
 });
 
-// doi.org answers every DOI with a redirect to the publisher, so a redirect to an http address must be followed.
 test("a DOI that redirects to an http address gives the text of the PDF it lands on", async () => {
 	useStandIn((urlPath) => {
 		if (urlPath === "/doi/10.1234/moved") {
@@ -597,11 +525,6 @@ test("a DOI that redirects to an http address gives the text of the PDF it lands
 	]);
 });
 
-// =====================================================================================================
-// Output names: the item with characters outside A-Za-z0-9._- turned into _, cut to 80 characters
-// =====================================================================================================
-
-// Each row: an item, and the name its files get.
 const NAMED: [string, string][] = [
 	["arxiv:2507.11473", "arxiv_2507.11473"],
 	["hep-th/9901001", "hep-th_9901001"],
@@ -640,11 +563,6 @@ test("a long URL gives a file name cut to 80 characters, and an HTML page leaves
 	assertPrintedPath(result, result.outDir, textName);
 });
 
-// =====================================================================================================
-// An output folder whose name starts with "-" is a folder, not an option
-// =====================================================================================================
-
-// The printed path, read from the folder the script ran in when it is relative.
 function printedFile(result: ScriptRun) {
 	const lines = result.stdout.split("\n");
 	assert.deepEqual(
@@ -654,7 +572,6 @@ function printedFile(result: ScriptRun) {
 	);
 	const printed = lines[0];
 	assert.ok(printed !== undefined, "split gives at least one line");
-	// path.resolve keeps an absolute path as it is, like Python's os.path.join(cwd, "/abs").
 	return path.resolve(result.cwd, printed);
 }
 
@@ -681,11 +598,6 @@ test('an HTML page with the output folder "-out" leaves only its text file in ./
 	);
 });
 
-// =====================================================================================================
-// User agents
-// =====================================================================================================
-
-// Every request sends the user agent in scripts/lib/constants.json; these are two kinds of item.
 for (const item of [
 	"https://arxiv.org/abs/2507.11473?context=cs",
 	"doi:10.1145/3442188.3445922",
@@ -699,10 +611,6 @@ for (const item of [
 		}
 	});
 }
-
-// =====================================================================================================
-// Failed fetches
-// =====================================================================================================
 
 test('an HTTP error is reported with the URL and "HTTP <code>"', async () => {
 	useStandIn(() => ({
@@ -742,7 +650,6 @@ test("an arXiv id that answers 404 is reported with the address it was fetched f
 	);
 });
 
-// arXiv answers with a page instead of a PDF.
 for (const item of ["https://arxiv.org/abs/2507.11473"]) {
 	test(`arXiv answering ${item} with a web page instead of a PDF is reported, and no file is left`, async () => {
 		useStandIn(() => htmlAnswer("<h1>Rate exceeded</h1>"));
@@ -772,10 +679,6 @@ test("security: a download that declares more than 100 MB is refused as larger t
 	);
 });
 
-// =====================================================================================================
-// Challenge pages: under 3,000 characters of text, holding one of the phrases, in any case
-// =====================================================================================================
-
 const CHALLENGE_TEXTS = [
 	"ENABLE JAVASCRIPT AND COOKIES TO CONTINUE",
 	"Just a moment...",
@@ -799,7 +702,6 @@ for (const text of CHALLENGE_TEXTS) {
 	});
 }
 
-// "just a moment..." is a phrase with its three dots, not a pattern.
 test('a short page reading "Just a moment, said the minister" is an article', async () => {
 	useStandIn(() =>
 		htmlAnswer(
@@ -812,17 +714,11 @@ test('a short page reading "Just a moment, said the minister" is an article', as
 	assert.ok(text.includes("Just a moment, said the minister"), text);
 });
 
-// =====================================================================================================
-// Character sets
-// =====================================================================================================
-
-// The page's text as windows-1252 bytes: the five accented or typographic characters by hand, the rest ASCII.
 function windows1252Page(headTags: string) {
 	const before = Buffer.from(
 		`<!doctype html>\n<html>\n<head>\n${headTags}\n</head>\n<body>\n<p>`,
 		"latin1",
 	);
-	// Café crème — l’été, naïve, with é E9, è E8, — 97, ’ 92, ï EF.
 	const text = Buffer.from([
 		0x43, 0x61, 0x66, 0xe9, 0x20, 0x63, 0x72, 0xe8, 0x6d, 0x65, 0x20, 0x97,
 		0x20, 0x6c, 0x92, 0xe9, 0x74, 0xe9, 0x2c, 0x20, 0x6e, 0x61, 0xef, 0x76,
@@ -858,17 +754,10 @@ test("the Content-Type header's character set wins over the page's own <meta cha
 	assert.ok(text.normalize("NFC").includes(CAFE), text);
 });
 
-// =====================================================================================================
-// Guards: only the public internet, and the one local address LIMINAL_ALLOW_LOCAL names
-// =====================================================================================================
-
-// The refusal line for `url`, whose host `host` (no port) is on this Mac or a private network.
 function notPublicLine(url: string, host: string) {
 	return `fulltext.sh: could not fetch ${url}: "${host}" is not on the public internet`;
 }
 
-// [item, URL refused, host named]. The address ranges are tests/unit/local-address.test.ts's, in process. This name is
-// the one only a real run checks: a ".localhost" name the resolver answers for this Mac.
 const NOT_PUBLIC: [string, string, string][] = [
 	[
 		"http://liminal-test.localhost:8765/a",
@@ -904,13 +793,11 @@ test("security: the local test server is refused without LIMINAL_ALLOW_LOCAL", a
 	assert.deepEqual(requestedPaths(), []);
 });
 
-// A second listener on another port of 127.0.0.1, counting requests.
 async function otherListener(): Promise<OtherListener> {
 	const server = http.createServer((_request, response) => {
 		other.requests += 1;
 		response.end("secret");
 	});
-	// The port is set once the server listens.
 	const other: OtherListener = { port: 0, requests: 0, server: server };
 	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
 	const address = server.address();
@@ -949,7 +836,6 @@ test("security: a redirect to a private address is refused before any request to
 	);
 });
 
-// /hop/<n> redirects to /hop/<n + 1> until /hop/<count>, which redirects to the article.
 function chainOf(count: number): Answerer {
 	return (urlPath) => {
 		const match = urlPath.match(/^\/hop\/(\d+)$/);
@@ -986,11 +872,6 @@ test("limit: a chain of 6 redirects fails as too many redirects for the URL, and
 	);
 });
 
-// =====================================================================================================
-// Guards: the output folder must be inside TMPDIR or /private/tmp
-// =====================================================================================================
-
-// macOS only: /private/tmp is where macOS keeps /tmp; Linux has no /private.
 test.skipIf(process.platform !== "darwin")(
 	"an output folder in /private/tmp is allowed",
 	async () => {
@@ -1014,7 +895,6 @@ test("security: an output folder outside the temporary folders is refused before
 });
 
 test("a converter that runs past its time limit is stopped", async () => {
-	// Fake converters that never finish.
 	const bin = tempDir("bin");
 	const pids = tempDir("pids");
 	for (const [name, body] of [
