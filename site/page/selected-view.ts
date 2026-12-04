@@ -184,8 +184,7 @@ export function createSelectedView(
 				: null;
 		shown = newestMarkFirst(papers);
 		const labels = topicLabels(shown);
-		if (!labels.some((one) => one.label === picked))
-			picked = labels[0]?.label ?? null;
+		if (!labels.some((one) => one.label === picked)) picked = null;
 		const buttons = labels.map((one) => {
 			const button = el(
 				"button",
@@ -198,21 +197,39 @@ export function createSelectedView(
 				el("span", { class: "label__n" }, String(one.count)),
 			);
 			button.addEventListener("click", () => {
-				picked = one.label;
+				picked = one.label === picked ? null : one.label;
 				draw(shown);
 			});
 			return button;
 		});
 		const rows = shown
-			.filter((paper) => topicOf(paper.entry) === picked)
+			.filter((paper) => picked === null || topicOf(paper.entry) === picked)
 			.map((paper, position) => paperRow(paper, position, saveNote, drafts));
+		const filter: HTMLElement[] = [];
+		if (buttons.length > 0)
+			filter.push(
+				el(
+					"div",
+					{ class: "filter" },
+					el(
+						"p",
+						{ class: "filter__heading", id: "topic-filter" },
+						SELECTED_TEXT.filterByTopic,
+					),
+					el(
+						"div",
+						{
+							class: "labels",
+							role: "group",
+							"aria-labelledby": "topic-filter",
+						},
+						...buttons,
+					),
+				),
+			);
 		root.replaceChildren(
 			el("h2", null, VIEW_NAMES.selected),
-			el(
-				"div",
-				{ class: "labels", role: "group", "aria-label": "Topic" },
-				...buttons,
-			),
+			...filter,
 			el("div", { class: "standouts" }, ...rows),
 		);
 		if (focused !== null) {

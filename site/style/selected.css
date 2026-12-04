@@ -45,11 +45,23 @@
 	text-decoration: underline;
 }
 
+.filter {
+	margin-top: 16px;
+}
+.filter__heading {
+	margin: 0;
+	font-size: 12px;
+	line-height: 16px;
+	font-weight: 600;
+	letter-spacing: 2px;
+	text-transform: uppercase;
+	color: var(--text-secondary);
+}
 .labels {
 	display: flex;
 	flex-wrap: wrap;
 	gap: 8px;
-	margin-top: 16px;
+	margin-top: 8px;
 }
 .label {
 	display: inline-flex;
