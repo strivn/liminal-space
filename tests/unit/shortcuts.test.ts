@@ -189,7 +189,7 @@ test("Keycaps show only on a page with a mouse, not on a touch screen", async ()
 		"utf8",
 	).replace(/\/\*[\s\S]*?\*\//g, "");
 	const touch = css.match(
-		/@media \(pointer: coarse\)\s*\{\s*\[data-key\]::after\s*\{\s*display:\s*none;?\s*\}\s*\}/,
+		/@media \(pointer: coarse\)\s*\{\s*[^{}]*\[data-key\]::after[^{}]*\{\s*display:\s*none;?\s*\}\s*\}/,
 	);
 	expect(touch).not.toBeNull();
 });
