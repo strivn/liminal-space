@@ -122,6 +122,15 @@ test("A saved passage with a formula is found again after a reload and wraps the
 	expect(fieldText(field).text).toBe(text);
 	unwrapPassages(field);
 	expect(field.innerHTML).toBe(html);
+
+	const shown = `Cost ${formula("N", true)} per token`;
+	const display = title(shown);
+	wrapPassage(display, 0, "Cost $$N$$".length, "t3");
+	expect(
+		display.querySelector("mark > .katex-display > .katex"),
+	).not.toBeNull();
+	unwrapPassages(display);
+	expect(display.innerHTML).toBe(shown);
 });
 
 test("A passage saved before formulas could be selected is still found in a field with formulas", () => {

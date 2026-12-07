@@ -147,9 +147,11 @@ export function wrapPassage(
 	const whole = fieldText(field);
 	for (const formula of whole.formulas) {
 		if (formula.start >= end || formula.end <= start) continue;
+		// KaTeX centres its direct child
+		const shown = formula.node.closest(".katex-display") ?? formula.node;
 		const mark = el("mark", { class: "comment-mark", "data-thread": threadId });
-		formula.node.replaceWith(mark);
-		mark.append(formula.node);
+		shown.replaceWith(mark);
+		mark.append(shown);
 	}
 	for (const piece of whole.pieces) {
 		const length = piece.node.data.length;
