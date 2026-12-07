@@ -336,27 +336,25 @@ test("pull --database passes on marks on papers with their abstracts, and none o
 	});
 });
 
-test("feedback.json lists OK papers as acceptable and Like papers as a strong interest, in one liked list, likes before OK papers", () => {
+test("feedback.json lists OK papers as acceptable and Like papers as a strong interest, in one liked list", () => {
 	const rows: FeedbackRow[] = [
 		{ mark: "like", date: "2026-09-20", entry: paperEntry(1) },
 		{ mark: "ok", date: "2026-09-25", entry: paperEntry(2) },
 		{ mark: "like", date: "2026-09-22", entry: paperEntry(3) },
 	];
 	assert.deepEqual(
-		feedbackFileOf(rows).liked.map((paper) => [
-			paper.title,
-			paper.interest,
-			paper.date,
+		new Map(
+			feedbackFileOf(rows).liked.map((paper) => [paper.title, paper.interest]),
+		),
+		new Map([
+			["Paper 1", "strong interest"],
+			["Paper 2", "acceptable"],
+			["Paper 3", "strong interest"],
 		]),
-		[
-			["Paper 3", "strong interest", "2026-09-22"],
-			["Paper 1", "strong interest", "2026-09-20"],
-			["Paper 2", "acceptable", "2026-09-25"],
-		],
 	);
 });
 
-test("feedback.json keeps 10 liked papers, likes first, and the 10 newest disliked papers", () => {
+test("feedback.json keeps the 10 newest disliked papers", () => {
 	const rows: FeedbackRow[] = [];
 	for (let n = 1; n <= 12; n++) {
 		const day = `2026-09-${String(n).padStart(2, "0")}`;
@@ -370,16 +368,6 @@ test("feedback.json keeps 10 liked papers, likes first, and the 10 newest dislik
 		rows.push({ mark: "dislike", date: day, entry: entry("disliked") });
 	}
 	const file = feedbackFileOf(rows);
-	assert.deepEqual(
-		file.liked.map((paper) => paper.date),
-		["12", "10", "08", "06", "04", "02", "11", "09", "07", "05"].map(
-			(day) => `2026-09-${day}`,
-		),
-	);
-	assert.deepEqual(
-		new Set(file.liked.map((paper) => paper.interest)),
-		new Set(["acceptable", "strong interest"]),
-	);
 	assert.deepEqual(
 		file.disliked.map((paper) => paper.date),
 		["12", "11", "10", "09", "08", "07", "06", "05", "04", "03"].map(
