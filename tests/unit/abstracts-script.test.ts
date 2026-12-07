@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import type { IncomingMessage } from "node:http";
 import { join } from "node:path";
 import { afterAll, afterEach, describe, expect, test } from "vitest";
-import { closeServers, serve } from "./local-server.ts";
+import { closeServers, serve, serveUnlisted } from "./local-server.ts";
 import {
 	digestText,
 	entriesOfLine,
@@ -29,9 +29,51 @@ function paper(id: string, extra: Record<string, unknown> = {}) {
 		authors: ["Ada Example"],
 		published: "2026-11-18",
 		source: "Journal of Fixtures",
-		url: `https://doi.org/${id.slice("doi:".length)}`,
+		// A local address the guard refuses, so no test reaches a real publisher
+		url: `http://127.0.0.1:9/${id.slice("doi:".length)}`,
 		...extra,
 	};
+}
+
+function fixture(name: string): string {
+	return readFileSync(
+		new URL(`../fixtures/abstracts/${name}`, import.meta.url),
+		"utf8",
+	);
+}
+
+async function publisherSite(pages: Record<string, string>) {
+	const asked: string[] = [];
+	const base = await serve((incoming, out) => {
+		asked.push(incoming.url as string);
+		const page = pages[incoming.url as string];
+		if (page === undefined) {
+			out.writeHead(404);
+			out.end("not found");
+			return;
+		}
+		out.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+		out.end(page);
+	});
+	return { base: base, asked: asked };
+}
+
+async function arxivSite(records: Record<string, string>) {
+	const asked: string[] = [];
+	const base = await serve((incoming, out) => {
+		const url = new URL(incoming.url as string, "http://stand-in");
+		const id = (url.searchParams.get("identifier") || "").replace(
+			"oai:arXiv.org:",
+			"",
+		);
+		asked.push(id);
+		const record = records[id];
+		out.writeHead(record === undefined ? 404 : 200, {
+			"content-type": "text/xml",
+		});
+		out.end(record ?? "");
+	});
+	return { base: `${base}/oai`, asked: asked };
 }
 
 type Asked = { path: string; key: string | undefined };
@@ -65,6 +107,7 @@ async function fill(
 	lines: string[],
 	base: string,
 	key: string = KEY,
+	env: Record<string, string> = {},
 ): Promise<Ran & { after: string[] }> {
 	const file = join(tempFolder("liminal-unit-abstracts-"), "digests.js");
 	writeFileSync(file, `${lines.join("\n")}\n`);
@@ -74,6 +117,8 @@ async function fill(
 		SEMANTIC_SCHOLAR_API_KEY: key,
 		SEMANTIC_SCHOLAR_PAUSE_MS: "0",
 		SEMANTIC_SCHOLAR_RETRY_MS: "0",
+		ARXIV_PAUSE_MS: "0",
+		...env,
 	});
 	return { ...ran, after: readFileSync(file, "utf8").trimEnd().split("\n") };
 }
@@ -85,7 +130,7 @@ describe("abstracts from Semantic Scholar", () => {
 				body: { paperId: "abc", abstract: `  ${ABSTRACT}\n ` },
 			},
 		});
-		const earlier = digestText("2026-11-19", [paper("doi:10.1000/earlier")]);
+		const earlier = digestText("2026-11-10", [paper("doi:10.1000/earlier")]);
 		const today = digestText(TODAY, [
 			paper("doi:10.1038/s41591-026-04752-5", {
 				pick: "surprise",
@@ -113,7 +158,7 @@ describe("abstracts from Semantic Scholar", () => {
 	test("a paper that has an abstract, an arXiv paper and a paper of an earlier day are not asked about", async () => {
 		const s2 = await semanticScholar({});
 		const lines = [
-			digestText("2026-11-19", [paper("doi:10.1000/earlier")]),
+			digestText("2026-11-10", [paper("doi:10.1000/earlier")]),
 			digestText(TODAY, [
 				paper("doi:10.1000/has", { abstract: "Crossref gave this one." }),
 				paper("arxiv:2611.01234", { url: "https://arxiv.org/abs/2611.01234" }),
@@ -227,22 +272,151 @@ describe("abstracts from Semantic Scholar", () => {
 	});
 });
 
-test.todo(
-	"A DOI paper takes the abstract from its publisher page's description",
-);
+const PUBLISHER_ABSTRACT =
+	"We measured how resistance exercise changes lean mass loss. Across 412 adults followed for a year, the training group kept more lean mass than the control group & reported fewer falls.";
+const ARXIV_ID = "2507.11473";
 
-test.todo(
-	"A DOI paper whose page has no abstract takes its arXiv preprint's abstract",
-);
+describe("abstracts from the publisher, the preprint, then Semantic Scholar", () => {
+	test("A DOI paper takes the abstract from its publisher page's description", async () => {
+		const publisher = await publisherSite({
+			"/article": fixture("publisher-full.html"),
+		});
+		const s2 = await semanticScholar({});
+		const ran = await fill(
+			[
+				digestText(TODAY, [
+					paper("doi:10.1000/article", { url: `${publisher.base}/article` }),
+				]),
+			],
+			s2.base,
+		);
+		expect(ran.code).toBe(0);
+		expect(entriesOfLine(ran.after[0] as string)[0]?.abstract).toBe(
+			PUBLISHER_ABSTRACT,
+		);
+		expect(publisher.asked).toEqual(["/article"]);
+		expect(s2.asked).toEqual([]);
+		expect(ran.stdout).toContain("publisher gave the abstract");
+	});
 
-test.todo("A DOI paper with neither takes Semantic Scholar's abstract");
+	test("A DOI paper whose page has no abstract takes its arXiv preprint's abstract", async () => {
+		const publisher = await publisherSite({
+			"/article": fixture("publisher-bare.html"),
+		});
+		const arxiv = await arxivSite({
+			[ARXIV_ID]: fixture(`../oai-${ARXIV_ID}-arXiv.xml`),
+		});
+		const s2 = await semanticScholar({});
+		const ran = await fill(
+			[
+				digestText(TODAY, [
+					paper("doi:10.1000/article", {
+						url: `${publisher.base}/article`,
+						preprint: {
+							server: "arXiv",
+							url: `https://arxiv.org/abs/${ARXIV_ID}v2`,
+						},
+					}),
+				]),
+			],
+			s2.base,
+			KEY,
+			{ ARXIV_OAI: arxiv.base },
+		);
+		expect(ran.code).toBe(0);
+		expect(arxiv.asked).toEqual([ARXIV_ID]);
+		expect(entriesOfLine(ran.after[0] as string)[0]?.abstract).toMatch(
+			/^AI systems that "think" in human language offer a unique opportunity/,
+		);
+		expect(s2.asked).toEqual([]);
+		expect(ran.stdout).toContain("arXiv gave the abstract");
+	});
 
-test.todo(
-	"Papers without an abstract from the last 7 days are asked again; older ones are not",
-);
+	test("A DOI paper with neither takes Semantic Scholar's abstract", async () => {
+		const publisher = await publisherSite({
+			"/article": fixture("publisher-bare.html"),
+		});
+		const s2 = await semanticScholar({
+			"10.1000/article": { body: { abstract: ABSTRACT } },
+		});
+		const ran = await fill(
+			[
+				digestText(TODAY, [
+					paper("doi:10.1000/article", { url: `${publisher.base}/article` }),
+				]),
+			],
+			s2.base,
+		);
+		expect(ran.code).toBe(0);
+		expect(entriesOfLine(ran.after[0] as string)[0]?.abstract).toBe(ABSTRACT);
+		expect(s2.asked).toHaveLength(1);
+		expect(ran.stdout).toContain("Semantic Scholar gave the abstract");
+	});
 
-test.todo("A publisher page on a private address is never fetched");
+	test("Papers without an abstract from the last 7 days are asked again; older ones are not", async () => {
+		const s2 = await semanticScholar({
+			"10.1000/day-6": { body: { abstract: ABSTRACT } },
+			"10.1000/day-7": { body: { abstract: ABSTRACT } },
+		});
+		const older = digestText("2026-11-13", [paper("doi:10.1000/day-7")]);
+		const ran = await fill(
+			[
+				older,
+				digestText("2026-11-14", [paper("doi:10.1000/day-6")]),
+				digestText(TODAY, [
+					paper("doi:10.1000/day-0", { abstract: "Has one." }),
+				]),
+			],
+			s2.base,
+		);
+		expect(ran.code).toBe(0);
+		expect(s2.asked.map((asked) => asked.path)).toEqual([
+			"/paper/DOI:10.1000/day-6?fields=abstract",
+		]);
+		expect(ran.after[0]).toBe(older);
+		expect(entriesOfLine(ran.after[1] as string)[0]?.abstract).toBe(ABSTRACT);
+	});
 
-test.todo(
-	"A publisher description shorter than a sentence is not taken as an abstract",
-);
+	test("A publisher page on a private address is never fetched", async () => {
+		let privateRequests = 0;
+		const privatePage = await serveUnlisted((_incoming, out) => {
+			privateRequests += 1;
+			out.writeHead(200, { "content-type": "text/html" });
+			out.end(fixture("publisher-full.html"));
+		});
+		const s2 = await semanticScholar({
+			"10.1000/article": { body: { abstract: ABSTRACT } },
+		});
+		const ran = await fill(
+			[
+				digestText(TODAY, [
+					paper("doi:10.1000/article", { url: `${privatePage}/article` }),
+				]),
+			],
+			s2.base,
+		);
+		expect(privateRequests).toBe(0);
+		expect(ran.stderr).toContain("is not on the public internet");
+		expect(entriesOfLine(ran.after[0] as string)[0]?.abstract).toBe(ABSTRACT);
+	});
+
+	test("A publisher description shorter than a sentence is not taken as an abstract", async () => {
+		const publisher = await publisherSite({
+			"/article": fixture("publisher-blurb.html"),
+		});
+		const s2 = await semanticScholar({
+			"10.1000/article": { body: { abstract: ABSTRACT } },
+		});
+		const ran = await fill(
+			[
+				digestText(TODAY, [
+					paper("doi:10.1000/article", { url: `${publisher.base}/article` }),
+				]),
+			],
+			s2.base,
+		);
+		expect(publisher.asked).toEqual(["/article"]);
+		expect(entriesOfLine(ran.after[0] as string)[0]?.abstract).toBe(ABSTRACT);
+		expect(ran.stdout).toContain("Semantic Scholar gave the abstract");
+	});
+});
