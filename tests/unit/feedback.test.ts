@@ -9,7 +9,6 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, test } from "vitest";
 import { databaseFeedback } from "../../scripts/deploy/sync.ts";
 import type { FeedbackRow } from "../../scripts/lib/feedback.ts";
@@ -183,28 +182,6 @@ test("Jev is told each disliked paper's title and abstract, and each liked paper
 });
 
 const ROOT = join(import.meta.dirname, "..", "..");
-const OWNER_CHECKS = pathToFileURL(
-	join(ROOT, "worker", "src", "owner", "checks.ts"),
-).href;
-const OWNER_STORE = pathToFileURL(
-	join(ROOT, "worker", "src", "owner", "store.ts"),
-).href;
-
-type Change = { id: string; mark: string | null; date: string };
-type OwnerModule = {
-	feedbackChangeOf: (body: unknown) => Change;
-	saveFeedback: (
-		db: unknown,
-		change: Change,
-		count: (cost: unknown) => void,
-	) => Promise<void>;
-};
-
-async function ownerModule(): Promise<OwnerModule> {
-	const checks = await import(OWNER_CHECKS);
-	const store = await import(OWNER_STORE);
-	return { ...checks, ...store };
-}
 
 function databaseAfter(migrations: string[]): DatabaseSync {
 	const db = new DatabaseSync(":memory:");
@@ -221,72 +198,6 @@ function marksIn(db: DatabaseSync): Record<string, string> {
 	}
 	return marks;
 }
-
-function d1Over(db: DatabaseSync) {
-	return {
-		prepare(sql: string) {
-			const statement = db.prepare(sql);
-			let values: (string | number | null)[] = [];
-			const bound = {
-				bind(...given: (string | number | null)[]) {
-					values = given;
-					return bound;
-				},
-				async run() {
-					const result = statement.run(...values);
-					return {
-						results: [],
-						meta: {
-							rows_read: 0,
-							rows_written: Number(result.changes),
-							changes: Number(result.changes),
-						},
-					};
-				},
-			};
-			return bound;
-		},
-	};
-}
-
-test("saving a mark replaces the entry's earlier mark, and saving no mark removes it", async () => {
-	const { saveFeedback } = await ownerModule();
-	const db = databaseAfter(["0003_feedback.sql"]);
-	const site = d1Over(db);
-	const save = (mark: string | null) =>
-		saveFeedback(
-			site,
-			{ id: "arxiv:2609.00001", mark: mark, date: "2026-09-27" },
-			() => {},
-		);
-	await save("ok");
-	assert.deepEqual(marksIn(db), { "arxiv:2609.00001": "ok" });
-	await save("like");
-	assert.deepEqual(marksIn(db), { "arxiv:2609.00001": "like" });
-	await save("dislike");
-	assert.deepEqual(marksIn(db), { "arxiv:2609.00001": "dislike" });
-	await save(null);
-	assert.deepEqual(marksIn(db), {});
-});
-
-test('the site refuses a mark other than "dislike", "ok", "like" or null, saying which it takes', async () => {
-	const { feedbackChangeOf } = await ownerModule();
-	const body = (mark: unknown) => ({
-		id: "arxiv:2609.00001",
-		mark: mark,
-		date: "2026-09-27",
-	});
-	for (const taken of ["dislike", "ok", "like", null]) {
-		assert.equal(feedbackChangeOf(body(taken)).mark, taken);
-	}
-	for (const refused of ["love", "OK", "liked", "", 1, undefined]) {
-		assert.throws(
-			() => feedbackChangeOf(body(refused)),
-			/mark must be "dislike", "ok", "like" or null/,
-			`the mark ${String(refused)}`,
-		);
-	}
-});
 
 test("migration 0007 turns every saved like into ok and keeps every dislike and every mark's date", () => {
 	const db = databaseAfter(["0003_feedback.sql"]);
@@ -515,11 +426,62 @@ test("without feedback.json Jev gets empty lists", () => {
 	assert.deepEqual(state.disliked, []);
 });
 
-test.todo(
-	"The OK migration stores OK for every read paper without a mark and keeps existing marks",
-);
+const OK_MIGRATION = "0012_ok_from_read.sql";
 
-test.todo("The OK migration keeps an OK on a paper with no read mark");
+function databaseBeforeOkMigration(): DatabaseSync {
+	return databaseAfter([
+		"0001_init.sql",
+		"0003_feedback.sql",
+		"0007_feedback_ok.sql",
+	]);
+}
+
+test("The OK migration stores OK for every read paper without a mark and keeps existing marks", () => {
+	const db = databaseBeforeOkMigration();
+	const read = db.prepare(
+		"INSERT INTO read_state (entry_id, depth, date) VALUES (?, 'paper', ?)",
+	);
+	read.run("arxiv:2609.00001", "2026-09-20");
+	read.run("arxiv:2609.00002", "2026-09-21");
+	read.run("arxiv:2609.00003", "2026-09-22");
+	read.run("arxiv:2609.00004", "2026-09-23");
+	const mark = db.prepare(
+		"INSERT INTO feedback (entry_id, mark, date) VALUES (?, ?, ?)",
+	);
+	mark.run("arxiv:2609.00002", "like", "2026-09-24");
+	mark.run("arxiv:2609.00003", "dislike", "2026-09-25");
+	mark.run("arxiv:2609.00004", "ok", "2026-09-26");
+	db.exec(
+		readFileSync(join(ROOT, "worker", "migrations", OK_MIGRATION), "utf8"),
+	);
+	assert.deepEqual(marksIn(db), {
+		"arxiv:2609.00001": "ok",
+		"arxiv:2609.00002": "like",
+		"arxiv:2609.00003": "dislike",
+		"arxiv:2609.00004": "ok",
+	});
+	const dates = db
+		.prepare("SELECT date FROM feedback ORDER BY entry_id")
+		.all()
+		.map((row) => row.date);
+	assert.deepEqual(dates, [
+		"2026-09-20",
+		"2026-09-24",
+		"2026-09-25",
+		"2026-09-26",
+	]);
+});
+
+test("The OK migration keeps an OK on a paper with no read mark", () => {
+	const db = databaseBeforeOkMigration();
+	db.prepare(
+		"INSERT INTO feedback (entry_id, mark, date) VALUES (?, 'ok', ?)",
+	).run("arxiv:2609.00005", "2026-09-27");
+	db.exec(
+		readFileSync(join(ROOT, "worker", "migrations", OK_MIGRATION), "utf8"),
+	);
+	assert.deepEqual(marksIn(db), { "arxiv:2609.00005": "ok" });
+});
 
 test.todo(
 	"The scout's liked list holds likes first, then the newest OK papers, ten in all",

@@ -1,7 +1,7 @@
-// OK, Like and Dislike toggles
+// Like and Dislike toggles
 import type {
-	Feedback,
 	FeedbackChange,
+	FeedbackChoice,
 	FeedbackMark,
 } from "../../shared/owner-protocol.ts";
 import { jakartaToday } from "./days.ts";
@@ -15,8 +15,7 @@ export type FeedbackBoard = {
 	replace: (fresh: FeedbackMarks) => void;
 };
 
-const FEEDBACK_TOGGLES: { mark: Feedback; name: string }[] = [
-	{ mark: "ok", name: "OK" },
+const FEEDBACK_TOGGLES: { mark: FeedbackChoice; name: string }[] = [
 	{ mark: "like", name: "Like" },
 	{ mark: "dislike", name: "Dislike" },
 ];
@@ -46,10 +45,7 @@ export function createFeedbackBoard(
 	}
 
 	// Roll back a refused mark
-	function send(id: string) {
-		const current = marks[id];
-		let mark: Feedback | null = null;
-		if (current !== undefined) mark = current.mark;
+	function send(id: string, mark: FeedbackChoice | null) {
 		const change: FeedbackChange = {
 			id: id,
 			mark: mark,
@@ -81,18 +77,19 @@ export function createFeedbackBoard(
 		);
 	}
 
-	function press(id: string, mark: Feedback) {
+	function press(id: string, mark: FeedbackChoice) {
 		const current = marks[id];
 		if (current !== undefined && current.mark === mark) {
 			delete marks[id];
+			send(id, null);
 		} else {
 			const pressed: FeedbackMark = {
 				mark: mark,
 				date: jakartaToday(new Date()),
 			};
 			marks[id] = pressed;
+			send(id, mark);
 		}
-		send(id);
 		redraw();
 	}
 
@@ -106,10 +103,7 @@ export function createFeedbackBoard(
 			},
 			press: () => press(entry.id, toggle.mark),
 		}));
-		const group = railToggles(feedbackToggles, views);
-		// Hairline divides OK and Like
-		group.classList.add("entry__rail-group--divided");
-		return group;
+		return railToggles(feedbackToggles, views);
 	}
 
 	function replace(fresh: FeedbackMarks) {

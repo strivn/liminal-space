@@ -139,8 +139,8 @@ test("a tag is toRead or learnFirst, and its on field is true or false", () => {
 	);
 });
 
-test("a feedback mark is dislike, ok, like or null", () => {
-	for (const mark of ["dislike", "ok", "like", null]) {
+test("a feedback mark is dislike, like or null", () => {
+	for (const mark of ["dislike", "like", null]) {
 		assert.doesNotThrow(() =>
 			checks.feedbackChangeOf?.(withChange("feedbackChangeOf", { mark: mark })),
 		);
