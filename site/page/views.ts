@@ -59,7 +59,7 @@ export function createViews(
 			boxes.get(BOXES[showing])?.focus();
 		});
 
-	// A link to an entry opens the view holding it
+	// Links open their entry's view
 	function viewOfHash(): View {
 		for (const id of hashIds()) {
 			const held = holding(id);

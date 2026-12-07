@@ -1,4 +1,4 @@
-// Keys that switch views and act on a selection
+// Keyboard shortcuts
 
 export type ShortcutNeeds = {
 	views: { key: string; show: () => void }[];
@@ -27,7 +27,7 @@ export function listenForShortcuts(needs: ShortcutNeeds): void {
 			acted = true;
 		} else if (key === "H") acted = needs.highlight();
 		else if (key === "C") acted = needs.comment();
-		// A handled key is not typed
+		// Handled keys are not typed
 		if (acted) event.preventDefault();
 	});
 }

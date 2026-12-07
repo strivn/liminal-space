@@ -583,7 +583,7 @@ function daySquare(
 	view: FeedView,
 ) {
 	const counts = readCounts(entries, state);
-	// News has no reading to count
+	// News counts no reading
 	const level =
 		view === "news" && counts.items > 0
 			? "none"

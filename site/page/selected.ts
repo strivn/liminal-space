@@ -27,7 +27,7 @@ export function isFeedView(view: View): view is FeedView {
 	return view === "papers" || view === "news";
 }
 
-// Papers hold papers and reports, News the rest
+// Papers: papers and reports
 export function feedViewOf(type: string): FeedView {
 	return type === "paper" || type === "report" ? "papers" : "news";
 }

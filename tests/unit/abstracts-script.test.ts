@@ -29,7 +29,7 @@ function paper(id: string, extra: Record<string, unknown> = {}) {
 		authors: ["Ada Example"],
 		published: "2026-11-18",
 		source: "Journal of Fixtures",
-		// A local address the guard refuses, so no test reaches a real publisher
+		// Refused address, no real fetch
 		url: `http://127.0.0.1:9/${id.slice("doi:".length)}`,
 		...extra,
 	};

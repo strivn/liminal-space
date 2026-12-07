@@ -761,7 +761,7 @@ test("a run where every push delivery fails with a server error releases the day
 	assert.equal(payloadsTo(device).length, 1);
 });
 
-// Reply notifications, through the real ask route
+// Reply notifications via ask
 describe("a notification when Claude finishes a reply", () => {
 	const ENTRY = "arxiv:2601.00001";
 	const TITLE = "Steering vectors fail when concepts are spread out";

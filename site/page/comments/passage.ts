@@ -38,7 +38,7 @@ function texOf(math: Element): string {
 	return (source ?? math).textContent ?? "";
 }
 
-// Field text with each formula as its TeX
+// Field text, formulas as TeX
 export function fieldText(field: Element): FieldText {
 	const found: FieldText = { text: "", pieces: [], formulas: [] };
 	function visit(parent: Node) {

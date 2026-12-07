@@ -12,7 +12,7 @@ export type PermalinkDeps = {
 	openComments: (entryId: string) => void;
 };
 
-// A notification adds this to the link
+// Set by reply notifications
 const COMMENTS_PARAM = "comments";
 const COMMENTS_OPEN = "open";
 

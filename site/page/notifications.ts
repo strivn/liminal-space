@@ -85,7 +85,7 @@ function rememberPushUnavailable(): void {
 	try {
 		localStorage.setItem(PUSH_UNAVAILABLE_KEY, "1");
 	} catch {
-		// The link comes back next visit
+		// Link returns next visit
 	}
 }
 
