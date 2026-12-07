@@ -283,6 +283,14 @@ a:hover {
 	align-items: center;
 	gap: 6px;
 }
+.highlight-float[data-key]::after,
+.comment-float[data-key]::after {
+	margin-left: 0;
+}
+.comment-float[data-key]::after {
+	border-color: color-mix(in srgb, var(--on-data) 45%, transparent);
+	color: var(--on-data);
+}
 .selection-float svg {
 	width: 16px;
 	height: 16px;

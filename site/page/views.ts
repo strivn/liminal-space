@@ -4,9 +4,11 @@ import {
 	type FeedView,
 	isFeedView,
 	openingView,
+	VIEW_KEYS,
 	VIEW_NAMES,
 	type View,
 } from "./selected.ts";
+import type { ShortcutNeeds } from "./shortcuts.ts";
 
 const BOXES: Record<View, string> = {
 	selected: "selected-view",
@@ -19,7 +21,7 @@ export function createViews(
 	owner: boolean,
 	holding: (id: string) => FeedView | null,
 	onShow: (view: View) => void,
-): { showOpening: () => void } {
+): { showOpening: () => void; keys: ShortcutNeeds["views"] } {
 	const views: View[] = owner
 		? ["selected", "papers", "news", "logs"]
 		: ["selected", "papers", "news"];
@@ -35,7 +37,15 @@ export function createViews(
 	}
 	const links = new Map<View, HTMLAnchorElement>();
 	for (const view of views) {
-		const link = el("a", { href: `#${view}` }, VIEW_NAMES[view]);
+		const link = el(
+			"a",
+			{
+				href: `#${view}`,
+				"data-key": VIEW_KEYS[view],
+				"aria-keyshortcuts": VIEW_KEYS[view],
+			},
+			VIEW_NAMES[view],
+		);
 		links.set(view, link);
 		menu.append(el("li", null, link));
 	}
@@ -77,5 +87,13 @@ export function createViews(
 	}
 
 	window.addEventListener("hashchange", () => show(viewOfHash()));
-	return { showOpening: () => show(viewOfHash()) };
+	return {
+		showOpening: () => show(viewOfHash()),
+		keys: views.map((view) => ({
+			key: VIEW_KEYS[view],
+			show: () => {
+				location.hash = `#${view}`;
+			},
+		})),
+	};
 }

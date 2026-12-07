@@ -43,6 +43,12 @@
 	stroke-linejoin: round;
 }
 
+@media (pointer: coarse) {
+	[data-key]::after {
+		display: none;
+	}
+}
+
 @media (max-width: 599px) and (pointer: coarse) {
 	.sidebar {
 		display: contents;

@@ -7,6 +7,13 @@ export const VIEW_NAMES: Record<View, string> = {
 	logs: "Logs",
 };
 
+export const VIEW_KEYS: Record<View, string> = {
+	selected: "S",
+	papers: "P",
+	news: "N",
+	logs: "L",
+};
+
 export const SELECTED_TEXT = {
 	mark: "Select",
 	noTopic: "No topic yet",

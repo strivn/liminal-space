@@ -76,6 +76,7 @@ import {
 	type NoteSaver,
 } from "./selected-view.ts";
 import { createShelf } from "./shelf.ts";
+import { listenForShortcuts } from "./shortcuts.ts";
 import { createStandoutBoard } from "./standout-board.ts";
 import { startStudy } from "./study.ts";
 import { createTagBoard } from "./tag-board.ts";
@@ -535,6 +536,11 @@ function render(
 	}
 
 	views.showOpening();
+	listenForShortcuts({
+		views: views.keys,
+		highlight: board.highlightSelection,
+		comment: board.commentOnSelection,
+	});
 	createPermalinks(model, {
 		loadMonth: loadMonth,
 		isShown: (id) => shownNow.has(id),
