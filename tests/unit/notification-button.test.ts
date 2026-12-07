@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { startStatusRegion } from "../../site/page/dom.ts";
 import {
 	notificationButton,
+	PUSH_UNAVAILABLE,
 	showBadge,
 	TURN_ON_NOTIFICATIONS,
 } from "../../site/page/notifications.ts";
@@ -81,6 +82,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+	localStorage.clear();
 	vi.unstubAllGlobals();
 	Reflect.deleteProperty(navigator, "serviceWorker");
 	document.body.replaceChildren();
@@ -183,22 +185,6 @@ describe("turning notifications on", () => {
 		);
 		expect(button.isConnected).toBe(true);
 	});
-
-	test("a browser that can't subscribe leaves the button and says so", async () => {
-		const device = browser({ permission: "default" });
-		device.subscribe.mockRejectedValue(new Error("no push service"));
-		site();
-		vi.spyOn(console, "error").mockImplementation(() => {});
-		const button = notificationButton() as HTMLButtonElement;
-		document.body.append(button);
-		button.click();
-		await vi.waitFor(() =>
-			expect(document.querySelector('[role="status"]')?.textContent).toContain(
-				"this browser couldn't subscribe",
-			),
-		);
-		expect(button.isConnected).toBe(true);
-	});
 });
 
 describe("the badge", () => {
@@ -289,10 +275,29 @@ test("when the site fails to save a push subscription, the browser unsubscribes 
 	expect(nextButton.isConnected).toBe(true);
 });
 
-test.todo(
-	"A browser that fails to subscribe says it can't receive notifications and hides the link",
-);
+async function failToSubscribe(): Promise<HTMLButtonElement> {
+	const device = browser({ permission: "default" });
+	device.subscribe.mockRejectedValue(new Error("no push service"));
+	site();
+	vi.spyOn(console, "error").mockImplementation(() => {});
+	const button = notificationButton() as HTMLButtonElement;
+	document.body.append(button);
+	button.click();
+	await vi.waitFor(() =>
+		expect(document.querySelector('[role="status"]')?.textContent).toContain(
+			PUSH_UNAVAILABLE,
+		),
+	);
+	return button;
+}
 
-test.todo(
-	"A browser that failed to subscribe before shows no link on the next visit",
-);
+test("A browser that fails to subscribe says it can't receive notifications and hides the link", async () => {
+	const button = await failToSubscribe();
+	expect(button.isConnected).toBe(false);
+});
+
+test("A browser that failed to subscribe before shows no link on the next visit", async () => {
+	await failToSubscribe();
+	document.body.replaceChildren();
+	expect(notificationButton()).toBeNull();
+});
