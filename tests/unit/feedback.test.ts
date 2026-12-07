@@ -425,7 +425,7 @@ test("pull --database passes on marks on papers with their abstracts, and none o
 	});
 });
 
-test("feedback.json lists OK papers as acceptable and Like papers as a strong interest, in one liked list, newest first", () => {
+test("feedback.json lists OK papers as acceptable and Like papers as a strong interest, in one liked list, likes before OK papers", () => {
 	const rows: FeedbackRow[] = [
 		{ mark: "like", date: "2026-09-20", entry: paperEntry(1) },
 		{ mark: "ok", date: "2026-09-25", entry: paperEntry(2) },
@@ -438,14 +438,14 @@ test("feedback.json lists OK papers as acceptable and Like papers as a strong in
 			paper.date,
 		]),
 		[
-			["Paper 2", "acceptable", "2026-09-25"],
 			["Paper 3", "strong interest", "2026-09-22"],
 			["Paper 1", "strong interest", "2026-09-20"],
+			["Paper 2", "acceptable", "2026-09-25"],
 		],
 	);
 });
 
-test("feedback.json keeps the 10 newest liked papers, OK and Like together, and the 10 newest disliked papers", () => {
+test("feedback.json keeps 10 liked papers, likes first, and the 10 newest disliked papers", () => {
 	const rows: FeedbackRow[] = [];
 	for (let n = 1; n <= 12; n++) {
 		const day = `2026-09-${String(n).padStart(2, "0")}`;
@@ -461,7 +461,7 @@ test("feedback.json keeps the 10 newest liked papers, OK and Like together, and 
 	const file = feedbackFileOf(rows);
 	assert.deepEqual(
 		file.liked.map((paper) => paper.date),
-		["12", "11", "10", "09", "08", "07", "06", "05", "04", "03"].map(
+		["12", "10", "08", "06", "04", "02", "11", "09", "07", "05"].map(
 			(day) => `2026-09-${day}`,
 		),
 	);
@@ -521,6 +521,32 @@ test.todo(
 
 test.todo("The OK migration keeps an OK on a paper with no read mark");
 
-test.todo(
-	"The scout's liked list holds likes first, then the newest OK papers, ten in all",
-);
+test("The scout's liked list holds likes first, then the newest OK papers, ten in all", () => {
+	const rows: FeedbackRow[] = [];
+	for (let n = 1; n <= 3; n++) {
+		rows.push({
+			mark: "like",
+			date: `2026-09-0${n}`,
+			entry: paperEntry(n),
+		});
+	}
+	for (let n = 4; n <= 15; n++) {
+		rows.push({ mark: "ok", date: `2026-09-${n + 6}`, entry: paperEntry(n) });
+	}
+	const { liked } = feedbackFileOf(rows);
+	assert.deepEqual(
+		liked.map((paper) => [paper.title, paper.interest]),
+		[
+			["Paper 3", "strong interest"],
+			["Paper 2", "strong interest"],
+			["Paper 1", "strong interest"],
+			["Paper 15", "acceptable"],
+			["Paper 14", "acceptable"],
+			["Paper 13", "acceptable"],
+			["Paper 12", "acceptable"],
+			["Paper 11", "acceptable"],
+			["Paper 10", "acceptable"],
+			["Paper 9", "acceptable"],
+		],
+	);
+});
