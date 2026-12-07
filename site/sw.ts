@@ -1,3 +1,4 @@
+import { isJsonObject } from "../shared/narrow.ts";
 import { NOTIFY_TITLE, notifyPayloadOf } from "../shared/notify-protocol.ts";
 
 const scope = self as unknown as ServiceWorkerGlobalScope;
@@ -17,6 +18,15 @@ async function showPush(event: PushEvent): Promise<void> {
 		await scope.registration.showNotification(NOTIFY_TITLE, { icon: ICON });
 		return;
 	}
+	if (payload.kind === "reply") {
+		await scope.registration.showNotification(NOTIFY_TITLE, {
+			body: payload.line,
+			icon: ICON,
+			tag: `reply:${payload.entryId}`,
+			data: { entryId: payload.entryId },
+		});
+		return;
+	}
 	await scope.registration.showNotification(NOTIFY_TITLE, {
 		body: payload.line,
 		icon: ICON,
@@ -33,19 +43,38 @@ async function showPush(event: PushEvent): Promise<void> {
 	}
 }
 
-async function openOwnerPage(): Promise<void> {
+function entryIdOf(data: unknown): string | null {
+	if (isJsonObject(data) && typeof data.entryId === "string") {
+		return data.entryId;
+	}
+	return null;
+}
+
+async function openOwnerPage(entryId: string | null): Promise<void> {
+	let address = OWNER_PAGE;
+	if (entryId !== null) {
+		address = `${OWNER_PAGE}#${encodeURIComponent(entryId)}`;
+	}
 	const windows = await scope.clients.matchAll({
 		type: "window",
 		includeUncontrolled: true,
 	});
 	for (const open of windows) {
 		if (new URL(open.url).pathname.startsWith(OWNER_PAGE)) {
-			// biome-ignore lint/performance/noAwaitInLoops: focus one window, then stop
+			if (entryId !== null) {
+				try {
+					// biome-ignore lint/performance/noAwaitInLoops: move one window, then stop
+					await (await open.navigate(address))?.focus();
+					return;
+				} catch {
+					break;
+				}
+			}
 			await open.focus();
 			return;
 		}
 	}
-	await scope.clients.openWindow(OWNER_PAGE);
+	await scope.clients.openWindow(address);
 }
 
 scope.addEventListener("push", (event) => {
@@ -53,5 +82,5 @@ scope.addEventListener("push", (event) => {
 });
 scope.addEventListener("notificationclick", (event) => {
 	event.notification.close();
-	event.waitUntil(openOwnerPage());
+	event.waitUntil(openOwnerPage(entryIdOf(event.notification.data)));
 });
