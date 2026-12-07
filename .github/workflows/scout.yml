@@ -302,13 +302,6 @@ jobs:
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
 
-      - name: Fill in the DOI papers' abstracts
-        if: always() && steps.unpack.outcome == 'success'
-        continue-on-error: true
-        run: node scripts/scout/proceedings/abstracts.ts site/digests.js
-        env:
-          SEMANTIC_SCHOLAR_API_KEY: ${{ secrets.SEMANTIC_SCHOLAR_API_KEY }}
-
       - name: Link papers to their published versions
         if: always() && steps.unpack.outcome == 'success'
         continue-on-error: true
@@ -329,6 +322,13 @@ jobs:
           else
             node scripts/scout/web/versions.ts site/digests.js
           fi
+
+      - name: Fill in the DOI papers' abstracts
+        if: always() && steps.unpack.outcome == 'success'
+        continue-on-error: true
+        run: node scripts/scout/proceedings/abstracts.ts site/digests.js
+        env:
+          SEMANTIC_SCHOLAR_API_KEY: ${{ secrets.SEMANTIC_SCHOLAR_API_KEY }}
 
       - name: Add OpenAlex topics to papers
         if: always() && steps.unpack.outcome == 'success'
