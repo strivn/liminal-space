@@ -4,7 +4,6 @@ import { mentionsClaude } from "../../../shared/owner-protocol.ts";
 import { occurrenceOf } from "../comments.ts";
 import { el } from "../dom.ts";
 import type { SavedComment, Thread } from "../types.ts";
-import { textNodesOutside } from "../typeset.ts";
 
 export type SelectedPassage = {
 	field: Element;
@@ -26,35 +25,76 @@ export function questionOf(thread: Thread): SavedComment | null {
 	return last;
 }
 
-// Field text without typeset math
-export function fieldText(field: Element): {
+type TextPiece = { node: Text; start: number };
+type Formula = { node: Element; start: number; end: number };
+type FieldText = {
 	text: string;
-	pieces: { node: Text; start: number }[];
-} {
-	const pieces: { node: Text; start: number }[] = [];
-	let text = "";
-	for (const node of textNodesOutside(field, ".katex")) {
-		pieces.push({ node: node, start: text.length });
-		text += node.data;
+	pieces: TextPiece[];
+	formulas: Formula[];
+};
+
+function texOf(math: Element): string {
+	const source = math.querySelector('annotation[encoding="application/x-tex"]');
+	return (source ?? math).textContent ?? "";
+}
+
+// Field text with each formula as its TeX
+export function fieldText(field: Element): FieldText {
+	const found: FieldText = { text: "", pieces: [], formulas: [] };
+	function visit(parent: Node) {
+		for (const node of parent.childNodes) {
+			if (node instanceof Text) {
+				found.pieces.push({ node: node, start: found.text.length });
+				found.text += node.data;
+			} else if (node instanceof Element && node.matches(".katex")) {
+				const quote = node.closest(".katex-display") ? "$$" : "$";
+				const start = found.text.length;
+				found.text += quote + texOf(node) + quote;
+				found.formulas.push({
+					node: node,
+					start: start,
+					end: found.text.length,
+				});
+			} else visit(node);
+		}
 	}
-	return { text: text, pieces: pieces };
+	visit(field);
+	return found;
+}
+
+function precedes(node: Node, container: Node, offset: number): boolean {
+	const next = container.childNodes[offset];
+	if (next)
+		return Boolean(
+			next.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_PRECEDING,
+		);
+	return (
+		container.contains(node) ||
+		!(
+			container.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING
+		)
+	);
 }
 
 function textOffset(
-	field: Element,
-	pieces: { node: Text; start: number }[],
+	whole: FieldText,
 	container: Node,
 	offset: number,
+	isStart: boolean,
 ) {
-	const before = document.createRange();
-	before.setStart(field, 0);
-	before.setEnd(container, offset);
+	for (const formula of whole.formulas) {
+		if (formula.node.contains(container))
+			return isStart ? formula.start : formula.end;
+	}
 	let count = 0;
-	for (const piece of pieces) {
+	for (const piece of whole.pieces) {
 		if (piece.node === container) return piece.start + offset;
-		// Other nodes lie before
-		if (before.intersectsNode(piece.node))
+		if (precedes(piece.node, container, offset))
 			count = piece.start + piece.node.data.length;
+	}
+	for (const formula of whole.formulas) {
+		if (precedes(formula.node, container, offset))
+			count = Math.max(count, formula.end);
 	}
 	return count;
 }
@@ -81,22 +121,9 @@ export function selectedPassage(
 			field
 	)
 		return null;
-	for (const math of field.querySelectorAll(".katex")) {
-		if (range.intersectsNode(math)) return null;
-	}
 	const whole = fieldText(field);
-	let start = textOffset(
-		field,
-		whole.pieces,
-		range.startContainer,
-		range.startOffset,
-	);
-	let end = textOffset(
-		field,
-		whole.pieces,
-		range.endContainer,
-		range.endOffset,
-	);
+	let start = textOffset(whole, range.startContainer, range.startOffset, true);
+	let end = textOffset(whole, range.endContainer, range.endOffset, false);
 	// charAt returns a string
 	while (start < end && /\s/.test(whole.text.charAt(start))) start += 1;
 	while (end > start && /\s/.test(whole.text.charAt(end - 1))) end -= 1;
@@ -117,7 +144,14 @@ export function wrapPassage(
 	end: number,
 	threadId: string,
 ): void {
-	for (const piece of fieldText(field).pieces) {
+	const whole = fieldText(field);
+	for (const formula of whole.formulas) {
+		if (formula.start >= end || formula.end <= start) continue;
+		const mark = el("mark", { class: "comment-mark", "data-thread": threadId });
+		formula.node.replaceWith(mark);
+		mark.append(formula.node);
+	}
+	for (const piece of whole.pieces) {
 		const length = piece.node.data.length;
 		if (piece.start >= end || piece.start + length <= start) continue;
 		const from = Math.max(start - piece.start, 0);

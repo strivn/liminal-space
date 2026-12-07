@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, expect, test } from "vitest";
 import {
+	fieldText,
 	selectedPassage,
 	unwrapPassages,
 	wrapPassage,
 } from "../../site/page/comments/passage.ts";
+import { findPassage } from "../../site/page/comments.ts";
 
 function title(html: string): HTMLElement {
 	const field = document.createElement("h3");
@@ -38,6 +40,11 @@ function textNode(element: Element, n: number): Text {
 	return node;
 }
 
+function formula(tex: string, display = false): string {
+	const math = `<span class="katex"><span class="katex-mathml"><math><semantics><mrow><mi>${tex}</mi></mrow><annotation encoding="application/x-tex">${tex}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="mord">${tex}</span></span></span>`;
+	return display ? `<span class="katex-display">${math}</span>` : math;
+}
+
 afterEach(() => {
 	document.body.replaceChildren();
 });
@@ -55,14 +62,12 @@ test("a selection in a title gives its words without the outer spaces, where the
 	expect(found.occurrence).toBe(2);
 });
 
-test("a selection that crosses typeset math or runs out of the title offers nothing", () => {
-	const field = title('Energy <span class="katex">E=mc^2</span> and mass');
+test("a selection that runs out of the title offers nothing", () => {
+	const field = title(`Energy ${formula("E=mc^2")} and mass`);
 	const outside = document.createElement("p");
 	outside.textContent = "Below the title";
 	document.body.append(outside);
-	const first = textNode(field, 0);
 	const last = textNode(field, 2);
-	expect(selectedPassage(select(first, 0, last, 4))).toBeNull();
 	expect(selectedPassage(select(last, 1, textNode(outside, 0), 5))).toBeNull();
 });
 
@@ -78,18 +83,56 @@ test("a highlight across italic and plain text marks the whole passage, and remo
 	expect(field.innerHTML).toBe(html);
 });
 
-test.todo(
-	"A selection across a formula gives a passage with the formula's TeX between its dollar signs",
-);
+test("A selection across a formula gives a passage with the formula's TeX between its dollar signs", () => {
+	const field = title(`FLOPs per token (${formula("M")}) at scale`);
+	const first = textNode(field, 0);
+	const last = field.lastChild;
+	if (!(last instanceof Text)) throw new Error("no closing text");
+	const found = selectedPassage(select(first, 6, last, 4));
+	if (found === null) throw new Error("the selection offers nothing");
+	expect(found.passage).toBe("per token ($M$) at");
+	expect(found.start).toBe(6);
+	expect(found.occurrence).toBe(1);
+	const display = title(`Energy ${formula("E=mc^2", true)} and mass`);
+	const text = fieldText(display).text;
+	expect(text).toBe("Energy $$E=mc^2$$ and mass");
+});
 
-test.todo(
-	"A selection that starts or ends inside a formula takes in the whole formula",
-);
+test("A selection that starts or ends inside a formula takes in the whole formula", () => {
+	const field = title(`Cost ${formula("N")} per ${formula("M")} tokens`);
+	const [one, two] = Array.from(field.querySelectorAll(".katex"));
+	const inside = one?.querySelector(".mord")?.firstChild;
+	const after = two?.querySelector(".mord")?.firstChild;
+	if (!inside || !after) throw new Error("no formula text");
+	const found = selectedPassage(select(inside, 0, after, 1));
+	if (found === null) throw new Error("the selection offers nothing");
+	expect(found.passage).toBe("$N$ per $M$");
+});
 
-test.todo(
-	"A saved passage with a formula is found again after a reload and wraps the rendered formula",
-);
+test("A saved passage with a formula is found again after a reload and wraps the rendered formula", () => {
+	const html = `Cost ${formula("N")} per token`;
+	const field = title(html);
+	const text = fieldText(field).text;
+	const start = findPassage(text, "Cost $N$", 1);
+	expect(start).toBe(0);
+	wrapPassage(field, start, start + "Cost $N$".length, "t1");
+	const marks = field.querySelectorAll('mark.comment-mark[data-thread="t1"]');
+	expect(marks.length).toBe(2);
+	expect(marks[1]?.querySelector(".katex")).not.toBeNull();
+	expect(fieldText(field).text).toBe(text);
+	unwrapPassages(field);
+	expect(field.innerHTML).toBe(html);
+});
 
-test.todo(
-	"A passage saved before formulas could be selected is still found in a field with formulas",
-);
+test("A passage saved before formulas could be selected is still found in a field with formulas", () => {
+	const field = title(`Energy ${formula("E")} and mass ${formula("m")} grows`);
+	const text = fieldText(field).text;
+	const start = findPassage(text, "and mass", 1);
+	expect(start).toBeGreaterThan(-1);
+	wrapPassage(field, start, start + "and mass".length, "t2");
+	const marked = Array.from(
+		field.querySelectorAll("mark.comment-mark"),
+		(mark) => mark.textContent,
+	).join("");
+	expect(marked).toBe("and mass");
+});

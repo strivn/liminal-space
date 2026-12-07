@@ -43,6 +43,7 @@ import type {
 	Thread,
 	WholeAnchor,
 } from "./types.ts";
+import { typeset } from "./typeset.ts";
 
 const COMMENT_COLUMN_QUERY = "(min-width: 1386px)";
 const TOUCH_QUERY = "(pointer: coarse)";
@@ -733,10 +734,15 @@ export function createCommentBoard(
 			let anchor: Element = view.fields.title;
 			if (item.thread === null) {
 				node = el("div", { class: "comment-draft" });
-				if (draft && draft.kind === "new" && draft.passage && inPanel)
-					node.append(
-						el("blockquote", { class: "comment-thread__quote" }, draft.passage),
+				if (draft && draft.kind === "new" && draft.passage && inPanel) {
+					const quote = el(
+						"blockquote",
+						{ class: "comment-thread__quote" },
+						draft.passage,
 					);
+					typeset(quote);
+					node.append(quote);
+				}
 				node.append(editor(view));
 				if (item.rank)
 					anchor =
