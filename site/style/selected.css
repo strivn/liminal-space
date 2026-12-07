@@ -18,6 +18,12 @@
 	line-height: 20px;
 	font-weight: 500;
 	text-decoration: none;
+	white-space: nowrap;
+}
+@media (max-width: 599px) {
+	.views [data-key]::after {
+		display: none;
+	}
 }
 .views a:hover {
 	color: var(--text);
