@@ -39,6 +39,7 @@ const PAUSE_MS = Number(
 );
 const MAX_PAGE_BYTES = 2 * 1024 * 1024;
 const PUBLISHER_KEYS = ["dc.description", "description"];
+const MIN_ABSTRACT_WORDS = 50;
 const ARXIV_ADDRESS =
 	/^https?:\/\/(?:www\.)?arxiv\.org\/(?:abs|pdf)\/(.+?)(?:v\d+)?(?:\.pdf)?$/i;
 
@@ -82,7 +83,8 @@ function publisherAbstract(html: string): string | null {
 		)
 			.replace(/\s+/g, " ")
 			.trim();
-		if (isUsableDescription(text)) {
+		const words = text.split(" ").length;
+		if (isUsableDescription(text) && words >= MIN_ABSTRACT_WORDS) {
 			return cutAtWord(text, FIELD_CAPS.abstract);
 		}
 	}

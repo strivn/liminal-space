@@ -273,7 +273,7 @@ describe("abstracts from Semantic Scholar", () => {
 });
 
 const PUBLISHER_ABSTRACT =
-	"We measured how resistance exercise changes lean mass loss. Across 412 adults followed for a year, the training group kept more lean mass than the control group & reported fewer falls.";
+	"We measured how resistance exercise changes lean mass loss. Across 412 adults followed for a year, the training group kept more lean mass than the control group & reported fewer falls. Strength sessions ran twice a week for twelve months, and lean mass was measured by scans at the start, at six months and at the end. The difference held across age groups and for both women and men, and it remained after adjusting for diet.";
 const ARXIV_ID = "2507.11473";
 
 describe("abstracts from the publisher, the preprint, then Semantic Scholar", () => {
@@ -400,7 +400,7 @@ describe("abstracts from the publisher, the preprint, then Semantic Scholar", ()
 		expect(entriesOfLine(ran.after[0] as string)[0]?.abstract).toBe(ABSTRACT);
 	});
 
-	test("A publisher description shorter than a sentence is not taken as an abstract", async () => {
+	test("A publisher description shorter than an abstract is not taken as one", async () => {
 		const publisher = await publisherSite({
 			"/article": fixture("publisher-blurb.html"),
 		});
