@@ -29,9 +29,8 @@
 	.views {
 		display: grid;
 		grid-template-columns: repeat(2, max-content);
-		column-gap: 20px;
 	}
-	.views li + li::before {
+	.views li:nth-child(odd)::before {
 		content: none;
 	}
 }
