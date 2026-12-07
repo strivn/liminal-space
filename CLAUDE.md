@@ -155,8 +155,8 @@ and the same media query in `site/style/phone.css`. It has a sticky bar with the
 entry's buttons in a row, a swipe left that marks an entry read, and comments in a sheet from the bottom (the side
 panel's own dialog with the `comment-panel--sheet` class, set in `site/page/sheet.ts`). Every phone rule and
 gesture sits behind that query, so a window with a mouse keeps the desktop page; keep it that way when changing
-either. The Selected / Papers / News (/ Logs) menu sits on one line in the header's flow and scrolls away with it (its keycaps hide
-below 600px). The heatmap always counts papers; Selected hides it, and Selected and Logs hide the bar with the last 7 days and Contents,
+either. The Selected / Papers / News (/ Logs) menu sits in the header's flow and scrolls away with it: two columns with keycaps from 600px, one
+line without keycaps below. The heatmap always counts papers; Selected hides it, and Selected and Logs hide the bar with the last 7 days and Contents,
 which belong to Papers and News. On any touch screen, Highlight and Comment sit
 in a bar at the bottom. The page runs under the iPhone's status
 bar and home indicator (`viewport-fit=cover`); phone rules keep clear of them with `env(safe-area-inset-*)`, which is
