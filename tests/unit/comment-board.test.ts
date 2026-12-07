@@ -1082,6 +1082,25 @@ describe("the side panel and the phone sheet", () => {
 		);
 	});
 
+	test("opening an entry's comments from a link opens the panel on a narrow window and leaves a wide one as it is", () => {
+		const narrow = openPage({
+			screen: "narrow",
+			saved: { [ENTRY_ID]: THREADS },
+		});
+		narrow.board.openComments(OTHER_ID);
+		expect(narrow.board.sheet.open).toBe(false);
+		narrow.board.openComments(ENTRY_ID);
+		expect(narrow.board.sheet.open).toBe(true);
+		expect(narrow.board.sheet.querySelectorAll(".comment-thread")).toHaveLength(
+			2,
+		);
+
+		document.body.replaceChildren();
+		const wide = openPage({ saved: { [ENTRY_ID]: THREADS } });
+		wide.board.openComments(ENTRY_ID);
+		expect(wide.board.sheet.open).toBe(false);
+	});
+
 	test("the comment count opens the panel with whole-entry comments first, then passage comments under their quotes", () => {
 		const page = openPage({ screen: "narrow", saved: { [ENTRY_ID]: THREADS } });
 		const view = page.views[0] as CommentView;

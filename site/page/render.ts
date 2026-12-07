@@ -547,6 +547,7 @@ function render(
 		showDay: (date) => search?.showDay(date),
 		fillMonth: fillMonth,
 		showDayError: showDayError,
+		openComments: board.openComments,
 	}).start();
 	if (owner !== null) refreshOnReturn(refreshState);
 	startStudy(main, wordsFiles, readSiteFile);

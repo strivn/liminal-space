@@ -1,4 +1,5 @@
 import { isJsonObject, type JsonObject } from "../../shared/narrow.ts";
+import type { ReplyOutcome } from "../../shared/notify-protocol.ts";
 import {
 	type AskRefusal,
 	MAX_ID_LENGTH,
@@ -8,6 +9,7 @@ import {
 import { type AnswerOutcome, type AskContext, streamAnswer } from "./claude.ts";
 import { counter, runBatch } from "./d1.ts";
 import type { Env, RequestLog } from "./env.ts";
+import { notifyReply } from "./notify.ts";
 import { BodyProblem, readJson } from "./respond.ts";
 
 const REFUSAL_STATUS: Record<AskRefusal, number> = {
@@ -164,19 +166,40 @@ async function saveReply(
 		.run();
 }
 
+async function tellOwner(
+	env: Env,
+	entry: { id: string; title: string },
+	outcome: ReplyOutcome,
+): Promise<void> {
+	try {
+		await notifyReply(env, entry, outcome);
+	} catch (error) {
+		let name = "Error";
+		if (error instanceof Error) {
+			name = error.name;
+		}
+		console.log(
+			JSON.stringify({ claude: "notification not sent", errorName: name }),
+		);
+	}
+}
+
 async function finish(
 	outcome: Promise<AnswerOutcome>,
 	env: Env,
+	entry: { id: string; title: string },
 	threadId: string,
 	questionId: string,
 	writer: WritableStreamDefaultWriter<Uint8Array>,
 ): Promise<void> {
+	let told: ReplyOutcome = "failed";
 	try {
 		const answer = await outcome;
 		if (!answer.ok) {
 			throw new Error(answer.refusal);
 		}
 		await saveReply(env, threadId, questionId, answer.text);
+		told = "replied";
 		await writer.close();
 	} catch (error) {
 		let name = "Error";
@@ -186,6 +209,7 @@ async function finish(
 		console.log(JSON.stringify({ claude: "not saved", errorName: name }));
 		await writer.abort(error).catch(() => {});
 	}
+	await tellOwner(env, entry, told);
 }
 
 export async function answerAsk(
@@ -250,6 +274,7 @@ export async function answerAsk(
 		return plain(log, 400, context, context);
 	}
 
+	const entry = { id: ids.entryId, title: context.title };
 	const encoder = new TextEncoder();
 	const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
 	const writer = writable.getWriter();
@@ -272,11 +297,12 @@ export async function answerAsk(
 	const ended = await Promise.race([started, outcome]);
 	if (ended !== null) {
 		const name = ended.ok ? "failed" : ended.refusal;
+		ctx.waitUntil(tellOwner(env, entry, "failed"));
 		return refusal(log, name, `Claude's answer ended with no text: ${name}`);
 	}
 
 	const questionId = String(comments.at(-1)?.id);
-	ctx.waitUntil(finish(outcome, env, ids.threadId, questionId, writer));
+	ctx.waitUntil(finish(outcome, env, entry, ids.threadId, questionId, writer));
 	return new Response(readable, {
 		headers: {
 			"Content-Type": "text/plain; charset=utf-8",

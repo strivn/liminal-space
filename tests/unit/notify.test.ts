@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import type { DatabaseSync } from "node:sqlite";
-import { afterAll, afterEach, beforeAll, beforeEach, test, vi } from "vitest";
+import {
+	afterAll,
+	afterEach,
+	beforeAll,
+	beforeEach,
+	describe,
+	test,
+	vi,
+} from "vitest";
 import { MAX_OWNER_BODY_BYTES } from "../../shared/owner-protocol.ts";
 import {
 	type Device,
@@ -18,6 +26,13 @@ import {
 	startAccess,
 	workerEnv,
 } from "../fixtures/worker-in-node.ts";
+import type { AnthropicAnswer } from "../support/cloud.ts";
+import { ASK_PATH, postToSite } from "../support/owner.ts";
+import {
+	emptyComments,
+	type OwnerWorker,
+	startOwnerWorker,
+} from "./owner-worker.ts";
 
 const PUSH_ROUTE = "/liminal-space/api/owner/push";
 const VAPID_PUBLIC_KEY = `BPublic${"A".repeat(80)}`;
@@ -746,18 +761,167 @@ test("a run where every push delivery fails with a server error releases the day
 	assert.equal(payloadsTo(device).length, 1);
 });
 
-test.todo(
-	"A saved Claude reply sends every subscription a notification naming the paper",
-);
+// Reply notifications, through the real ask route
+describe("a notification when Claude finishes a reply", () => {
+	const ENTRY = "arxiv:2601.00001";
+	const TITLE = "Steering vectors fail when concepts are spread out";
+	const OWNER_COMMENT = "@Claude SECRET-OWNER-COMMENT what does this mean?";
+	const REPLY_TEXT = "SECRET-CLAUDE-REPLY the stand-in's answer.";
+	const MAX_PUSH_BYTES = 4096;
+	let owner: OwnerWorker;
+	let devices: Device[];
 
-test.todo(
-	"A failed Claude reply sends every subscription a notification saying Claude couldn't answer",
-);
+	beforeAll(async () => {
+		owner = await startOwnerWorker();
+	});
+	afterAll(async () => {
+		await owner.stop();
+	});
+	beforeEach(async () => {
+		await emptyComments(owner.db);
+		await owner.db.prepare("DELETE FROM push_subscriptions").run();
+		owner.cloud.push.requests.length = 0;
+		owner.cloud.anthropicAnswer = {
+			kind: "text",
+			pieces: [REPLY_TEXT],
+			gate: null,
+		};
+		devices = [1, 2].map((n) =>
+			newDevice(`https://web.push.apple.com/wpush/reply-device-${n}`),
+		);
+		for (const device of devices) {
+			await owner.db
+				.prepare(
+					"INSERT INTO push_subscriptions (endpoint, p256dh, auth) VALUES (?1, ?2, ?3)",
+				)
+				.bind(
+					device.subscription.endpoint,
+					device.subscription.p256dh,
+					device.subscription.auth,
+				)
+				.run();
+		}
+	});
 
-test.todo(
-	"A reply notification holds the paper's id and title, and no comment text",
-);
+	async function askAbout(title: string, threadId = "thread-1") {
+		const paper = { id: ENTRY, type: "paper", title: title, authors: [] };
+		await owner.db
+			.prepare(
+				"INSERT OR REPLACE INTO entries (id, date, seq, json, updated) VALUES (?1, '2026-01-02', 1, ?2, '2026-11-05T01:00:00.000Z')",
+			)
+			.bind(ENTRY, JSON.stringify(paper))
+			.run();
+		await owner.db.batch([
+			owner.db
+				.prepare(
+					"INSERT INTO threads (id, entry_id, field, passage, occurrence, created) VALUES (?1, ?2, NULL, NULL, 1, '2026-11-05T01:00:00.000Z')",
+				)
+				.bind(threadId, ENTRY),
+			owner.db
+				.prepare(
+					"INSERT INTO comments (id, thread_id, text, created, edited, author) VALUES (?1, ?2, ?3, '2026-11-05T01:00:00.000Z', NULL, 'owner')",
+				)
+				.bind(`${threadId}-q`, threadId, OWNER_COMMENT),
+		]);
+		return postToSite(owner.cloud, ASK_PATH, {
+			entryId: ENTRY,
+			threadId: threadId,
+		});
+	}
 
-test.todo(
-	"A paper title in a reply notification is cut to fit the push size limit",
-);
+	async function pushesTo(device: Device, count: number) {
+		const path = new URL(device.subscription.endpoint).pathname;
+		await vi.waitFor(() => {
+			const sent = owner.cloud.push.requests.filter(
+				(request) => request.path === path,
+			);
+			assert.equal(sent.length, count, `pushes to ${path}`);
+		});
+		return owner.cloud.push.requests
+			.filter((request) => request.path === path)
+			.map((request) => ({
+				bytes: request.body.length,
+				payload: device.decrypt(request.body) as Record<string, unknown>,
+			}));
+	}
+
+	test("A saved Claude reply sends every subscription a notification naming the paper", async () => {
+		await askAbout(TITLE);
+		const saved = await owner.db
+			.prepare("SELECT author FROM comments WHERE thread_id = 'thread-1'")
+			.all();
+		assert.deepEqual(
+			saved.results.map((row) => (row as { author: string }).author),
+			["owner", "claude"],
+		);
+		for (const device of devices) {
+			const [only] = await pushesTo(device, 1);
+			assert.equal(only?.payload.kind, "reply");
+			assert.equal(only?.payload.line, `Claude replied on ${TITLE}`);
+		}
+	});
+
+	test("A failed Claude reply sends every subscription a notification saying Claude couldn't answer", async () => {
+		const failures: [string, AnthropicAnswer][] = [
+			[
+				"before any text",
+				{
+					kind: "error",
+					status: 500,
+					type: "api_error",
+					message: "Internal error",
+				},
+			],
+			["after some text", { kind: "cut", pieces: ["Half an ans"], gate: null }],
+		];
+		let sent = 0;
+		for (const [what, answer] of failures) {
+			owner.cloud.anthropicAnswer = answer;
+			await emptyComments(owner.db);
+			await askAbout(TITLE);
+			sent += 1;
+			for (const device of devices) {
+				const pushes = await pushesTo(device, sent);
+				assert.equal(
+					pushes.at(-1)?.payload.line,
+					`Claude couldn't answer on ${TITLE}`,
+					what,
+				);
+			}
+		}
+		const saved = await owner.db
+			.prepare("SELECT author FROM comments WHERE author = 'claude'")
+			.all();
+		assert.equal(saved.results.length, 0, "no reply was saved");
+	});
+
+	test("A reply notification holds the paper's id and title, and no comment text", async () => {
+		await askAbout(TITLE);
+		for (const device of devices) {
+			const [only] = await pushesTo(device, 1);
+			assert.deepEqual(Object.keys(only?.payload ?? {}).sort(), [
+				"entryId",
+				"kind",
+				"line",
+			]);
+			assert.equal(only?.payload.entryId, ENTRY);
+			assert.ok(String(only?.payload.line).includes(TITLE));
+			const text = JSON.stringify(only?.payload);
+			assert.ok(!text.includes("SECRET-OWNER-COMMENT"), text);
+			assert.ok(!text.includes("SECRET-CLAUDE-REPLY"), text);
+		}
+	});
+
+	test("A paper title in a reply notification is cut to fit the push size limit", async () => {
+		const title = `Long ${"title ".repeat(2000)}end`;
+		await askAbout(title);
+		for (const device of devices) {
+			const [only] = await pushesTo(device, 1);
+			const line = String(only?.payload.line);
+			assert.ok(line.startsWith("Claude replied on Long title"), line);
+			assert.ok(line.endsWith("…"), line);
+			assert.ok(line.length < title.length / 10, "the title was cut");
+			assert.ok((only?.bytes ?? Infinity) <= MAX_PUSH_BYTES, `${only?.bytes}`);
+		}
+	});
+});

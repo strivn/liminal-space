@@ -9,7 +9,24 @@ export type PermalinkDeps = {
 	showDay: (date: string) => void;
 	fillMonth: (month: string, monthLines: unknown[]) => void;
 	showDayError: (pair: OlderDay) => void;
+	openComments: (entryId: string) => void;
 };
+
+// A notification adds this to the link
+const COMMENTS_PARAM = "comments";
+const COMMENTS_OPEN = "open";
+
+function openRequestedComments(deps: PermalinkDeps) {
+	const params = new URLSearchParams(location.search);
+	if (params.get(COMMENTS_PARAM) !== COMMENTS_OPEN) return;
+	const target = hashTarget();
+	if (target === null) return;
+	params.delete(COMMENTS_PARAM);
+	let query = params.toString();
+	if (query !== "") query = `?${query}`;
+	history.replaceState(null, "", location.pathname + query + location.hash);
+	deps.openComments(target.id);
+}
 
 export function createPermalinks(model: PageModel, deps: PermalinkDeps) {
 	function followPermalink() {
@@ -18,6 +35,7 @@ export function createPermalinks(model: PageModel, deps: PermalinkDeps) {
 			const date = target.closest<HTMLElement>("[data-date]")?.dataset.date;
 			if (date !== undefined && !deps.isShown(target.id)) deps.showDay(date);
 			openPermalink();
+			openRequestedComments(deps);
 			return;
 		}
 		const ids = hashIds();
@@ -33,6 +51,7 @@ export function createPermalinks(model: PageModel, deps: PermalinkDeps) {
 				(monthLines) => {
 					deps.fillMonth(pair.month, monthLines);
 					openPermalink();
+					openRequestedComments(deps);
 				},
 				() => {
 					pair.details.open = true;
