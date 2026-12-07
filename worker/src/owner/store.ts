@@ -44,6 +44,14 @@ const UPSERT_FEEDBACK =
 	"INSERT INTO feedback (entry_id, mark, date) VALUES (?1, ?2, ?3) " +
 	"ON CONFLICT(entry_id) DO UPDATE SET mark = excluded.mark, date = excluded.date";
 const DELETE_FEEDBACK = "DELETE FROM feedback WHERE entry_id = ?1";
+const DELETE_OK = "DELETE FROM feedback WHERE entry_id = ?1 AND mark = 'ok'";
+const OK_IF_NO_MARK =
+	"INSERT INTO feedback (entry_id, mark, date) VALUES (?1, 'ok', ?2) " +
+	"ON CONFLICT(entry_id) DO NOTHING";
+const OK_IF_READ =
+	"INSERT INTO feedback (entry_id, mark, date) " +
+	"SELECT entry_id, 'ok', ?2 FROM read_state WHERE entry_id = ?1 " +
+	"ON CONFLICT(entry_id) DO NOTHING";
 const MARK_STANDOUT =
 	"INSERT INTO standouts (entry_id, date) SELECT id, ?2 FROM entries WHERE id = ?1 " +
 	"ON CONFLICT(entry_id) DO UPDATE SET date = excluded.date";
@@ -107,11 +115,22 @@ export async function saveRead(
 	count: (cost: QueryCost) => void,
 ): Promise<void> {
 	if (change.depth === null) {
-		await countOne(db.prepare(DELETE_READ).bind(change.id).run(), count);
+		await runBatch(
+			db,
+			[
+				db.prepare(DELETE_READ).bind(change.id),
+				db.prepare(DELETE_OK).bind(change.id),
+			],
+			count,
+		);
 		return;
 	}
-	await countOne(
-		db.prepare(UPSERT_READ).bind(change.id, change.depth, change.date).run(),
+	await runBatch(
+		db,
+		[
+			db.prepare(UPSERT_READ).bind(change.id, change.depth, change.date),
+			db.prepare(OK_IF_NO_MARK).bind(change.id, change.date),
+		],
 		count,
 	);
 }
@@ -141,7 +160,14 @@ export async function saveFeedback(
 	count: (cost: QueryCost) => void,
 ): Promise<void> {
 	if (change.mark === null) {
-		await countOne(db.prepare(DELETE_FEEDBACK).bind(change.id).run(), count);
+		await runBatch(
+			db,
+			[
+				db.prepare(DELETE_FEEDBACK).bind(change.id),
+				db.prepare(OK_IF_READ).bind(change.id, change.date),
+			],
+			count,
+		);
 		return;
 	}
 	await countOne(
