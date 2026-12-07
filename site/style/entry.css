@@ -140,16 +140,6 @@ details.day:nth-last-child(1 of details.day:not([hidden])) {
 	border-radius: 999px;
 	background: var(--surface);
 }
-.entry__rail-group--divided > .rail-button:nth-child(2)::after {
-	content: "";
-	position: absolute;
-	top: -1.5px;
-	left: 8px;
-	width: 16px;
-	height: 1px;
-	background: color-mix(in srgb, var(--text-secondary) 50%, var(--surface));
-	pointer-events: none;
-}
 
 .entry__kicker {
 	margin-bottom: 4px;

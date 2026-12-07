@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page } from "@playwright/test";
+import { readSiteState } from "../support/owner.ts";
 import {
 	dateOf,
 	FIRST_SENTENCE,
@@ -122,18 +123,6 @@ When(
 	},
 );
 
-When("gives it OK", async ({ world, browser }) => {
-	const page = await pageOf(world, browser, "owner");
-	const button = entryOf(page, currentPaper(world)).getByRole("button", {
-		name: "OK",
-		exact: true,
-	});
-	const answered = answerTo(page, "feedback");
-	await button.click();
-	await answered;
-	await expect(button).toHaveAttribute("aria-pressed", "true");
-});
-
 When("comments {string} on it", async ({ world, browser }, text: string) => {
 	const page = await pageOf(world, browser, "owner");
 	await openCommentBox(page, currentPaper(world));
@@ -226,13 +215,15 @@ Then(
 		ok?: string,
 	) => {
 		const page = await pageOf(world, browser, "owner");
-		const entry = entryOf(page, nthPaper(world, dateOf(world, day), Number(n)));
-		const names = [depth];
-		if (ok) names.push("OK");
-		for (const name of names) {
-			await expect
-				.soft(entry.getByRole("button", { name, exact: true }))
-				.toHaveAttribute("aria-pressed", "true");
+		const paper = nthPaper(world, dateOf(world, day), Number(n));
+		await expect
+			.soft(
+				entryOf(page, paper).getByRole("button", { name: depth, exact: true }),
+			)
+			.toHaveAttribute("aria-pressed", "true");
+		if (ok) {
+			const stored = await readSiteState(world.cloud);
+			expect.soft(stored.feedback[paper.id]?.mark).toBe("ok");
 		}
 	},
 );

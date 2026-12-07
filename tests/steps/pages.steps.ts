@@ -11,7 +11,7 @@ import {
 	When,
 } from "./world.ts";
 
-const OWNER_BUTTONS = ["Abstract", "Paper", "OK", "Like", "Dislike", "Comment"];
+const OWNER_BUTTONS = ["Abstract", "Paper", "Like", "Dislike", "Comment"];
 
 function dayTitles(page: Page, date: string) {
 	return page
@@ -191,7 +191,7 @@ Then(
 );
 
 Then(
-	"only the owner's page has Abstract, Paper, OK, Like, Dislike and Comment buttons",
+	"only the owner's page has Abstract, Paper, Like, Dislike and Comment buttons",
 	async ({ world, browser }) => {
 		const owner = await pageOf(world, browser, "owner");
 		const visitor = await pageOf(world, browser, "visitor");
