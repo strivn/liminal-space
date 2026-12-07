@@ -3,6 +3,7 @@ import { readSiteState } from "../support/owner.ts";
 import {
 	dateOf,
 	FIRST_SENTENCE,
+	Given,
 	isPhone,
 	nthPaper,
 	openPage,
@@ -54,6 +55,58 @@ async function selectSentence(
 			selection?.removeAllRanges();
 			selection?.addRange(range);
 		}, sentence);
+}
+
+// Formulas count as their TeX
+async function selectPassage(
+	page: Page,
+	paper: Paper,
+	passage: string,
+): Promise<void> {
+	await entryOf(page, paper)
+		.locator(".entry__abstract")
+		.evaluate((abstract, wanted) => {
+			const pieces: { node: Node; start: number; end: number }[] = [];
+			let text = "";
+			const visit = (parent: Node) => {
+				for (const node of parent.childNodes) {
+					if (node instanceof Text) {
+						pieces.push({
+							node,
+							start: text.length,
+							end: text.length + node.data.length,
+						});
+						text += node.data;
+					} else if (node instanceof Element && node.matches(".katex")) {
+						const tex =
+							node.querySelector('annotation[encoding="application/x-tex"]')
+								?.textContent ?? "";
+						const quote = node.closest(".katex-display") ? "$$" : "$";
+						const start = text.length;
+						text += quote + tex + quote;
+						pieces.push({ node, start, end: text.length });
+					} else visit(node);
+				}
+			};
+			visit(abstract);
+			const from = text.indexOf(wanted);
+			if (from === -1)
+				throw new Error(`the abstract has no "${wanted}": ${text}`);
+			const to = from + wanted.length;
+			const first = pieces.find((p) => p.start <= from && from < p.end);
+			const last = pieces.find((p) => p.start < to && to <= p.end);
+			if (first === undefined || last === undefined)
+				throw new Error(`"${wanted}" has no text to select`);
+			const range = document.createRange();
+			if (first.node instanceof Text)
+				range.setStart(first.node, from - first.start);
+			else range.setStartBefore(first.node);
+			if (last.node instanceof Text) range.setEnd(last.node, to - last.start);
+			else range.setEndAfter(last.node);
+			const selection = document.getSelection();
+			selection?.removeAllRanges();
+			selection?.addRange(range);
+		}, passage);
 }
 
 function answerTo(page: Page, route: string) {
@@ -153,6 +206,98 @@ When(
 		await selectSentence(page, currentPaper(world), SECOND_SENTENCE);
 		await (await selectionButtons(page)).locator(".comment-float").click();
 		await saveComment(page, text);
+	},
+);
+
+Given(
+	/^(today|yesterday)'s (\d+)(?:st|nd|rd|th) paper's abstract reads "(.*)"$/,
+	({ world }, day: string, n: string, abstract: string) => {
+		nthPaper(world, dateOf(world, day), Number(n)).abstract = abstract;
+	},
+);
+
+When(
+	"selects {string} in its abstract and presses {string}",
+	async ({ world, browser }, passage: string, key: string) => {
+		const page = await pageOf(world, browser, "owner");
+		const paper = currentPaper(world);
+		await selectPassage(page, paper, passage);
+		await expect(
+			(await selectionButtons(page)).locator(".highlight-float"),
+		).toBeVisible();
+		if (key === "H") {
+			const answered = answerTo(page, "comments");
+			await page.keyboard.press("h");
+			await answered;
+			return;
+		}
+		await page.keyboard.press(key.toLowerCase());
+		await expect(
+			commentPanel(page).getByRole("textbox", { name: "Comment" }),
+		).toBeFocused();
+	},
+);
+
+When(
+	"types {string}, presses Shift+Enter, types {string} and presses Enter",
+	async ({ world, browser }, first: string, second: string) => {
+		const page = await pageOf(world, browser, "owner");
+		await page.keyboard.type(first);
+		await page.keyboard.press("Shift+Enter");
+		await page.keyboard.type(second);
+		const answered = answerTo(page, "comments");
+		await page.keyboard.press("Enter");
+		await answered;
+		await expect(
+			commentPanel(page).locator(".comment__text", { hasText: second }),
+		).toBeVisible();
+		await page.keyboard.press("Escape");
+	},
+);
+
+Then(
+	"the paper shows the comment {string} and {string} on two lines, quoting {string} with its formula typeset",
+	async ({ world, browser }, first: string, second: string, quote: string) => {
+		const page = await pageOf(world, browser, "owner");
+		await entryOf(page, currentPaper(world)).locator(".comment-count").click();
+		const thread = commentPanel(page)
+			.locator(".comment-thread")
+			.filter({ has: page.locator(".comment__text", { hasText: first }) });
+		await expect.soft(thread).toHaveCount(1);
+		await expect
+			.soft(thread.locator(".comment__text").first())
+			.toHaveText(`${first}\n${second}`, { useInnerText: true });
+		const shown = thread.locator(".comment-thread__quote");
+		const tex = /\$(.+?)\$/.exec(quote)?.[1] ?? "";
+		await expect
+			.soft(shown.locator('.katex annotation[encoding="application/x-tex"]'))
+			.toHaveText(tex);
+		await expect.soft(shown).toContainText(quote.slice(0, quote.indexOf("$")));
+		await page.keyboard.press("Escape");
+	},
+);
+
+Then(
+	"{string} shows highlighted, its formula included",
+	async ({ world, browser }, passage: string) => {
+		const page = await pageOf(world, browser, "owner");
+		const marked = await entryOf(page, currentPaper(world))
+			.locator(".entry__abstract")
+			.evaluate((abstract) => {
+				const threads = new Map<string, string>();
+				for (const mark of abstract.querySelectorAll<HTMLElement>(
+					"mark.comment-mark",
+				)) {
+					const tex = mark.querySelector(
+						'.katex annotation[encoding="application/x-tex"]',
+					);
+					const text = tex ? `$${tex.textContent}$` : (mark.textContent ?? "");
+					const id = mark.dataset.thread ?? "";
+					threads.set(id, (threads.get(id) ?? "") + text);
+				}
+				return [...threads.values()];
+			});
+		expect.soft(marked).toContain(passage);
 	},
 );
 
