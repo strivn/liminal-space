@@ -161,6 +161,7 @@ export type Search = {
 	reset: () => void;
 	showDay: (date: string) => void;
 	refresh: () => void;
+	rescope: () => void;
 };
 
 const WIDE_QUERY = "(min-width: 1080px)";
@@ -552,6 +553,11 @@ export function createSearch(
 		if (open !== null) drawPanel();
 	}
 
+	function rescope() {
+		open = null;
+		apply();
+	}
+
 	document.addEventListener("keydown", (event) => {
 		if (open === null) return;
 		if (event.key === "Escape") {
@@ -596,7 +602,7 @@ export function createSearch(
 	window.addEventListener("scroll", place, { passive: true });
 
 	apply();
-	return { focusOn, reset, showDay, refresh };
+	return { focusOn, reset, showDay, refresh, rescope };
 }
 
 export type EntryNotes = { commented: boolean; highlighted: boolean };

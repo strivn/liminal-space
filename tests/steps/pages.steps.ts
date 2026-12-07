@@ -113,14 +113,28 @@ When(/^(?:the owner )?reloads the page$/, async ({ world, browser }) => {
 	await reload(await pageOf(world, browser, "owner"));
 });
 
+When(
+	/^the (visitor|owner) presses "(.)"$/,
+	async ({ world, browser }, reader: "visitor" | "owner", key: string) => {
+		await (await pageOf(world, browser, reader)).keyboard.press(key);
+	},
+);
+
 Then(
-	"both show today's {int} papers in the same order",
+	"both show Papers with today's {int} papers in the same order, and no news",
 	async ({ world, browser }, count: number) => {
 		const expected = (world.days.get(world.today) ?? []).map((p) => p.title);
 		expect(expected).toHaveLength(count);
 		for (const reader of ["visitor", "owner"] as const) {
 			const page = await pageOf(world, browser, reader);
 			await expect.soft(dayTitles(page, world.today)).toHaveText(expected);
+			await expect
+				.soft(
+					page.locator("article.entry:visible", {
+						has: page.locator(".entry__meta", { hasText: /^(news|article)/ }),
+					}),
+				)
+				.toHaveCount(0);
 		}
 	},
 );

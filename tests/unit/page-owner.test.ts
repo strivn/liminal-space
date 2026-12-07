@@ -307,6 +307,9 @@ test("a saved Dislike or OK shows pressed, and a disliked entry stays on the pag
 	});
 	expect(pressed("news:a", "Dislike")).toBe(true);
 	expect(pressed("news:b", "OK")).toBe(true);
+	location.hash = "#news";
+	window.dispatchEvent(new HashChangeEvent("hashchange"));
+	await settle();
 	expect(shownTitles()).toEqual(["A news item", "Another"]);
 });
 

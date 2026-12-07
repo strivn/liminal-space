@@ -19,7 +19,13 @@ import {
 	searchEntriesOf,
 	siteFile,
 } from "./data.ts";
-import { dayLabel, headerDay, jakartaToday, mergeDays } from "./days.ts";
+import {
+	dayLabel,
+	headerDay,
+	itemCount,
+	jakartaToday,
+	mergeDays,
+} from "./days.ts";
 import { el, startStatusRegion, status, targetElement } from "./dom.ts";
 import {
 	drawHeatmap,
@@ -56,7 +62,12 @@ import {
 } from "./reading-place.ts";
 import { showScoutLogs } from "./scout-logs.ts";
 import { createSearch, notesOfThreads, type Search } from "./search.ts";
-import type { View } from "./selected.ts";
+import {
+	type FeedView,
+	feedViewOf,
+	isFeedView,
+	type View,
+} from "./selected.ts";
 import { fetchMarkedPapers, ownerMarkedPapers } from "./selected-data.ts";
 import {
 	createSelectedView,
@@ -252,6 +263,7 @@ function render(
 		refreshState(),
 	);
 	let search: Search | null = null;
+	let feedViewNow: FeedView = "papers";
 	const tagBoard = createTagBoard(saved.tags, sender, notice, () =>
 		search?.refresh(),
 	);
@@ -269,14 +281,15 @@ function render(
 			);
 			if (barLine === null) throw new Error("index.html has no bar line");
 			drawBarProgress(barLine, newest.entries, readState);
-			const days = heatmapData(model);
-			drawHeatmap(heatmap, days, readState, today, openHeatmapDay);
+			const days = heatmapData(model, feedViewNow);
+			drawHeatmap(heatmap, days, readState, today, openHeatmapDay, feedViewNow);
 			drawHeatStrip(
 				document.getElementById("heat-strip"),
 				days,
 				readState,
 				today,
 				openHeatmapDay,
+				feedViewNow,
 			);
 			drawShelf();
 		}
@@ -391,16 +404,41 @@ function render(
 		tracker.update();
 		board.placeAll();
 	};
-	let shownView: View = "feed";
+	let shownView: View = "papers";
 	standoutBoard.onChange(() => {
 		if (shownView === "selected") drawSelected().catch(reportSelected);
 	});
 	let logsDrawn = false;
-	const views = createViews(owner !== null, (view) => {
+	const typeOfId = new Map(
+		searchEntries.map((entry) => [entry.id, entry.type]),
+	);
+	const entriesOfView: Record<FeedView, SearchEntry[]> = {
+		papers: searchEntries.filter(
+			(entry) => feedViewOf(entry.type) === "papers",
+		),
+		news: searchEntries.filter((entry) => feedViewOf(entry.type) === "news"),
+	};
+	const setContentsCount = (view: FeedView) => {
+		const inView = newest.entries.filter(
+			(entry) => feedViewOf(entry.type) === view,
+		);
+		const count = contents.querySelector(".contents__count");
+		if (count !== null) count.textContent = ` · ${itemCount(inView.length)}`;
+	};
+	const holding = (id: string): FeedView | null => {
+		const type = typeOfId.get(id);
+		return type === undefined ? null : feedViewOf(type);
+	};
+	const views = createViews(owner !== null, holding, (view) => {
 		shownView = view;
 		if (view === "selected") drawSelected().catch(reportSelected);
-		else if (view === "feed") afterFilter();
-		else if (!logsDrawn) {
+		else if (isFeedView(view)) {
+			feedViewNow = view;
+			search?.rescope();
+			redraw();
+			setContentsCount(view);
+			afterFilter();
+		} else if (!logsDrawn) {
 			logsDrawn = true;
 			const logsRoot = document.getElementById("logs-view");
 			if (logsRoot === null) throw new Error("index.html has no #logs-view");
@@ -445,7 +483,7 @@ function render(
 		() => search?.reset(),
 	);
 	search = createSearch(searchRoot, model.newestDate, {
-		entries: () => searchEntries,
+		entries: () => entriesOfView[feedViewNow],
 		marksOf:
 			owner === null
 				? null
@@ -496,6 +534,7 @@ function render(
 			model.newestSection.scrollIntoView({ block: "start" });
 	}
 
+	views.showOpening();
 	createPermalinks(model, {
 		loadMonth: loadMonth,
 		isShown: (id) => shownNow.has(id),
@@ -504,7 +543,6 @@ function render(
 		showDayError: showDayError,
 	}).start();
 	if (owner !== null) refreshOnReturn(refreshState);
-	views.showOpening();
 	startStudy(main, wordsFiles, readSiteFile);
 	redraw();
 	const barBottom = () => {
