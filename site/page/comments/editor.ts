@@ -34,6 +34,7 @@ export function createEditor(needs: EditorNeeds): {
 			el("button", { type: "submit", class: "comment-editor__save" }),
 			"Save",
 		);
+		save.append(el("kbd", { class: "keycap" }, "↵"));
 		const cancel = withIcon(
 			el("button", { type: "button", class: "comment-editor__cancel" }),
 			"Cancel",
@@ -50,7 +51,19 @@ export function createEditor(needs: EditorNeeds): {
 			{ class: "comment-editor" },
 			el("div", { class: "comment-editor__field" }, layer, textarea),
 			chipSlot,
-			el("div", { class: "comment-editor__buttons" }, save, cancel),
+			el(
+				"div",
+				{ class: "comment-editor__buttons" },
+				save,
+				cancel,
+				el(
+					"span",
+					{ class: "comment-editor__hint" },
+					el("kbd", { class: "keycap" }, "Shift"),
+					el("kbd", { class: "keycap" }, "Enter"),
+					" new line",
+				),
+			),
 		);
 		// Colour @Claude, show suggestion
 		const drawLayer = () => {
@@ -120,7 +133,11 @@ export function createEditor(needs: EditorNeeds): {
 				acceptSuggestion();
 				return;
 			}
-			if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+			const saves =
+				event.metaKey ||
+				event.ctrlKey ||
+				(plain && !event.isComposing && !touchQuery.matches);
+			if (event.key === "Enter" && saves) {
 				event.preventDefault();
 				form.requestSubmit();
 			}

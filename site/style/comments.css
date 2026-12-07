@@ -364,6 +364,42 @@
 	gap: 8px;
 	margin-top: 8px;
 }
+.comment-editor__buttons {
+	align-items: center;
+}
+.comment-editor kbd {
+	display: inline-grid;
+	place-items: center;
+	height: 17px;
+	padding: 0 5px;
+	border: 1px solid var(--border);
+	border-bottom-width: 2px;
+	border-radius: 4px;
+	font: 600 10px / 1 var(--font-sans);
+	color: var(--text-secondary);
+	vertical-align: middle;
+}
+.comment-editor .comment-editor__save kbd {
+	border-color: color-mix(in srgb, currentColor 50%, transparent);
+	color: inherit;
+}
+.comment-editor__save:disabled kbd {
+	opacity: 0.5;
+}
+.comment-editor__hint {
+	display: inline-flex;
+	align-items: center;
+	gap: 3px;
+	margin-left: auto;
+	font: 12px / 18px var(--font-sans);
+	color: var(--text-secondary);
+}
+@media (pointer: coarse) {
+	.comment-editor kbd,
+	.comment-editor__hint {
+		display: none;
+	}
+}
 .comment-editor__chip-slot {
 	display: flex;
 	margin-top: 8px;

@@ -232,14 +232,15 @@ export function createCards(needs: CardsNeeds): {
 			card.append(
 				el("p", { class: "comment-thread__missing" }, "Passage not found"),
 			);
-		if (thread.passage && (missing || inPanel))
-			card.append(
-				el(
-					"blockquote",
-					{ class: "comment-thread__quote" },
-					String(thread.passage),
-				),
+		if (thread.passage && (missing || inPanel)) {
+			const quote = el(
+				"blockquote",
+				{ class: "comment-thread__quote" },
+				String(thread.passage),
 			);
+			typeset(quote);
+			card.append(quote);
+		}
 		// Long threads fold the middle
 		const folded = showsFolded(thread, store.openThreads);
 		const last = thread.comments.length - 1;
