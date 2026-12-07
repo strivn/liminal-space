@@ -282,15 +282,14 @@ function render(
 			);
 			if (barLine === null) throw new Error("index.html has no bar line");
 			drawBarProgress(barLine, newest.entries, readState);
-			const days = heatmapData(model, feedViewNow);
-			drawHeatmap(heatmap, days, readState, today, openHeatmapDay, feedViewNow);
+			const days = heatmapData(model);
+			drawHeatmap(heatmap, days, readState, today, openHeatmapDay);
 			drawHeatStrip(
 				document.getElementById("heat-strip"),
 				days,
 				readState,
 				today,
 				openHeatmapDay,
-				feedViewNow,
 			);
 			drawShelf();
 		}
@@ -523,6 +522,7 @@ function render(
 	});
 
 	async function openHeatmapDay(date: string) {
+		if (shownView === "logs") views.show("papers");
 		const dayShown = searchEntries.some(
 			(entry) => entry.date === date && shownNow.has(entry.id),
 		);

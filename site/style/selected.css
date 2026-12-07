@@ -61,7 +61,6 @@
 .page--selected .heatmap,
 .page--selected .search,
 .page--selected .phone-bar,
-.page--logs .heatmap,
 .page--logs .search,
 .page--logs .phone-bar {
 	display: none;

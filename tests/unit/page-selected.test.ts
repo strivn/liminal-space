@@ -423,7 +423,7 @@ test("A paper marked again shows the note it kept", async () => {
 	expect(selectedView().querySelector("textarea")?.value).toBe("Kept");
 });
 
-test("Selected and Logs hide the Feed search bar alongside the heatmap and phone bar", async () => {
+test("Selected hides the search bar, heatmap and phone bar, and Logs hides the search bar and phone bar but keeps the heatmap", async () => {
 	const site = siteOf([
 		{ date: TODAY, entries: [paperEntry("2609.00001", "P1")] },
 	]);
@@ -459,12 +459,12 @@ test("Selected and Logs hide the Feed search bar alongside the heatmap and phone
 		".page--selected .heatmap",
 		".page--selected .search",
 		".page--selected .phone-bar",
-		".page--logs .heatmap",
 		".page--logs .search",
 		".page--logs .phone-bar",
 	]) {
 		expect(hidden).toContain(selector);
 	}
+	expect(hidden).not.toContain(".page--logs .heatmap");
 });
 
 test("an unsaved Selected note stays in its box when the page refreshes its state on tab return", async () => {
@@ -559,7 +559,7 @@ test("Papers holds papers and reports; News holds news items and articles", asyn
 	expect(contentsTitles()).toEqual(["A news item", "An article"]);
 });
 
-test("Each of Papers and News has its own heatmap, Contents and 7-day bar", async () => {
+test("Papers, News and Logs show the same papers heatmap and 7-day bar, each feed view has its own Contents, and a day picked on Logs opens in Papers", async () => {
 	const site = siteOf([
 		{
 			date: TODAY,
@@ -580,18 +580,27 @@ test("Each of Papers and News has its own heatmap, Contents and 7-day bar", asyn
 	for (const container of heat)
 		expect(squares(container)).toEqual([
 			"Sun 27 Sep · 0 of 1 paper read",
-			"Sat 26 Sep · no digest",
+			"Sat 26 Sep · no papers",
 			"Fri 25 Sep · 0 of 1 paper read",
 		]);
 	expect(texts(".contents__count")).toEqual(["· 1 item"]);
 
+	const papersSquares = heat.map(squares);
+
 	location.hash = "#news";
 	await settle();
-	for (const container of heat)
-		expect(squares(container)).toEqual([
-			"Sun 27 Sep · 2 items",
-			"Sat 26 Sep · 1 item",
-			"Fri 25 Sep · no digest",
-		]);
+	expect(heat.map(squares)).toEqual(papersSquares);
 	expect(texts(".contents__count")).toEqual(["· 2 items"]);
+
+	location.hash = "#logs";
+	await settle();
+	expect(squares("#heatmap")).toEqual(papersSquares[0]);
+	document
+		.querySelector<HTMLElement>('#heatmap [data-date="2026-09-25"]')
+		?.click();
+	await settle();
+	expect(location.hash).toBe("#papers");
+	expect(
+		document.getElementById("page")?.classList.contains("page--logs"),
+	).toBe(false);
 });

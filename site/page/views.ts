@@ -21,7 +21,11 @@ export function createViews(
 	owner: boolean,
 	holding: (id: string) => FeedView | null,
 	onShow: (view: View) => void,
-): { showOpening: () => void; keys: ShortcutNeeds["views"] } {
+): {
+	showOpening: () => void;
+	show: (view: View) => void;
+	keys: ShortcutNeeds["views"];
+} {
 	const views: View[] = owner
 		? ["selected", "papers", "news", "logs"]
 		: ["selected", "papers", "news"];
@@ -89,6 +93,10 @@ export function createViews(
 	window.addEventListener("hashchange", () => show(viewOfHash()));
 	return {
 		showOpening: () => show(viewOfHash()),
+		show: (view: View) => {
+			location.hash = `#${view}`;
+			show(view);
+		},
 		keys: views.map((view) => ({
 			key: VIEW_KEYS[view],
 			show: () => {
