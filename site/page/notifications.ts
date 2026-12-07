@@ -5,6 +5,7 @@ import { notice, OWNER_API, postChange } from "./owner.ts";
 import type { Day, ReadState } from "./types.ts";
 
 export const TURN_ON_NOTIFICATIONS = "Turn on notifications";
+export const PUSH_UNAVAILABLE = "This browser can't receive notifications";
 
 const SERVICE_WORKER = "sw.js";
 

@@ -514,3 +514,13 @@ test("without feedback.json Jev gets empty lists", () => {
 	assert.deepEqual(state.liked, []);
 	assert.deepEqual(state.disliked, []);
 });
+
+test.todo(
+	"The OK migration stores OK for every read paper without a mark and keeps existing marks",
+);
+
+test.todo("The OK migration keeps an OK on a paper with no read mark");
+
+test.todo(
+	"The scout's liked list holds likes first, then the newest OK papers, ten in all",
+);

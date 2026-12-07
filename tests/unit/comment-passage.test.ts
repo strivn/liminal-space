@@ -77,3 +77,19 @@ test("a highlight across italic and plain text marks the whole passage, and remo
 	unwrapPassages(field);
 	expect(field.innerHTML).toBe(html);
 });
+
+test.todo(
+	"A selection across a formula gives a passage with the formula's TeX between its dollar signs",
+);
+
+test.todo(
+	"A selection that starts or ends inside a formula takes in the whole formula",
+);
+
+test.todo(
+	"A saved passage with a formula is found again after a reload and wraps the rendered formula",
+);
+
+test.todo(
+	"A passage saved before formulas could be selected is still found in a field with formulas",
+);

@@ -745,3 +745,19 @@ test("a run where every push delivery fails with a server error releases the day
 	assert.equal(notifyLogs()[2]?.reason, "already sent today");
 	assert.equal(payloadsTo(device).length, 1);
 });
+
+test.todo(
+	"A saved Claude reply sends every subscription a notification naming the paper",
+);
+
+test.todo(
+	"A failed Claude reply sends every subscription a notification saying Claude couldn't answer",
+);
+
+test.todo(
+	"A reply notification holds the paper's id and title, and no comment text",
+);
+
+test.todo(
+	"A paper title in a reply notification is cut to fit the push size limit",
+);

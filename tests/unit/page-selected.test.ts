@@ -513,3 +513,19 @@ test("an unsaved Selected note stays in its box when the page refreshes its stat
 		},
 	]);
 });
+
+test.todo(
+	"The public page opens on Selected and the owner's on Papers; #feed opens Papers",
+);
+
+test.todo(
+	"A link to a news item opens News on that item, and a link to a paper opens Papers",
+);
+
+test.todo(
+	"Papers holds papers and reports; News holds news items and articles",
+);
+
+test.todo(
+	"Each of Papers and News has its own heatmap, Contents and 7-day bar",
+);

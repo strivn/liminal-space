@@ -1466,3 +1466,17 @@ describe("folded threads", () => {
 		expect(sheet.querySelectorAll(".comment")).toHaveLength(4);
 	});
 });
+
+test.todo("Enter in a comment box saves the comment");
+
+test.todo("Shift+Enter in a comment box adds a new line and saves nothing");
+
+test.todo(
+	"Enter while a Chinese character is being composed confirms it and saves nothing",
+);
+
+test.todo(
+	"On a touch screen Return adds a new line and only the Save button saves",
+);
+
+test.todo("Enter with the @Claude suggestion showing saves the text as typed");

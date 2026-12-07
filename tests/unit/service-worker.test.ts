@@ -161,3 +161,7 @@ test("the service worker answers no fetch, so the page always loads from the net
 	assert.ok(listeners.size > 0, "the worker's listeners were registered");
 	assert.equal(listeners.has("fetch"), false);
 });
+
+test.todo(
+	"Opening a reply notification opens the owner's page on that paper with its thread",
+);

@@ -12,22 +12,25 @@ Feature: Reading the page
     And 1 of today's papers is read to the Paper
     And today has an entry in Chinese, "估值 410 亿美元，贝佐斯打造「物理世界的 OpenAI」", with its words prepared
 
-  Scenario: Both pages show the same papers, only the owner's shows the reading, and Chinese words can be studied
+  Scenario: Both pages show the same papers and news, only the owner's shows the reading, and Chinese words can be studied
     When a visitor opens the public page and the owner opens their page
-    Then both show today's 15 papers in the same order
+    And the visitor presses "P"
+    Then both show Papers with today's 15 papers in the same order, and no news
     And today's 10th paper names NeurIPS 2026, its DOI and its arXiv id above its title, which opens its published version
     And today's 12th paper names PETS 2026 and its DOI above its title, with the conference mark and no arXiv logo
-    And only the owner's page has Abstract, Paper, OK, Like, Dislike and Comment buttons
+    And only the owner's page has Abstract, Paper, Like, Dislike and Comment buttons
     And only the owner's page says today's square has 4 of 15 read, with a crown
     And only the owner's page says yesterday's square has 0 of 10 read, with no crown
+    When the visitor hovers a word in the title of today's 1st paper
+    Then no word tooltip opens
+    When the visitor presses "N"
+    Then News shows the Chinese entry and no paper, with its key marked as the current view
     When the visitor hovers "估值" in the Chinese entry's title
     Then the visitor sees "gūzhí" under "估值", and a second later "valuation"
     And the visitor sees "估" drawn with "gū" under it and "值" drawn with "zhí" under it
     And the visitor sees that "亻" gives "估" its meaning and "古" its sound
     When the visitor hovers "贝佐斯" in the Chinese entry's title
     Then the visitor sees "Bèizuǒsī" and "Bezos", with no drawn characters
-    When the visitor hovers a word in the title of today's 1st paper
-    Then no word tooltip opens
     When the visitor clicks "估值" in the Chinese entry's title
     Then the Chinese entry's article opens
 
@@ -38,22 +41,23 @@ Feature: Reading the page
     Then today's 8th paper is at the top of the window
 
   @owner
-  Scenario: Reading a paper in depth, giving it OK, commenting and highlighting all stay after a reload
+  Scenario: Reading a paper in depth rates it OK, and highlights and comments made with the keyboard, formulas included, stay after a reload
+    Given yesterday's 2nd paper's abstract reads "MoE models decouple FLOPs per token ($M$) and total parameters ($N$). They serve as proxies for compute and storage."
     When the owner opens yesterday on the heatmap
     And marks yesterday's 2nd paper as read to the Paper
-    And gives it OK
     And comments "Check the baseline." on it
-    And highlights the first sentence of its abstract
-    And comments "Is this the main claim?" on the second sentence of its abstract
+    And selects "FLOPs per token ($M$)" in its abstract and presses "H"
+    And selects "total parameters ($N$)" in its abstract and presses "C"
+    And types "Is N every expert?", presses Shift+Enter, types "Check table 2." and presses Enter
     And reloads the page
     And opens yesterday on the heatmap
     Then yesterday's 2nd paper shows read to the Paper and OK
     And yesterday's square has 1 of 10 read, with a crown
     And the paper shows the comment "Check the baseline."
-    And the paper shows the comment "Is this the main claim?" quoting the second sentence of its abstract
-    And the first sentence of its abstract shows highlighted
+    And the paper shows the comment "Is N every expert?" and "Check table 2." on two lines, quoting "total parameters ($N$)" with its formula typeset
+    And "FLOPs per token ($M$)" shows highlighted, its formula included
     When the owner picks "any time", "commented" and "highlighted" in Search
-    Then the Feed shows yesterday's 2nd paper and nothing else
+    Then Papers shows yesterday's 2nd paper and nothing else
     And today's square still has 4 of 15 read
     And the public page shows none of it
 
@@ -94,31 +98,31 @@ Feature: Reading the page
     Then the public page opens on Selected
     And Selected lists today's 2nd paper under its OpenAlex topic, with the note "Changed how I read monitor results."
 
-  Rule: The Feed shows only the entries the Search sentence describes
+  Rule: Papers and News show only the entries the Search sentence describes
 
     Scenario: A visitor reads only the papers about one topic
       Given 3 of today's papers have the OpenAlex topic "Adversarial Robustness in Machine Learning"
       When a visitor opens the public page
       And picks "Adversarial Robustness in Machine Learning" as the subject in Search
-      Then the Feed shows those 3 papers and nothing else
+      Then Papers shows those 3 papers and nothing else
 
-    Scenario: A keyword under a paper narrows the Feed and keeps the other choices
+    Scenario: A keyword under a paper narrows Papers and keeps the other choices
       Given today's 2nd paper has the OpenAlex keyword "jailbreak detection"
       When a visitor opens the public page
       And picks "papers" as the kind in Search
       And clicks the keyword "jailbreak detection" under today's 2nd paper
       Then Search reads "Show me papers about jailbreak detection"
-      And the Feed shows today's 2nd paper and nothing else
+      And Papers shows today's 2nd paper and nothing else
 
     Scenario: Papers from one venue show together, however their venue is written
       Given today's 1st paper's venue is "ACL Findings 2026" and its 2nd paper's is "ACL 2026 Findings"
       When a visitor opens the public page
       And picks "ACL 2026 Findings" as the venue in Search
-      Then the Feed shows today's 1st and 2nd papers and nothing else
+      Then Papers shows today's 1st and 2nd papers and nothing else
 
     @owner
     Scenario: The owner finds every unread paper, in any month
       Given a day 2 months ago has 5 papers
       When the owner opens their page
       And picks "any time" and "unread" in Search
-      Then the Feed shows 26 papers, every one unread
+      Then Papers shows 26 papers, every one unread

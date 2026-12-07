@@ -3,6 +3,7 @@ import { isJsonObject } from "../../shared/narrow.ts";
 import type {
 	NotifyKind,
 	NotifyPayload,
+	ReplyOutcome,
 } from "../../shared/notify-protocol.ts";
 import type {
 	PushKeyAnswer,
@@ -423,4 +424,12 @@ async function sendNotification(
 	if (cleanup.length > 0) {
 		await runBatch(env.DB, cleanup, count);
 	}
+}
+
+export async function notifyReply(
+	_env: Env,
+	_entry: { id: string; title: string },
+	_outcome: ReplyOutcome,
+): Promise<void> {
+	throw new Error("notifyReply is not built yet");
 }

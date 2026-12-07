@@ -17,3 +17,9 @@ export function notifyPayloadOf(data: unknown): NotifyPayload | null {
 	}
 	return { kind: data.kind, line: data.line, badge: data.badge };
 }
+
+export type ReplyOutcome = "replied" | "failed";
+export const REPLY_TEXT: Record<ReplyOutcome, string> = {
+	replied: "Claude replied on",
+	failed: "Claude couldn't answer on",
+};

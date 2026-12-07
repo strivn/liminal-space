@@ -30,6 +30,15 @@ function lacksAbstract(entry: unknown): entry is JsonObject {
 	);
 }
 
+export const ABSTRACT_DAYS = 7;
+export type AbstractSource = "publisher" | "arXiv" | "Semantic Scholar";
+
+export async function abstractFor(
+	_entry: JsonObject,
+): Promise<{ abstract: string; source: AbstractSource } | null> {
+	throw new Error("abstractFor is not built yet");
+}
+
 async function main(args: string[]) {
 	const parsed = takeDateOption(args);
 	const file = parsed?.rest[0];

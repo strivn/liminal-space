@@ -226,3 +226,23 @@ describe("abstracts from Semantic Scholar", () => {
 		expect(ran.stderr).not.toContain(KEY);
 	});
 });
+
+test.todo(
+	"A DOI paper takes the abstract from its publisher page's description",
+);
+
+test.todo(
+	"A DOI paper whose page has no abstract takes its arXiv preprint's abstract",
+);
+
+test.todo("A DOI paper with neither takes Semantic Scholar's abstract");
+
+test.todo(
+	"Papers without an abstract from the last 7 days are asked again; older ones are not",
+);
+
+test.todo("A publisher page on a private address is never fetched");
+
+test.todo(
+	"A publisher description shorter than a sentence is not taken as an abstract",
+);

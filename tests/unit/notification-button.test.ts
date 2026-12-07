@@ -288,3 +288,11 @@ test("when the site fails to save a push subscription, the browser unsubscribes 
 	await vi.waitFor(() => expect(nextButton.hidden).toBe(false));
 	expect(nextButton.isConnected).toBe(true);
 });
+
+test.todo(
+	"A browser that fails to subscribe says it can't receive notifications and hides the link",
+);
+
+test.todo(
+	"A browser that failed to subscribe before shows no link on the next visit",
+);
