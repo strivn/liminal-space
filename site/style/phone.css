@@ -45,7 +45,7 @@
 
 @media (pointer: coarse) {
 	[data-key]::after,
-	kbd,
+	.keycap,
 	.comment-editor__hint {
 		display: none;
 	}

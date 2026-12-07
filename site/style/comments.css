@@ -365,11 +365,11 @@
 	gap: 8px;
 	margin-top: 8px;
 }
-.comment-editor .comment-editor__save kbd {
+.comment-editor .comment-editor__save .keycap {
 	border-color: color-mix(in srgb, currentColor 50%, transparent);
 	color: inherit;
 }
-.comment-editor__save:disabled kbd {
+.comment-editor__save:disabled .keycap {
 	opacity: 0.5;
 }
 .comment-editor__hint {

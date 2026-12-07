@@ -28,7 +28,7 @@
 }
 
 [data-key]::after,
-kbd {
+.keycap {
 	display: inline-grid;
 	place-items: center;
 	box-sizing: border-box;
