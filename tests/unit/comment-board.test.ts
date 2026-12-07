@@ -404,7 +404,7 @@ describe("writing a comment", () => {
 	test.each([
 		["Meta+Enter saves", { metaKey: true }, true],
 		["Control+Enter saves", { ctrlKey: true }, true],
-		["a bare Enter only adds a line", {}, false],
+		["Shift+Enter only adds a line", { shiftKey: true }, false],
 	])("in a comment box, %s", async (_name, modifiers, saves) => {
 		const page = openPage();
 		const view = page.views[0] as CommentView;
@@ -1467,16 +1467,84 @@ describe("folded threads", () => {
 	});
 });
 
-test.todo("Enter in a comment box saves the comment");
+describe("Enter in a comment box", () => {
+	function pressEnter(
+		textarea: HTMLTextAreaElement,
+		init: KeyboardEventInit = {},
+	) {
+		const event = new KeyboardEvent("keydown", {
+			key: "Enter",
+			bubbles: true,
+			cancelable: true,
+			...init,
+		});
+		textarea.dispatchEvent(event);
+		return event;
+	}
 
-test.todo("Shift+Enter in a comment box adds a new line and saves nothing");
+	test("Enter in a comment box saves the comment", async () => {
+		const page = openPage();
+		const view = page.views[0] as CommentView;
+		view.addButton.click();
+		const textarea = box(page, view);
+		type(textarea, "Worth a reading group slot");
+		const event = pressEnter(textarea);
+		expect(event.defaultPrevented).toBe(true);
+		await vi.waitFor(() => expect(page.posted).toHaveLength(1));
+		expect(cardTexts(view)).toEqual(["Worth a reading group slot"]);
+	});
 
-test.todo(
-	"Enter while a Chinese character is being composed confirms it and saves nothing",
-);
+	test("Shift+Enter in a comment box adds a new line and saves nothing", () => {
+		const page = openPage();
+		const view = page.views[0] as CommentView;
+		view.addButton.click();
+		const textarea = box(page, view);
+		type(textarea, "first line");
+		const event = pressEnter(textarea, { shiftKey: true });
+		expect(event.defaultPrevented).toBe(false);
+		expect(page.posted).toHaveLength(0);
+		expect(cardTexts(view)).toEqual([]);
+	});
 
-test.todo(
-	"On a touch screen Return adds a new line and only the Save button saves",
-);
+	test("Enter while a Chinese character is being composed confirms it and saves nothing", () => {
+		const page = openPage();
+		const view = page.views[0] as CommentView;
+		view.addButton.click();
+		const textarea = box(page, view);
+		type(textarea, "你好");
+		const event = pressEnter(textarea, { isComposing: true });
+		expect(event.defaultPrevented).toBe(false);
+		expect(page.posted).toHaveLength(0);
+		expect(cardTexts(view)).toEqual([]);
+	});
 
-test.todo("Enter with the @Claude suggestion showing saves the text as typed");
+	test("On a touch screen Return adds a new line and only the Save button saves", async () => {
+		const page = openPage({ screen: "phone" });
+		const view = page.views[0] as CommentView;
+		view.addButton.click();
+		const textarea = box(page, view);
+		type(textarea, "from the phone");
+		const event = pressEnter(textarea);
+		expect(event.defaultPrevented).toBe(false);
+		expect(page.posted).toHaveLength(0);
+		saveBox(textarea);
+		await vi.waitFor(() => expect(page.posted).toHaveLength(1));
+	});
+
+	test("Enter with the @Claude suggestion showing saves the text as typed", async () => {
+		const page = openPage();
+		const view = page.views[0] as CommentView;
+		view.addButton.click();
+		const textarea = box(page, view);
+		type(textarea, "Is this right @Cl");
+		textarea.setSelectionRange(17, 17);
+		textarea.focus();
+		textarea.dispatchEvent(new Event("keyup"));
+		expect(
+			view.column.querySelector(".comment-editor__suggestion"),
+		).not.toBeNull();
+		pressEnter(textarea);
+		await vi.waitFor(() => expect(page.posted).toHaveLength(1));
+		expect(cardTexts(view)).toEqual(["Is this right @Cl"]);
+	});
+});
