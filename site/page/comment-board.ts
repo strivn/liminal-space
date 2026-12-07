@@ -85,6 +85,7 @@ export type CommentBoard = {
 	sheet: HTMLDialogElement;
 	sheetHandle: HTMLElement;
 	dismissSheet: () => void;
+	openComments: (entryId: string) => void;
 	highlightSelection: () => boolean;
 	commentOnSelection: () => boolean;
 };
@@ -545,6 +546,13 @@ export function createCommentBoard(
 		if (card instanceof HTMLElement) card.focus();
 	}
 
+	function openComments(entryId: string) {
+		if (columnQuery.matches) return;
+		for (const view of store.views.values()) {
+			if (view.entry.id === entryId) openPanel(view, null);
+		}
+	}
+
 	function showThread(view: CommentView, threadId: string) {
 		if (columnQuery.matches) focusCard(view.column, threadId);
 		else openPanel(view, threadId);
@@ -841,6 +849,7 @@ export function createCommentBoard(
 		sheet: panel.dialog,
 		sheetHandle: panel.handle,
 		dismissSheet: dismissSheet,
+		openComments: openComments,
 		highlightSelection: selection.highlightSelection,
 		commentOnSelection: selection.commentOnSelection,
 	};

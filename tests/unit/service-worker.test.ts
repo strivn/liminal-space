@@ -176,7 +176,7 @@ test("the service worker answers no fetch, so the page always loads from the net
 
 test("Opening a reply notification opens the owner's page on that paper with its thread", async () => {
 	const entryId = "arxiv:2601.00001";
-	const address = "/liminal-space/owner/#arxiv%3A2601.00001";
+	const address = "/liminal-space/owner/?comments=open#arxiv%3A2601.00001";
 	await push(() => ({
 		kind: "reply",
 		line: "Claude replied on Steering vectors",

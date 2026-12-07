@@ -53,7 +53,7 @@ function entryIdOf(data: unknown): string | null {
 async function openOwnerPage(entryId: string | null): Promise<void> {
 	let address = OWNER_PAGE;
 	if (entryId !== null) {
-		address = `${OWNER_PAGE}#${encodeURIComponent(entryId)}`;
+		address = `${OWNER_PAGE}?comments=open#${encodeURIComponent(entryId)}`;
 	}
 	const windows = await scope.clients.matchAll({
 		type: "window",
