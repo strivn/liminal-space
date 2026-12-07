@@ -25,6 +25,16 @@
 		display: none;
 	}
 }
+@media (min-width: 600px) {
+	.views {
+		display: grid;
+		grid-template-columns: repeat(2, max-content);
+		column-gap: 20px;
+	}
+	.views li + li::before {
+		content: none;
+	}
+}
 .views a:hover {
 	color: var(--text);
 }
