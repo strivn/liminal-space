@@ -21,6 +21,8 @@ export function createSelection(needs: SelectionNeeds): {
 	buttons: HTMLElement;
 	menu: HTMLElement;
 	listen: () => void;
+	highlightSelection: () => boolean;
+	commentOnSelection: () => boolean;
 } {
 	const store = needs.store;
 	const touchQuery = needs.touchQuery;
@@ -43,6 +45,8 @@ export function createSelection(needs: SelectionNeeds): {
 	// Icons before the words
 	highlightButton.prepend(iconSvg("highlighter"));
 	floatButton.prepend(iconSvg("comment"));
+	highlightButton.dataset.key = "H";
+	floatButton.dataset.key = "C";
 	const selectionButtons = el(
 		"div",
 		{ class: "selection-float", hidden: "" },
@@ -79,13 +83,15 @@ export function createSelection(needs: SelectionNeeds): {
 		};
 		return { view: view, anchor: anchor };
 	}
-	highlightButton.addEventListener("click", () => {
+	function highlightSelection(): boolean {
 		const taken = takeOffered();
-		if (taken) addHighlight(taken.view, taken.anchor);
-	});
-	floatButton.addEventListener("click", () => {
+		if (!taken) return false;
+		addHighlight(taken.view, taken.anchor);
+		return true;
+	}
+	function commentOnSelection(): boolean {
 		const taken = takeOffered();
-		if (!taken) return;
+		if (!taken) return false;
 		openDraft(taken.view, {
 			kind: "new",
 			field: taken.anchor.field,
@@ -93,7 +99,10 @@ export function createSelection(needs: SelectionNeeds): {
 			occurrence: taken.anchor.occurrence,
 			text: "",
 		});
-	});
+		return true;
+	}
+	highlightButton.addEventListener("click", highlightSelection);
+	floatButton.addEventListener("click", commentOnSelection);
 
 	// Plain buttons, not ARIA menu
 	const menuComment = el("button", { type: "button" }, "Comment");
@@ -222,5 +231,11 @@ export function createSelection(needs: SelectionNeeds): {
 		});
 	}
 
-	return { buttons: selectionButtons, menu: highlightMenu, listen: listen };
+	return {
+		buttons: selectionButtons,
+		menu: highlightMenu,
+		listen: listen,
+		highlightSelection: highlightSelection,
+		commentOnSelection: commentOnSelection,
+	};
 }

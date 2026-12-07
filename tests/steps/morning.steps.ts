@@ -227,7 +227,7 @@ When(
 Then(
 	"the public page shows the diagram under the post's description",
 	async ({ world, browser }) => {
-		const page = await openPage(world, browser, "visitor");
+		const page = await openPage(world, browser, "visitor", "news");
 		const post = page.locator("article.entry", { hasText: "Combatting" });
 		const description = post.locator(".entry__description");
 		const diagram = post.locator(".entry__figure img");

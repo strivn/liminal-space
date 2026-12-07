@@ -85,6 +85,8 @@ export type CommentBoard = {
 	sheet: HTMLDialogElement;
 	sheetHandle: HTMLElement;
 	dismissSheet: () => void;
+	highlightSelection: () => boolean;
+	commentOnSelection: () => boolean;
 };
 type CommentWarning = { text: string; entryId: string };
 type TakenComment = { comment: SavedComment; index: number };
@@ -839,5 +841,7 @@ export function createCommentBoard(
 		sheet: panel.dialog,
 		sheetHandle: panel.handle,
 		dismissSheet: dismissSheet,
+		highlightSelection: selection.highlightSelection,
+		commentOnSelection: selection.commentOnSelection,
 	};
 }
