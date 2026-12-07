@@ -1,5 +1,4 @@
 import { type OlderDay, olderDayEntries } from "./older-day.ts";
-import { type FeedView, feedViewOf } from "./selected.ts";
 import type { Day, Skipped } from "./types.ts";
 
 export type PageModel = {
@@ -13,18 +12,13 @@ export type PageModel = {
 	warning: HTMLElement | null;
 };
 
-export function heatmapData(model: PageModel, view: FeedView) {
-	const inView = (entries: { id: string; type: string }[]) =>
-		entries.filter((entry) => feedViewOf(entry.type) === view);
+export function heatmapData(model: PageModel) {
 	const heatDays: {
 		date: string;
 		entries: { id: string; type: string }[];
-	}[] = [{ date: model.newest.date, entries: inView(model.newest.entries) }];
+	}[] = [{ date: model.newest.date, entries: model.newest.entries }];
 	for (const pair of model.olderPairs) {
-		heatDays.push({
-			date: pair.day.date,
-			entries: inView(olderDayEntries(pair)),
-		});
+		heatDays.push({ date: pair.day.date, entries: olderDayEntries(pair) });
 	}
 	return heatDays;
 }
