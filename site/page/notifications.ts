@@ -8,6 +8,7 @@ export const TURN_ON_NOTIFICATIONS = "Turn on notifications";
 export const PUSH_UNAVAILABLE = "This browser can't receive notifications";
 
 const SERVICE_WORKER = "sw.js";
+const PUSH_UNAVAILABLE_KEY = "liminal-push-unavailable";
 
 let latestUnread = 0;
 
@@ -67,7 +68,10 @@ async function turnOn(button: HTMLButtonElement): Promise<void> {
 		problem = await subscribeThisDevice();
 	} catch (error) {
 		console.error("Notifications couldn't be turned on:", error);
-		problem = "this browser couldn't subscribe";
+		notice(PUSH_UNAVAILABLE);
+		rememberPushUnavailable();
+		button.remove();
+		return;
 	}
 	if (problem !== null) {
 		notice(`Notifications weren't turned on: ${problem}`);
@@ -77,8 +81,28 @@ async function turnOn(button: HTMLButtonElement): Promise<void> {
 	await showBadge(latestUnread);
 }
 
+function rememberPushUnavailable(): void {
+	try {
+		localStorage.setItem(PUSH_UNAVAILABLE_KEY, "1");
+	} catch {
+		// The link comes back next visit
+	}
+}
+
+function pushUnavailableRemembered(): boolean {
+	try {
+		return localStorage.getItem(PUSH_UNAVAILABLE_KEY) === "1";
+	} catch {
+		return false;
+	}
+}
+
 export function notificationButton(): HTMLButtonElement | null {
-	if (!canTakeNotifications() || Notification.permission === "denied") {
+	if (
+		!canTakeNotifications() ||
+		Notification.permission === "denied" ||
+		pushUnavailableRemembered()
+	) {
 		return null;
 	}
 	const button = el(
