@@ -43,6 +43,7 @@ import type {
 	Thread,
 	WholeAnchor,
 } from "./types.ts";
+import { typeset } from "./typeset.ts";
 
 const COMMENT_COLUMN_QUERY = "(min-width: 1386px)";
 const TOUCH_QUERY = "(pointer: coarse)";
@@ -84,6 +85,9 @@ export type CommentBoard = {
 	sheet: HTMLDialogElement;
 	sheetHandle: HTMLElement;
 	dismissSheet: () => void;
+	openComments: (entryId: string) => void;
+	highlightSelection: () => boolean;
+	commentOnSelection: () => boolean;
 };
 type CommentWarning = { text: string; entryId: string };
 type TakenComment = { comment: SavedComment; index: number };
@@ -542,6 +546,13 @@ export function createCommentBoard(
 		if (card instanceof HTMLElement) card.focus();
 	}
 
+	function openComments(entryId: string) {
+		if (columnQuery.matches) return;
+		for (const view of store.views.values()) {
+			if (view.entry.id === entryId) openPanel(view, null);
+		}
+	}
+
 	function showThread(view: CommentView, threadId: string) {
 		if (columnQuery.matches) focusCard(view.column, threadId);
 		else openPanel(view, threadId);
@@ -733,10 +744,15 @@ export function createCommentBoard(
 			let anchor: Element = view.fields.title;
 			if (item.thread === null) {
 				node = el("div", { class: "comment-draft" });
-				if (draft && draft.kind === "new" && draft.passage && inPanel)
-					node.append(
-						el("blockquote", { class: "comment-thread__quote" }, draft.passage),
+				if (draft && draft.kind === "new" && draft.passage && inPanel) {
+					const quote = el(
+						"blockquote",
+						{ class: "comment-thread__quote" },
+						draft.passage,
 					);
+					typeset(quote);
+					node.append(quote);
+				}
 				node.append(editor(view));
 				if (item.rank)
 					anchor =
@@ -833,5 +849,8 @@ export function createCommentBoard(
 		sheet: panel.dialog,
 		sheetHandle: panel.handle,
 		dismissSheet: dismissSheet,
+		openComments: openComments,
+		highlightSelection: selection.highlightSelection,
+		commentOnSelection: selection.commentOnSelection,
 	};
 }

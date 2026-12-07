@@ -60,9 +60,10 @@ export type TagsChange = {
 	tag: TagName;
 	on: boolean;
 };
+export type FeedbackChoice = Exclude<Feedback, "ok">;
 export type FeedbackChange = {
 	id: string;
-	mark: Feedback | null;
+	mark: FeedbackChoice | null;
 	date: string;
 };
 export type Standout = { date: string | null; note: string };

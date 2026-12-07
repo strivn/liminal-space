@@ -58,13 +58,6 @@ jobs:
           ACCESS_SYNC_ID: ${{ secrets.ACCESS_SYNC_ID }}
           ACCESS_SYNC_SECRET: ${{ secrets.ACCESS_SYNC_SECRET }}
 
-      - name: Fill in the DOI papers' abstracts
-        if: always() && steps.pull.outcome == 'success' && steps.handle.outputs.added != '0'
-        continue-on-error: true
-        run: node scripts/scout/proceedings/abstracts.ts site/digests.js
-        env:
-          SEMANTIC_SCHOLAR_API_KEY: ${{ secrets.SEMANTIC_SCHOLAR_API_KEY }}
-
       - name: Add OpenAlex topics to the added papers
         if: always() && steps.pull.outcome == 'success' && steps.handle.outputs.added != '0'
         continue-on-error: true
@@ -77,6 +70,13 @@ jobs:
         run: node scripts/scout/web/versions.ts site/digests.js
         env:
           VERSIONS_BUDGET_MS: "300000"
+
+      - name: Fill in the DOI papers' abstracts
+        if: always() && steps.pull.outcome == 'success' && steps.handle.outputs.added != '0'
+        continue-on-error: true
+        run: node scripts/scout/proceedings/abstracts.ts site/digests.js
+        env:
+          SEMANTIC_SCHOLAR_API_KEY: ${{ secrets.SEMANTIC_SCHOLAR_API_KEY }}
 
       # Runs even after partial failure
       - name: Push the added entries

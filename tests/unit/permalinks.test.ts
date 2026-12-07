@@ -44,6 +44,7 @@ function depsFor(shown: boolean) {
 		showDay: vi.fn(),
 		fillMonth: vi.fn(),
 		showDayError: vi.fn(),
+		openComments: vi.fn(),
 	};
 }
 
@@ -53,7 +54,7 @@ beforeEach(() => {
 
 afterEach(() => {
 	document.body.replaceChildren();
-	location.hash = "";
+	history.replaceState(null, "", "/");
 	vi.restoreAllMocks();
 });
 
@@ -94,6 +95,32 @@ describe("a link to an entry", () => {
 		createPermalinks(model, deps).followPermalink();
 		expect(deps.showDay).not.toHaveBeenCalled();
 		expect(deps.loadMonth).not.toHaveBeenCalled();
+	});
+
+	test("from a reply notification opens that entry's comments once, in the entry's month too, and a plain link does not", async () => {
+		const { model } = pageWithOlderMonth();
+		const deps = depsFor(true);
+		history.replaceState(null, "", "/?comments=open&x=1#newest-entry");
+		createPermalinks(model, deps).followPermalink();
+		expect(deps.openComments).toHaveBeenCalledExactlyOnceWith("newest-entry");
+		expect(location.search).toBe("?x=1");
+		expect(location.hash).toBe("#newest-entry");
+		createPermalinks(model, deps).followPermalink();
+		expect(deps.openComments).toHaveBeenCalledTimes(1);
+
+		const september = document.createElement("article");
+		september.id = "september-entry";
+		history.replaceState(null, "", "/?comments=open#september-entry");
+		deps.fillMonth.mockImplementation(() => document.body.append(september));
+		createPermalinks(model, deps).followPermalink();
+		await vi.waitFor(() =>
+			expect(deps.openComments).toHaveBeenLastCalledWith("september-entry"),
+		);
+		expect(location.search).toBe("");
+
+		history.replaceState(null, "", "/#newest-entry");
+		createPermalinks(model, deps).followPermalink();
+		expect(deps.openComments).toHaveBeenCalledTimes(2);
 	});
 
 	test("in a month that fails to load opens its day for another try", async () => {

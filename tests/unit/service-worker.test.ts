@@ -8,7 +8,10 @@ const SERVICE_WORKER = pathToFileURL(
 ).href;
 
 type Listener = (event: unknown) => void;
-type Shown = { title: string; options: { body?: string; tag?: string } };
+type Shown = {
+	title: string;
+	options: { body?: string; tag?: string; data?: unknown };
+};
 type OpenWindow = { url: string; focused: boolean };
 
 let listeners: Map<string, Listener>;
@@ -46,6 +49,14 @@ beforeEach(async () => {
 					url: each.url,
 					focus: async () => {
 						each.focused = true;
+					},
+					navigate: async (url: string) => {
+						each.url = url;
+						return {
+							focus: async () => {
+								each.focused = true;
+							},
+						};
 					},
 				})),
 			openWindow: async (url: string) => {
@@ -111,13 +122,14 @@ test("a push whose payload can't be read still shows a notification, so iOS keep
 	assert.deepEqual(badge, []);
 });
 
-async function tap(): Promise<boolean> {
+async function tap(data?: unknown): Promise<boolean> {
 	let closed = false;
 	let waiting: Promise<void> = Promise.resolve();
 	const listener = listeners.get("notificationclick");
 	assert.ok(listener, "the worker listens for a tap on a notification");
 	listener({
 		notification: {
+			data: data,
 			close: () => {
 				closed = true;
 			},
@@ -160,4 +172,37 @@ test("tapping a notification focuses the owner's page if one is open, and otherw
 test("the service worker answers no fetch, so the page always loads from the network", () => {
 	assert.ok(listeners.size > 0, "the worker's listeners were registered");
 	assert.equal(listeners.has("fetch"), false);
+});
+
+test("Opening a reply notification opens the owner's page on that paper with its thread", async () => {
+	const entryId = "arxiv:2601.00001";
+	const address = "/liminal-space/owner/?comments=open#arxiv%3A2601.00001";
+	await push(() => ({
+		kind: "reply",
+		line: "Claude replied on Steering vectors",
+		entryId: entryId,
+	}));
+	assert.equal(shown.length, 1);
+	assert.equal(shown[0]?.options.body, "Claude replied on Steering vectors");
+	assert.deepEqual(badge, [], "a reply leaves the badge alone");
+	const data = shown[0]?.options.data;
+
+	assert.equal(await tap(data), true, "the tapped notification closes");
+	assert.deepEqual(opened, [address]);
+
+	windows = [
+		{ url: "https://ivan.wiryadi.com/liminal-space/", focused: false },
+		{
+			url: "https://ivan.wiryadi.com/liminal-space/owner/#2026-09-27",
+			focused: false,
+		},
+	];
+	opened = [];
+	await tap(data);
+	assert.deepEqual(opened, []);
+	assert.deepEqual(
+		windows.map((each) => each.focused),
+		[false, true],
+	);
+	assert.equal(windows[1]?.url, address);
 });

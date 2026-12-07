@@ -1,8 +1,11 @@
 import { buildPushPayload, type VapidKeys } from "@block65/webcrypto-web-push";
 import { isJsonObject } from "../../shared/narrow.ts";
-import type {
-	NotifyKind,
-	NotifyPayload,
+import {
+	type NotifyKind,
+	type NotifyPayload,
+	REPLY_TEXT,
+	type ReplyOutcome,
+	type ReplyPayload,
 } from "../../shared/notify-protocol.ts";
 import type {
 	PushKeyAnswer,
@@ -159,6 +162,7 @@ const JAKARTA_OFFSET_MS = 7 * 60 * 60 * 1000;
 const PUSH_TIMEOUT_MS = 5000;
 const PUSH_TTL_SECONDS = 4 * 60 * 60;
 const MAX_REASON_CHARS = 200;
+const MAX_REPLY_TITLE_CHARS = 120;
 
 type Subscription = { endpoint: string; p256dh: string; auth: string };
 type Delivery = { host: string; status: number; reason: string; gone: boolean };
@@ -177,7 +181,7 @@ function pushTarget(endpoint: string, env: Env): string {
 
 async function sendTo(
 	subscription: Subscription,
-	payload: NotifyPayload,
+	payload: NotifyPayload | ReplyPayload,
 	vapid: VapidKeys,
 	env: Env,
 ): Promise<Delivery> {
@@ -422,5 +426,55 @@ async function sendNotification(
 	}
 	if (cleanup.length > 0) {
 		await runBatch(env.DB, cleanup, count);
+	}
+}
+
+function replyLine(title: string, outcome: ReplyOutcome): string {
+	const letters = [...title];
+	let shown = title;
+	if (letters.length > MAX_REPLY_TITLE_CHARS) {
+		shown = `${letters.slice(0, MAX_REPLY_TITLE_CHARS).join("").trimEnd()}…`;
+	}
+	return `${REPLY_TEXT[outcome]} ${shown}`;
+}
+
+export async function notifyReply(
+	env: Env,
+	entry: { id: string; title: string },
+	outcome: ReplyOutcome,
+): Promise<void> {
+	if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) {
+		return;
+	}
+	const subscribed = await env.DB.prepare(
+		"SELECT endpoint, p256dh, auth FROM push_subscriptions ORDER BY id",
+	).all<Subscription>();
+	const devices = subscribed.results;
+	const payload: ReplyPayload = {
+		kind: "reply",
+		line: replyLine(entry.title, outcome),
+		entryId: entry.id,
+	};
+	const vapid: VapidKeys = {
+		subject: env.SITE_ORIGIN,
+		publicKey: env.VAPID_PUBLIC_KEY,
+		privateKey: env.VAPID_PRIVATE_KEY,
+	};
+	const deliveries = await Promise.all(
+		devices.map((device) => sendTo(device, payload, vapid, env)),
+	);
+	const gone: D1PreparedStatement[] = [];
+	for (const [index, delivery] of deliveries.entries()) {
+		const device = devices[index];
+		if (delivery.gone && device !== undefined) {
+			gone.push(
+				env.DB.prepare(
+					"DELETE FROM push_subscriptions WHERE endpoint = ?",
+				).bind(device.endpoint),
+			);
+		}
+	}
+	if (gone.length > 0) {
+		await env.DB.batch(gone);
 	}
 }

@@ -226,6 +226,33 @@ When(
 	},
 );
 
+Then(
+	"News shows the Chinese entry and no paper, with its key marked as the current view",
+	async ({ world, browser }) => {
+		const page = await pageOf(world, browser, "visitor");
+		await expect
+			.soft(page.locator(`article.entry[id="${chineseOf(world).entry.id}"]`))
+			.toBeVisible();
+		await expect
+			.soft(
+				page.locator("article.entry:visible", {
+					has: page.locator(".entry__meta", { hasText: /^paper/ }),
+				}),
+			)
+			.toHaveCount(0);
+		await expect
+			.soft(page.locator('#views a[aria-current="page"]'))
+			.toContainText("News");
+		const keyBorder = (selector: string) =>
+			page
+				.locator(selector)
+				.evaluate((link) => getComputedStyle(link, "::after").borderTopColor);
+		const marked = await keyBorder('#views a[data-key="N"]');
+		const other = await keyBorder('#views a[data-key="S"]');
+		expect.soft(marked, "News's key is marked").not.toBe(other);
+	},
+);
+
 Then("no word tooltip opens", async ({ world, browser }) => {
 	const page = await pageOf(world, browser, "visitor");
 	await expect.soft(tooltip(page)).toHaveCount(0);

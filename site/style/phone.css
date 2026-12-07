@@ -43,6 +43,14 @@
 	stroke-linejoin: round;
 }
 
+@media (pointer: coarse) {
+	[data-key]::after,
+	.keycap,
+	.comment-editor__hint {
+		display: none;
+	}
+}
+
 @media (max-width: 599px) and (pointer: coarse) {
 	.sidebar {
 		display: contents;
@@ -366,12 +374,6 @@
 		align-items: center;
 		gap: 0;
 		padding: 0 6px;
-	}
-	.entry__rail-group--divided > .rail-button:nth-child(2)::after {
-		top: 12px;
-		left: -0.5px;
-		width: 1px;
-		height: 20px;
 	}
 	.rail-button {
 		width: 44px;

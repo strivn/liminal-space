@@ -4,11 +4,15 @@ import { resolve } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { openingView } from "../../site/page/selected.ts";
 import {
+	listedTitles as contentsTitles,
 	type FakeSite,
+	newsEntry,
 	openPage,
 	paperEntry,
 	releasePage,
+	shownTitles,
 	siteOf,
+	texts,
 } from "./page-site.ts";
 
 beforeEach(() => {
@@ -100,9 +104,11 @@ const listedTitles = () =>
 		(title) => title.textContent,
 	);
 
-test("The public page opens on Selected and the owner's page on Feed", async () => {
+test("The public page opens on Selected and the owner's on Papers; #feed opens Papers", async () => {
 	expect(openingView("", false)).toBe("selected");
-	expect(openingView("", true)).toBe("feed");
+	expect(openingView("", true)).toBe("papers");
+	expect(openingView("#feed", false)).toBe("papers");
+	expect(openingView("#news", false)).toBe("news");
 
 	const site = siteOf([
 		{ date: TODAY, entries: [paperEntry("2609.00001", "P1")] },
@@ -118,8 +124,8 @@ test("The public page opens on Selected and the owner's page on Feed", async () 
 	expect(selectedView().hidden).toBe(true);
 });
 
-test("A link to #feed or #selected opens that view on either page", async () => {
-	expect(openingView("#feed", false)).toBe("feed");
+test("A link to #papers, #news or #selected opens that view on either page", async () => {
+	expect(openingView("#papers", false)).toBe("papers");
 	expect(openingView("#selected", true)).toBe("selected");
 
 	const site = siteOf([
@@ -137,7 +143,7 @@ test("A link to #feed or #selected opens that view on either page", async () => 
 	ownerMarks(site, {});
 	await openPage(site, { owner: true, hash: "#selected" });
 	expect(selectedView().hidden).toBe(false);
-	location.hash = "#feed";
+	location.hash = "#news";
 	await settle();
 	expect(feedView().hidden).toBe(false);
 	expect(selectedView().hidden).toBe(true);
@@ -417,7 +423,7 @@ test("A paper marked again shows the note it kept", async () => {
 	expect(selectedView().querySelector("textarea")?.value).toBe("Kept");
 });
 
-test("Selected and Logs hide the Feed search bar alongside the heatmap and phone bar", async () => {
+test("Selected hides the search bar, heatmap and phone bar, and Logs hides the search bar and phone bar but keeps the heatmap", async () => {
 	const site = siteOf([
 		{ date: TODAY, entries: [paperEntry("2609.00001", "P1")] },
 	]);
@@ -453,12 +459,12 @@ test("Selected and Logs hide the Feed search bar alongside the heatmap and phone
 		".page--selected .heatmap",
 		".page--selected .search",
 		".page--selected .phone-bar",
-		".page--logs .heatmap",
 		".page--logs .search",
 		".page--logs .phone-bar",
 	]) {
 		expect(hidden).toContain(selector);
 	}
+	expect(hidden).not.toContain(".page--logs .heatmap");
 });
 
 test("an unsaved Selected note stays in its box when the page refreshes its state on tab return", async () => {
@@ -512,4 +518,89 @@ test("an unsaved Selected note stays in its box when the page refreshes its stat
 			body: { id: alignmentB.id, note: "Half-written thought" },
 		},
 	]);
+});
+
+const reportEntry = newsEntry("r", "A report", { type: "report" });
+const articleEntry = newsEntry("a", "An article", { type: "article" });
+const newsItem = newsEntry("n", "A news item");
+
+test("A link to a news item opens News on that item, and a link to a paper opens Papers", async () => {
+	const site = siteOf([
+		{ date: TODAY, entries: [paperEntry("2609.00001", "P1"), newsItem] },
+	]);
+	await openPage(site, { hash: `#${newsItem.id}` });
+	expect(feedView().hidden).toBe(false);
+	expect(shownTitles()).toEqual(["A news item"]);
+
+	location.hash = "#arxiv:2609.00001";
+	await settle();
+	expect(shownTitles()).toEqual(["P1"]);
+});
+
+test("Papers holds papers and reports; News holds news items and articles", async () => {
+	const site = siteOf([
+		{
+			date: TODAY,
+			entries: [
+				paperEntry("2609.00001", "P1"),
+				reportEntry,
+				newsItem,
+				articleEntry,
+			],
+		},
+	]);
+	await openPage(site, { hash: "#papers" });
+	expect(shownTitles()).toEqual(["P1", "A report"]);
+	expect(contentsTitles()).toEqual(["P1", "A report"]);
+
+	location.hash = "#news";
+	await settle();
+	expect(shownTitles()).toEqual(["A news item", "An article"]);
+	expect(contentsTitles()).toEqual(["A news item", "An article"]);
+});
+
+test("Papers, News and Logs show the same papers heatmap and 7-day bar, each feed view has its own Contents, and a day picked on Logs opens in Papers", async () => {
+	const site = siteOf([
+		{
+			date: TODAY,
+			entries: [paperEntry("2609.00001", "P1"), newsItem, articleEntry],
+		},
+		{ date: "2026-09-26", entries: [newsEntry("m", "Only news")] },
+		{ date: "2026-09-25", entries: [paperEntry("2609.00002", "Only paper")] },
+	]);
+	ownerMarks(site, {});
+	await openPage(site, { owner: true });
+	const squares = (container: string) =>
+		["2026-09-27", "2026-09-26", "2026-09-25"].map((date) =>
+			document
+				.querySelector(`${container} [data-date="${date}"]`)
+				?.getAttribute("aria-label"),
+		);
+	const heat = ["#heatmap", "#heat-strip"];
+	for (const container of heat)
+		expect(squares(container)).toEqual([
+			"Sun 27 Sep · 0 of 1 paper read",
+			"Sat 26 Sep · no papers",
+			"Fri 25 Sep · 0 of 1 paper read",
+		]);
+	expect(texts(".contents__count")).toEqual(["· 1 item"]);
+
+	const papersSquares = heat.map(squares);
+
+	location.hash = "#news";
+	await settle();
+	expect(heat.map(squares)).toEqual(papersSquares);
+	expect(texts(".contents__count")).toEqual(["· 2 items"]);
+
+	location.hash = "#logs";
+	await settle();
+	expect(squares("#heatmap")).toEqual(papersSquares[0]);
+	document
+		.querySelector<HTMLElement>('#heatmap [data-date="2026-09-25"]')
+		?.click();
+	await settle();
+	expect(location.hash).toBe("#papers");
+	expect(
+		document.getElementById("page")?.classList.contains("page--logs"),
+	).toBe(false);
 });

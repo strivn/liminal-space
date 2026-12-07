@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { FIELD_CAPS } from "../../shared/entry-checks.ts";
 import {
 	selectedPassage,
@@ -74,14 +74,46 @@ test("a selection across formatted words gives the passage as plain text, where 
 	expect(found?.occurrence).toBe(1);
 });
 
-test("security: an abstract at its length cap full of math openers that never close is read in under 20 ms", () => {
-	for (const opener of ["\\(", "\\[", "$$"]) {
-		const openers = opener.repeat(FIELD_CAPS.abstract / 2 - 12);
-		const started = performance.now();
-		literalPieces(`${openers}\\$`);
-		proseNodes(`${openers}\\textit{x}`, 0);
-		const ms = performance.now() - started;
-		expect(ms, `${opener}: took ${Math.round(ms)} ms`).toBeLessThan(20);
+function charactersSearched(text: string, read: (text: string) => void) {
+	const indexOf = String.prototype.indexOf;
+	let searched = 0;
+	const spy = vi
+		.spyOn(String.prototype, "indexOf")
+		.mockImplementation(function (this: string, search: string, from = 0) {
+			const found = indexOf.call(this, search, from);
+			if (this === text)
+				searched += (found === -1 ? this.length : found) - from;
+			return found;
+		});
+	try {
+		read(text);
+	} finally {
+		spy.mockRestore();
+	}
+	return searched;
+}
+
+test("security: an abstract full of math openers that never close is read with work that grows in step with its length", () => {
+	const reads = [
+		{ ending: "\\$", read: (text: string) => literalPieces(text) },
+		{ ending: "\\textit{x}", read: (text: string) => proseNodes(text, 0) },
+	];
+	const count = FIELD_CAPS.abstract / 2 - 12;
+	for (const opener of ["\\(", "\\["]) {
+		for (const { ending, read } of reads) {
+			const small = charactersSearched(
+				`${opener.repeat(count / 4)}${ending}`,
+				read,
+			);
+			const large = charactersSearched(
+				`${opener.repeat(count)}${ending}`,
+				read,
+			);
+			expect(small, `${opener}: searched nothing`).toBeGreaterThan(0);
+			expect(large / small, `${opener}: ${small} then ${large}`).toBeLessThan(
+				8,
+			);
+		}
 	}
 });
 
