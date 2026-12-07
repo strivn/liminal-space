@@ -698,7 +698,6 @@ test("a paper's rail holds its buttons in two columns, in the order a keyboard v
 		"Copy",
 		"Abstract",
 		"Paper",
-		"OK",
 		"Like",
 		"Dislike",
 		"Select",

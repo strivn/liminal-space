@@ -120,7 +120,7 @@ Then(/^Search reads "(.*)"$/, async ({ world }, words: string) => {
 });
 
 Then(
-	/^the Feed shows those (\d+) papers and nothing else$/,
+	/^Papers shows those (\d+) papers and nothing else$/,
 	async ({ world }, count: string) => {
 		const wanted = (world.days.get(world.today) ?? [])
 			.filter((paper) => paper.openalex.topics[0]?.name !== OPENALEX_TOPIC)
@@ -131,7 +131,7 @@ Then(
 );
 
 Then(
-	/^the Feed shows (today|yesterday)'s (\d+)(?:st|nd|rd|th)(?: and (\d+)(?:st|nd|rd|th))? papers? and nothing else$/,
+	/^Papers shows (today|yesterday)'s (\d+)(?:st|nd|rd|th)(?: and (\d+)(?:st|nd|rd|th))? papers? and nothing else$/,
 	async (
 		{ world },
 		day: "today" | "yesterday",
@@ -149,7 +149,7 @@ Then(
 );
 
 Then(
-	/^the Feed shows (\d+) papers, every one unread$/,
+	/^Papers shows (\d+) papers, every one unread$/,
 	async ({ world }, count: string) => {
 		const page = openedPage(world);
 		await expect(shownTitles(page)).toHaveCount(Number(count));

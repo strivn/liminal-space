@@ -30,6 +30,7 @@ import {
 	showRailIcon,
 } from "./icons.ts";
 import { openAlexLines } from "./openalex-lines.ts";
+import type { FeedView } from "./selected.ts";
 import type { StandoutBoard } from "./standout-board.ts";
 import { readCounts } from "./state.ts";
 import type { TagBoard } from "./tag-board.ts";
@@ -558,8 +559,9 @@ export function stripSquare(
 	state: ReadState,
 	crowned: boolean,
 	onOpenDay: (date: string) => Promise<void>,
+	view: FeedView,
 ): HTMLElement {
-	const { square, counts } = daySquare(date, entries, state, onOpenDay);
+	const { square, counts } = daySquare(date, entries, state, onOpenDay, view);
 	if (!crowned) {
 		square.textContent = String(Number(date.slice(8)));
 		return square;
@@ -568,7 +570,7 @@ export function stripSquare(
 	square.append(crownIcon("phone-bar__crown"));
 	square.setAttribute(
 		"aria-label",
-		`${heatTitle(date, counts)} · a paper read in depth`,
+		`${heatTitle(date, counts, view)} · a paper read in depth`,
 	);
 	return square;
 }
@@ -578,11 +580,17 @@ function daySquare(
 	entries: { id: string; type: string }[],
 	state: ReadState,
 	onOpenDay: (date: string) => Promise<void>,
+	view: FeedView,
 ) {
 	const counts = readCounts(entries, state);
+	// News counts no reading
+	const level =
+		view === "news" && counts.items > 0
+			? "none"
+			: heatLevel(counts.read, counts.total);
 	const square = el(counts.items > 0 ? "button" : "span", {
-		class: `heatmap__day heatmap__day--${heatLevel(counts.read, counts.total)}`,
-		"aria-label": heatTitle(date, counts),
+		class: `heatmap__day heatmap__day--${level}`,
+		"aria-label": heatTitle(date, counts, view),
 		"data-date": date,
 	});
 	// Spans can't carry ARIA names
@@ -603,6 +611,7 @@ export function drawHeatStrip(
 	state: ReadState,
 	today: string,
 	onOpenDay: (date: string) => Promise<void>,
+	view: FeedView = "papers",
 ): void {
 	if (strip === null) throw new Error("index.html has no #heat-strip");
 	const entriesByDate = new Map(days.map((day) => [day.date, day.entries]));
@@ -616,6 +625,7 @@ export function drawHeatStrip(
 				state,
 				dayCrowned(entries, state),
 				onOpenDay,
+				view,
 			);
 			if (date === strip.dataset.current)
 				square.setAttribute("aria-current", "true");
@@ -630,6 +640,7 @@ export function drawHeatmap(
 	state: ReadState,
 	today: string,
 	onOpenDay: (date: string) => Promise<void>,
+	view: FeedView = "papers",
 ): void {
 	if (heatmap === null) throw new Error("index.html has no #heatmap");
 	const entriesByDate = new Map(days.map((day) => [day.date, day.entries]));
@@ -655,6 +666,7 @@ export function drawHeatmap(
 			entriesByDate.get(date) || [],
 			state,
 			onOpenDay,
+			view,
 		);
 		const square = drawn.square;
 		const counts = drawn.counts;
@@ -669,7 +681,7 @@ export function drawHeatmap(
 			tooltip.hidden = true;
 		});
 		const show = () => {
-			tooltip.textContent = heatCaption(date, counts);
+			tooltip.textContent = heatCaption(date, counts, view);
 			tooltip.hidden = false;
 			square.setAttribute("aria-describedby", tooltip.id);
 		};

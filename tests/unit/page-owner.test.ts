@@ -265,49 +265,53 @@ test("a tag set on another device shows, with its count, when the page comes bac
 
 // Likes and dislikes
 
-test("Like replaces OK, and pressing Like again clears it", async () => {
+test("Dislike replaces Like, and pressing Dislike again clears it", async () => {
 	const site = siteOf([
 		{ date: TODAY, entries: [newsEntry("a", "A news item")] },
 	]);
 	await owner(site);
 	const id = "news:a";
-	control(id, "OK").click();
 	control(id, "Like").click();
-	expect([
-		pressed(id, "OK"),
-		pressed(id, "Like"),
-		pressed(id, "Dislike"),
-	]).toEqual([false, true, false]);
-	control(id, "Like").click();
-	expect([
-		pressed(id, "OK"),
-		pressed(id, "Like"),
-		pressed(id, "Dislike"),
-	]).toEqual([false, false, false]);
+	control(id, "Dislike").click();
+	expect([pressed(id, "Like"), pressed(id, "Dislike")]).toEqual([false, true]);
+	control(id, "Dislike").click();
+	expect([pressed(id, "Like"), pressed(id, "Dislike")]).toEqual([false, false]);
 	await settle();
 	expect(posts(site, "feedback")).toEqual([
-		{ id: id, mark: "ok", date: "2026-09-27" },
 		{ id: id, mark: "like", date: "2026-09-27" },
+		{ id: id, mark: "dislike", date: "2026-09-27" },
 		{ id: id, mark: null, date: "2026-09-27" },
 	]);
 });
 
-test("a saved Dislike or OK shows pressed, and a disliked entry stays on the page", async () => {
+test("a stored OK draws no button, and an entry with one stays on the page", async () => {
 	const site = siteOf([
-		{
-			date: TODAY,
-			entries: [newsEntry("a", "A news item"), newsEntry("b", "Another")],
-		},
+		{ date: TODAY, entries: [newsEntry("a", "A news item")] },
 	]);
 	await owner(site, {
-		feedback: {
-			"news:a": { mark: "dislike", date: TODAY },
-			"news:b": { mark: "ok", date: TODAY },
-		},
+		feedback: { "news:a": { mark: "ok", date: TODAY } },
+	});
+	expect(document.querySelector("[aria-label='OK']")).toBeNull();
+	expect(pressed("news:a", "Like")).toBe(false);
+	expect(pressed("news:a", "Dislike")).toBe(false);
+	location.hash = "#news";
+	window.dispatchEvent(new HashChangeEvent("hashchange"));
+	await settle();
+	expect(shownTitles()).toEqual(["A news item"]);
+});
+
+test("a saved Dislike shows pressed, and a disliked entry stays on the page", async () => {
+	const site = siteOf([
+		{ date: TODAY, entries: [newsEntry("a", "A news item")] },
+	]);
+	await owner(site, {
+		feedback: { "news:a": { mark: "dislike", date: TODAY } },
 	});
 	expect(pressed("news:a", "Dislike")).toBe(true);
-	expect(pressed("news:b", "OK")).toBe(true);
-	expect(shownTitles()).toEqual(["A news item", "Another"]);
+	location.hash = "#news";
+	window.dispatchEvent(new HashChangeEvent("hashchange"));
+	await settle();
+	expect(shownTitles()).toEqual(["A news item"]);
 });
 
 test("a Like the site refuses is undone", async () => {

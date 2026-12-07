@@ -295,7 +295,7 @@ export async function openPage(
 	world: World,
 	browser: Browser,
 	reader: Reader,
-	opening: "feed" | "own" = "feed",
+	opening: "papers" | "news" | "own" = "papers",
 ): Promise<Page> {
 	await ensureSite(world);
 	const context = await contextFor(world, browser, reader);
@@ -314,15 +314,15 @@ export async function openPage(
 	});
 	let address = OWNER_PAGE;
 	if (reader === "visitor")
-		address = opening === "feed" ? `${PUBLIC_PAGE}#feed` : PUBLIC_PAGE;
+		address = opening === "own" ? PUBLIC_PAGE : `${PUBLIC_PAGE}#${opening}`;
 	const response = await page.goto(address);
 	// Policy violations reach After hook
 	expect(
 		response?.headers()["content-security-policy"],
 		"the page's Content-Security-Policy",
 	).toContain("default-src 'none'");
-	if (opening === "feed")
-		await expect(page.locator("article.entry").first()).toBeVisible();
+	if (opening !== "own")
+		await expect(page.locator("article.entry:visible").first()).toBeVisible();
 	world.pages.set(reader, page);
 	return page;
 }
@@ -341,7 +341,7 @@ export async function isPhone(page: Page): Promise<boolean> {
 
 export async function reload(page: Page): Promise<void> {
 	await page.reload();
-	await expect(page.locator("article.entry").first()).toBeVisible();
+	await expect(page.locator("article.entry:visible").first()).toBeVisible();
 }
 
 export const test = base.extend<{ world: World }>({

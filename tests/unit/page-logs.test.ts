@@ -64,14 +64,14 @@ async function go(hash: string) {
 	await settle();
 }
 
-test("The owner's menu reads Selected, Feed and Logs; the public page's has no Logs", async () => {
+test("The owner's menu reads Selected, Papers, News and Logs; the public page's has no Logs", async () => {
 	const site = ownerSite();
 	await openPage(site, { owner: true });
-	expect(texts("#views a")).toEqual(["Selected", "Feed", "Logs"]);
+	expect(texts("#views a")).toEqual(["Selected", "Papers", "News", "Logs"]);
 	releasePage();
 
 	await openPage(site);
-	expect(texts("#views a")).toEqual(["Selected", "Feed"]);
+	expect(texts("#views a")).toEqual(["Selected", "Papers", "News"]);
 });
 
 test("#logs opens Logs on the owner's page and Selected on the public page", async () => {
@@ -98,16 +98,19 @@ test("Logs asks for the scout's logs only when it first opens", async () => {
 	expect(site.requested).not.toContain(LOGS);
 
 	await go("#logs");
-	await go("#feed");
+	await go("#papers");
 	await go("#logs");
 	expect(site.requested.filter((path) => path === LOGS)).toEqual([LOGS]);
 });
 
-test("Neither Selected nor Feed shows the scout's logs", async () => {
+test("None of Selected, Papers and News shows the scout's logs", async () => {
 	const site = ownerSite();
 	await openPage(site, { owner: true, hash: "#logs" });
 	await settle();
-	await go("#feed");
+	await go("#papers");
+	expect(document.getElementById("digests")?.hidden).toBe(false);
+	expect(logsView().hidden).toBe(true);
+	await go("#news");
 	expect(document.getElementById("digests")?.hidden).toBe(false);
 	expect(logsView().hidden).toBe(true);
 	await go("#selected");

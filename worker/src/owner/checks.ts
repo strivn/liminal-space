@@ -94,8 +94,8 @@ export function feedbackChangeOf(body: unknown): FeedbackChange {
 			`id must be text of at most ${MAX_ID_LENGTH} characters`,
 		);
 	}
-	if (mark !== "dislike" && mark !== "ok" && mark !== "like" && mark !== null) {
-		throw new BodyProblem('mark must be "dislike", "ok", "like" or null');
+	if (mark !== "dislike" && mark !== "like" && mark !== null) {
+		throw new BodyProblem('mark must be "dislike", "like" or null');
 	}
 	if (!isDay(date)) {
 		throw new BodyProblem("date must be YYYY-MM-DD");

@@ -1,3 +1,4 @@
+import type { FeedView } from "./selected.ts";
 import { readCounts } from "./state.ts";
 import type { Day, Entry, HeatLevel, ReadCounts, ReadState } from "./types.ts";
 
@@ -155,15 +156,24 @@ export function plural(n: number, word: string) {
 	return `${n} ${word}s`;
 }
 
-export function heatCaption(date: string, counts: ReadCounts): string {
+export function heatCaption(
+	date: string,
+	counts: ReadCounts,
+	view: FeedView = "papers",
+): string {
 	const label = shortDayLabel(date);
 	if (counts.items === 0) return `${label} · no digest`;
+	if (view === "news") return `${label} · ${itemCount(counts.items)}`;
 	if (counts.total === 0) return `${label} · no papers`;
 	return `${label} · ${papersReadText(counts.read, counts.total)}`;
 }
 
-export function heatTitle(date: string, counts: ReadCounts): string {
-	const title = heatCaption(date, counts);
+export function heatTitle(
+	date: string,
+	counts: ReadCounts,
+	view: FeedView = "papers",
+): string {
+	const title = heatCaption(date, counts, view);
 	if (counts.total === 0) return title;
 	const parts: string[] = [];
 	if (counts.abstracts) parts.push(plural(counts.abstracts, "abstract"));

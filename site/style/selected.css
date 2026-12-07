@@ -27,6 +27,31 @@
 	font-weight: 600;
 }
 
+[data-key]::after,
+.keycap {
+	display: inline-grid;
+	place-items: center;
+	box-sizing: border-box;
+	min-width: 16px;
+	height: 17px;
+	padding: 0 4px;
+	border: 1px solid var(--border);
+	border-bottom-width: 2px;
+	border-radius: 4px;
+	color: var(--text-secondary);
+	font: 600 10px / 1 var(--font-sans);
+	vertical-align: middle;
+}
+[data-key]::after {
+	content: attr(data-key);
+	margin-left: 6px;
+}
+.views a:hover::after,
+.views a[aria-current="page"]::after {
+	border-color: var(--accent);
+	color: var(--text);
+}
+
 .page--selected .heatmap,
 .page--selected .search,
 .page--selected .phone-bar,
