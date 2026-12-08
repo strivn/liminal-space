@@ -901,3 +901,30 @@ test("a choice made in the bar's menu narrows Papers and News, and the menu show
 		"Show me everything about any subject from any venue, today.",
 	);
 });
+
+test("on a phone, a click on a subject or keyword under a paper opens the bar's menu with the updated sentence", async () => {
+	vi.useFakeTimers({ toFake: ["Date"] });
+	vi.setSystemTime(new Date("2026-09-27T05:00:00Z"));
+	const site = siteOf([
+		{
+			date: "2026-09-27",
+			entries: [
+				paperEntry(
+					"2609.00001",
+					"P1",
+					openalex("Ethics of AI", ["jailbreak detection"]),
+				),
+			],
+		},
+	]);
+	await openPage(site, { phone: true });
+	const menu = document.querySelector(".contents__box") as HTMLDetailsElement;
+	expect(menu.open).toBe(false);
+
+	subjectButton("arxiv:2609.00001", "jailbreak detection").click();
+	expect(menu.open).toBe(true);
+	expect(menu.contains(document.querySelector(".search__sentence"))).toBe(true);
+	expect(sentenceText()).toBe(
+		"Show me everything about jailbreak detection from any venue, this month.",
+	);
+});
