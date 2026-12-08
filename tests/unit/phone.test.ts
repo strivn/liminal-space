@@ -106,6 +106,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+	becomePhone(false);
 	vi.useRealTimers();
 	vi.unstubAllGlobals();
 	document.body.replaceChildren();
@@ -515,13 +516,63 @@ test("a status notice sits above a phone's pinned action row in the stylesheet",
 });
 
 describe("the views above the bar", () => {
-	test.todo(
-		"on a phone, the views show above the bar with the last 7 days when the page scrolls up, and hide when it scrolls down",
-	);
-	test.todo(
-		"the views stay hidden above the bar while the comment sheet or Contents is open",
-	);
-	test.todo("a window with a mouse never shows the views above the bar");
+	// A reader's finger moving the page
+	function scrollTo(y: number) {
+		window.dispatchEvent(new Event("touchmove"));
+		vi.stubGlobal("scrollY", y);
+		window.dispatchEvent(new Event("scroll"));
+	}
+	beforeEach(() => {
+		Object.defineProperty(document.documentElement, "scrollHeight", {
+			value: 5000,
+			configurable: true,
+		});
+	});
+	afterEach(() => {
+		Reflect.deleteProperty(document.documentElement, "scrollHeight");
+	});
+	const viewsShow = () =>
+		document.documentElement.classList.contains("views-above");
+	const settle = () => new Promise((done) => setTimeout(done));
+
+	test("on a phone, the views show above the bar with the last 7 days when the page scrolls up, and hide when it scrolls down", () => {
+		start(phonePage());
+		scrollTo(400);
+		expect(viewsShow()).toBe(false);
+		scrollTo(390);
+		expect(viewsShow()).toBe(false);
+		scrollTo(380);
+		expect(viewsShow()).toBe(true);
+		scrollTo(420);
+		expect(viewsShow()).toBe(false);
+	});
+
+	test("the views stay hidden above the bar while the comment sheet or Contents is open", async () => {
+		const page = phonePage();
+		start(page);
+		scrollTo(400);
+		scrollTo(300);
+		expect(viewsShow()).toBe(true);
+
+		page.contents.open = true;
+		await settle();
+		expect(viewsShow()).toBe(false);
+		page.contents.open = false;
+		await settle();
+		expect(viewsShow()).toBe(true);
+
+		page.sheet.setAttribute("open", "");
+		await settle();
+		expect(viewsShow()).toBe(false);
+	});
+
+	test("a window with a mouse never shows the views above the bar", () => {
+		becomePhone(false);
+		start(phonePage());
+		scrollTo(400);
+		scrollTo(300);
+		expect(viewsShow()).toBe(false);
+	});
 });
 
 // Each item of the row with the orders phone.css gives it
