@@ -516,11 +516,15 @@ test("a status notice sits above a phone's pinned action row in the stylesheet",
 });
 
 describe("the views above the bar", () => {
+	// The page moves with no finger on it
+	function moveTo(y: number) {
+		vi.stubGlobal("scrollY", y);
+		window.dispatchEvent(new Event("scroll"));
+	}
 	// A reader's finger moving the page
 	function scrollTo(y: number) {
 		window.dispatchEvent(new Event("touchmove"));
-		vi.stubGlobal("scrollY", y);
-		window.dispatchEvent(new Event("scroll"));
+		moveTo(y);
 	}
 	beforeEach(() => {
 		Object.defineProperty(document.documentElement, "scrollHeight", {
@@ -563,6 +567,19 @@ describe("the views above the bar", () => {
 
 		page.sheet.setAttribute("open", "");
 		await settle();
+		expect(viewsShow()).toBe(false);
+	});
+
+	test("a scroll the page makes itself, or the bounce past the end of the page, leaves the views hidden", () => {
+		start(phonePage());
+		moveTo(900);
+		moveTo(300);
+		expect(viewsShow()).toBe(false);
+
+		const end = 5000 - window.innerHeight;
+		scrollTo(end);
+		moveTo(end + 70);
+		moveTo(end);
 		expect(viewsShow()).toBe(false);
 	});
 
