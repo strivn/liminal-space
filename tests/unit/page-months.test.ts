@@ -372,6 +372,15 @@ test("a permalink to a day not drawn yet opens on its entry", async () => {
 	}
 });
 
+test("the days of the newest month drawn after the first paint stay folded", async () => {
+	await openPage(siteOf(SIX_DAYS), { firstPaint: true });
+	await vi.waitFor(() => expect(drawnDates()).toEqual(SIX_DATES));
+	expect(document.querySelectorAll("#digests > details.day")).toHaveLength(5);
+	expect(
+		document.querySelectorAll("#digests > details.day[open]"),
+	).toHaveLength(0);
+});
+
 test("keys that move between entries reach the days drawn after the first paint", async () => {
 	await openPage(siteOf(SIX_DAYS), { firstPaint: true });
 	await vi.waitFor(() => expect(drawnDates()).toEqual(SIX_DATES));
