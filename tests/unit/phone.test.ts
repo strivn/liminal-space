@@ -8,6 +8,7 @@ import {
 	PHONE_QUERY,
 	startPhoneGestures,
 } from "../../site/page/phone.ts";
+import { ownerEntry } from "./owner-entry.ts";
 
 describe("the measures", () => {
 	test.each([
@@ -105,6 +106,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+	becomePhone(false);
 	vi.useRealTimers();
 	vi.unstubAllGlobals();
 	document.body.replaceChildren();
@@ -514,17 +516,134 @@ test("a status notice sits above a phone's pinned action row in the stylesheet",
 });
 
 describe("the views above the bar", () => {
-	test.todo(
-		"on a phone, the views show above the bar with the last 7 days when the page scrolls up, and hide when it scrolls down",
-	);
-	test.todo(
-		"the views stay hidden above the bar while the comment sheet or Contents is open",
-	);
-	test.todo("a window with a mouse never shows the views above the bar");
+	// The page moves with no finger on it
+	function moveTo(y: number) {
+		vi.stubGlobal("scrollY", y);
+		window.dispatchEvent(new Event("scroll"));
+	}
+	// A reader's finger moving the page
+	function scrollTo(y: number) {
+		window.dispatchEvent(new Event("touchmove"));
+		moveTo(y);
+	}
+	beforeEach(() => {
+		Object.defineProperty(document.documentElement, "scrollHeight", {
+			value: 5000,
+			configurable: true,
+		});
+	});
+	afterEach(() => {
+		Reflect.deleteProperty(document.documentElement, "scrollHeight");
+	});
+	const viewsShow = () =>
+		document.documentElement.classList.contains("views-above");
+	const settle = () => new Promise((done) => setTimeout(done));
+
+	test("on a phone, the views show above the bar with the last 7 days when the page scrolls up, and hide when it scrolls down", () => {
+		start(phonePage());
+		scrollTo(400);
+		expect(viewsShow()).toBe(false);
+		scrollTo(390);
+		expect(viewsShow()).toBe(false);
+		scrollTo(380);
+		expect(viewsShow()).toBe(true);
+		scrollTo(420);
+		expect(viewsShow()).toBe(false);
+	});
+
+	test("the views stay hidden above the bar while the comment sheet or Contents is open", async () => {
+		const page = phonePage();
+		start(page);
+		scrollTo(400);
+		scrollTo(300);
+		expect(viewsShow()).toBe(true);
+
+		page.contents.open = true;
+		await settle();
+		expect(viewsShow()).toBe(false);
+		page.contents.open = false;
+		await settle();
+		expect(viewsShow()).toBe(true);
+
+		page.sheet.setAttribute("open", "");
+		await settle();
+		expect(viewsShow()).toBe(false);
+	});
+
+	test("a scroll the page makes itself, or the bounce past the end of the page, leaves the views hidden", () => {
+		start(phonePage());
+		moveTo(900);
+		moveTo(300);
+		expect(viewsShow()).toBe(false);
+
+		const end = 5000 - window.innerHeight;
+		scrollTo(end);
+		moveTo(end + 70);
+		moveTo(end);
+		expect(viewsShow()).toBe(false);
+	});
+
+	test("a window with a mouse never shows the views above the bar", () => {
+		becomePhone(false);
+		start(phonePage());
+		scrollTo(400);
+		scrollTo(300);
+		expect(viewsShow()).toBe(false);
+	});
 });
 
-describe("an entry's row of buttons", () => {
-	test.todo(
-		"an entry's row of buttons holds the read buttons first, and a news item without them starts with Comment",
+// Each item of the row with the orders phone.css gives it
+function phoneRow(article: Element) {
+	const css = readFileSync(
+		resolve(process.cwd(), "site/style/phone.css"),
+		"utf8",
+	).replace(/\/\*[\s\S]*?\*\//g, "");
+	const rules = [...css.matchAll(/([^{}]+)\{\s*order:\s*(-?\d+);\s*\}/g)].map(
+		(rule) => ({ selector: (rule[1] ?? "").trim(), order: Number(rule[2]) }),
 	);
+	return [...article.querySelectorAll(".entry__rail-col > *")].map((item) => ({
+		orders: rules
+			.filter((rule) => item.matches(rule.selector))
+			.map((rule) => rule.order),
+		names: [item, ...item.querySelectorAll("*")]
+			.filter((node) => node.matches("button[aria-label], a[aria-label]"))
+			.map((node) => node.getAttribute("aria-label")),
+	}));
+}
+
+// Button names in the order the row lays them out
+function phoneRowNames(row: ReturnType<typeof phoneRow>) {
+	return row
+		.map((item, index) => ({ item, index }))
+		.sort(
+			(a, b) =>
+				(a.item.orders[0] ?? 0) - (b.item.orders[0] ?? 0) || a.index - b.index,
+		)
+		.flatMap(({ item }) => item.names);
+}
+
+describe("an entry's row of buttons", () => {
+	test("an entry's row of buttons holds the read buttons first, and a news item without them starts with Comment", () => {
+		const paper = ownerEntry({
+			id: "arxiv:2601.00001",
+			type: "paper",
+			title: "A paper",
+		});
+		const paperRow = phoneRow(paper);
+		// One rule orders each item, so no rule's place in the file decides
+		for (const item of paperRow) expect(item.orders).toHaveLength(1);
+		expect(phoneRowNames(paperRow).slice(0, 3)).toEqual([
+			"Abstract",
+			"Paper",
+			"Comment",
+		]);
+		const news = ownerEntry({
+			id: "news:x",
+			type: "news",
+			title: "A news item",
+		});
+		const newsRow = phoneRow(news);
+		for (const item of newsRow) expect(item.orders).toHaveLength(1);
+		expect(phoneRowNames(newsRow)[0]).toBe("Comment");
+	});
 });
