@@ -38,7 +38,7 @@ import {
 import { createFeedFilter } from "./feed-filter.ts";
 import { createFeedbackBoard } from "./feedback-board.ts";
 import { refreshIcon } from "./icons.ts";
-import { createMonths, skippedWarning } from "./months.ts";
+import { createMonths, FIRST_DAYS, skippedWarning } from "./months.ts";
 import { notificationButton, showBadge, unreadToday } from "./notifications.ts";
 import { showSubjects } from "./openalex-lines.ts";
 import {
@@ -109,7 +109,12 @@ async function readSiteFile(path: string): Promise<unknown> {
 	return answer.json;
 }
 
-export async function start() {
+// allDrawn settles once the newest month's days are all drawn
+export type Drawn = { allDrawn: Promise<void> };
+
+const ALL_DRAWN: Drawn = { allDrawn: Promise.resolve() };
+
+export async function start(): Promise<Drawn> {
 	const main = document.getElementById("digests");
 	if (main === null) throw new Error("index.html has no #digests");
 	const failed = () => {
@@ -120,13 +125,16 @@ export async function start() {
 	// Status region comes first
 	startStatusRegion();
 	try {
-		await drawFromData(main, failed);
+		return await drawFromData(main, failed);
 	} finally {
 		main.removeAttribute("aria-busy");
 	}
 }
 
-async function drawFromData(main: HTMLElement, failed: () => void) {
+async function drawFromData(
+	main: HTMLElement,
+	failed: () => void,
+): Promise<Drawn> {
 	let ownerLoad: Promise<OwnerData | "refused" | null> = Promise.resolve(null);
 	let markedLoad: Promise<MarkedPaper[]> = Promise.resolve([]);
 	if (isOwnerPage()) ownerLoad = loadOwnerState();
@@ -137,7 +145,7 @@ async function drawFromData(main: HTMLElement, failed: () => void) {
 	if (answer.status === 200) index = readIndex(answer.json);
 	if (index === null) {
 		failed();
-		return;
+		return ALL_DRAWN;
 	}
 	const searchAnswer = await searchLoad;
 	let searchEntries =
@@ -157,20 +165,20 @@ async function drawFromData(main: HTMLElement, failed: () => void) {
 		} catch (error) {
 			console.error("Newest month not loaded:", error);
 			failed();
-			return;
+			return ALL_DRAWN;
 		}
 		olderMonthDays = days.filter((day) => day.month !== newestDay.month);
 	}
 	const ownerAnswer = await ownerLoad;
 	if (ownerAnswer === "refused" && signInAgainOnce(sessionStorage, location))
-		return;
+		return ALL_DRAWN;
 	const owner = ownerAnswer === "refused" ? null : ownerAnswer;
 	if (owner !== null) {
 		try {
 			sessionStorage.removeItem(SIGNED_IN_AGAIN);
 		} catch {}
 	}
-	render(
+	const drawn = render(
 		main,
 		lines,
 		olderMonthDays,
@@ -188,6 +196,7 @@ async function drawFromData(main: HTMLElement, failed: () => void) {
 		if (header === null) throw new Error("index.html has no #freshness");
 		header.append(status("warning", "Couldn't load your reading state"));
 	}
+	return drawn;
 }
 
 function render(
@@ -199,7 +208,7 @@ function render(
 	marked: { index: SiteIndex; papers: MarkedPaper[] },
 	wordsFiles: ReadonlyMap<string, string>,
 	searchEntries: SearchEntry[],
-) {
+): Drawn {
 	const header = document.getElementById("freshness");
 	if (header === null) throw new Error("index.html has no #freshness");
 	const heatmap = document.getElementById("heatmap");
@@ -215,7 +224,7 @@ function render(
 		if (warning) header.append(warning);
 		narrowPage();
 		main.append(el("p", { class: "empty" }, "No digests yet"));
-		return;
+		return ALL_DRAWN;
 	}
 
 	const today = jakartaToday(new Date());
@@ -340,22 +349,28 @@ function render(
 				if (owner === null && publicMarks.has(entry.id)) markKicker(article);
 				return article;
 			});
-	const { drawDays, fillMonth, showDayError, loadMonths } = createMonths(
-		model,
-		{
+	const { drawDays, fillMonth, drawLater, showDayError, loadMonths } =
+		createMonths(model, {
 			loadMonth: loadMonth,
 			dayEntries: dayEntries,
 			drawComments: (details) => board.drawIn(details),
 			collectContents: () => tracker.collect(),
 			redraw: redraw,
 			refilter: () => feedFilter.refresh(),
-		},
-	);
+			filterDay: (pair) => feedFilter.filterDay(pair),
+		});
 
-	drawDays(main, days, olderMonthDays);
+	// Rest of the month draws after the first paint
+	const laterDays: IndexDay[] = days.slice(FIRST_DAYS).map((day) => ({
+		date: day.date,
+		month: day.date.slice(0, 7),
+		entries: day.entries.map((entry) => ({ id: entry.id, type: entry.type })),
+	}));
+	laterDays.push(...olderMonthDays);
+	drawDays(main, days.slice(0, FIRST_DAYS), laterDays);
 
 	const { drawShelf } = createShelf(model, {
-		olderMonthDays: olderMonthDays,
+		laterDays: laterDays,
 		readState: readState,
 		loadMonth: loadMonth,
 		fillMonth: fillMonth,
@@ -565,4 +580,9 @@ function render(
 	if (refresh === null) throw new Error("index.html has no Refresh button");
 	refresh.append(refreshIcon());
 	refresh.addEventListener("click", () => refreshKeepingPlace(keepPlace));
+	return {
+		allDrawn: drawLater(days).catch((error) =>
+			console.error("The rest of the month not drawn:", error),
+		),
+	};
 }

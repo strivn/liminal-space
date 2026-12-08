@@ -64,14 +64,14 @@ export function shelfNode(
 }
 
 export type ShelfDeps = {
-	olderMonthDays: IndexDay[];
+	laterDays: IndexDay[];
 	readState: ReadState;
 	loadMonth: MonthLoader;
 	fillMonth: (month: string, monthLines: unknown[]) => void;
 };
 
 export function createShelf(model: PageModel, deps: ShelfDeps) {
-	const indexDays = new Map(deps.olderMonthDays.map((day) => [day.date, day]));
+	const indexDays = new Map(deps.laterDays.map((day) => [day.date, day]));
 	let shelf: HTMLElement | null = null;
 	let shelfOpen = false;
 	function shelfPapers() {
