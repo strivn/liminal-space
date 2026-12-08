@@ -1,7 +1,6 @@
 import { buildPushPayload, type VapidKeys } from "@block65/webcrypto-web-push";
 import { isJsonObject } from "../../shared/narrow.ts";
 import {
-	type NotifyKind,
 	type NotifyPayload,
 	REPLY_TEXT,
 	type ReplyOutcome,
@@ -13,31 +12,6 @@ import type {
 } from "../../shared/owner-protocol.ts";
 import { countOne, type QueryCost, runBatch } from "./d1.ts";
 import type { Env } from "./env.ts";
-
-export const DIGEST_LINES: string[] = [
-	"Fresh papers are in. They won't read themselves, sadly.",
-	"The scout was up before you. No pressure.",
-	"Today's research has arrived, still warm.",
-	"New papers. Your coffee and your conscience can split the job.",
-	"The digest is here, looking at you expectantly.",
-	"Another morning, another stack of things smarter than us.",
-	"Papers delivered. Pretending you didn't see this is also an option.",
-	"The scout brought gifts. Mostly PDFs.",
-	"Your reading list grew overnight. As it does.",
-	"Good morning. The abstracts have been waiting since dawn.",
-];
-export const REMINDER_LINES: string[] = [
-	"Not one abstract today. Bold strategy.",
-	"Your papers are starting to feel ignored.",
-	"The streak is watching. Quietly. Judging.",
-	"One abstract. That's all it asks.",
-	"Today's papers are still unread, in case you were wondering.",
-	"The heatmap has a blank square with your name on it.",
-	"Even skimming counts. Just saying.",
-	"The research didn't read itself. We checked.",
-	"Five minutes, one abstract, eternal smugness.",
-	"Tonight's square is still empty. No crown for that.",
-];
 
 export const MIDDAY_LINES: string[] = [
 	"Hey, I thought you wanted to read Liminal Space every morning?",
@@ -70,9 +44,22 @@ export const NIGHT_LINES: string[] = [
 
 export type ReminderKind = "midday" | "night";
 
+const SLOT_MINUTES = 15;
+const REMINDER_KINDS: ReminderKind[] = ["midday", "night"];
+// Stride is odd, so it visits every slot and moves each day
+const WINDOWS: Record<
+	ReminderKind,
+	{ first: number; last: number; stride: number }
+> = {
+	midday: { first: 13 * 60, last: 14 * 60 + 45, stride: 3 },
+	night: { first: 20 * 60, last: 23 * 60 + 45, stride: 7 },
+};
+
 // Minutes after Jakarta midnight
 export function reminderSlot(kind: ReminderKind, date: string): number {
-	throw new Error(`not built: ${kind} ${date}`);
+	const { first, last, stride } = WINDOWS[kind];
+	const slots = (last - first) / SLOT_MINUTES + 1;
+	return first + SLOT_MINUTES * ((dayNumber(date) * stride) % slots);
 }
 
 const MAX_SUBSCRIPTIONS = 4;
@@ -116,15 +103,19 @@ function isPushEndpoint(endpoint: string): boolean {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-export function lineOfDay(kind: NotifyKind, date: string): string {
-	let lines = REMINDER_LINES;
-	if (kind === "digest") {
-		lines = DIGEST_LINES;
-	}
+function dayNumber(date: string): number {
 	const day = Math.floor(Date.parse(`${date}T00:00:00Z`) / DAY_MS);
-	const line = lines[day % lines.length];
-	if (line === undefined) {
+	if (Number.isNaN(day)) {
 		throw new Error(`"${date}" is not a date`);
+	}
+	return day;
+}
+
+function reminderLine(kind: ReminderKind, date: string): string {
+	const lines = kind === "midday" ? MIDDAY_LINES : NIGHT_LINES;
+	const line = lines[dayNumber(date) % lines.length];
+	if (line === undefined) {
+		throw new Error(`no ${kind} lines`);
 	}
 	return line;
 }
@@ -192,8 +183,6 @@ export async function savePushSubscription(
 	return new Response(null, { status: 204 });
 }
 
-const DIGEST_HOUR = 8;
-const REMINDER_HOUR = 20;
 const JAKARTA_OFFSET_MS = 7 * 60 * 60 * 1000;
 const PUSH_TIMEOUT_MS = 5000;
 const PUSH_TTL_SECONDS = 4 * 60 * 60;
@@ -278,7 +267,7 @@ async function sendTo(
 }
 
 type NotifyLog = {
-	notify: NotifyKind;
+	notify: ReminderKind;
 	date: string;
 	outcome: "sent" | "skipped";
 	reason?: string;
@@ -292,21 +281,17 @@ type NotifyLog = {
 };
 
 function skipReason(
-	kind: NotifyKind,
 	sent: number,
-	today: { entries: number; papers: number },
+	papers: number,
 	readToday: number,
 ): string | null {
 	if (sent > 0) {
 		return "already sent today";
 	}
-	if (kind === "digest" && today.entries === 0) {
-		return "no digest today";
-	}
-	if (kind === "reminder" && today.papers === 0) {
+	if (papers === 0) {
 		return "no papers today";
 	}
-	if (kind === "reminder" && readToday > 0) {
+	if (readToday > 0) {
 		return "a paper was read today";
 	}
 	return null;
@@ -315,12 +300,12 @@ function skipReason(
 export async function runNotifications(now: Date, env: Env): Promise<void> {
 	const jakarta = new Date(now.getTime() + JAKARTA_OFFSET_MS);
 	const date = jakarta.toISOString().slice(0, 10);
-	let kind: NotifyKind;
-	if (jakarta.getUTCHours() === DIGEST_HOUR) {
-		kind = "digest";
-	} else if (jakarta.getUTCHours() === REMINDER_HOUR) {
-		kind = "reminder";
-	} else {
+	const minute = jakarta.getUTCHours() * 60 + jakarta.getUTCMinutes();
+	const kind = REMINDER_KINDS.find(
+		(each) =>
+			reminderSlot(each, date) <= minute && minute <= WINDOWS[each].last,
+	);
+	if (kind === undefined) {
 		return;
 	}
 	const log: NotifyLog = {
@@ -348,7 +333,7 @@ export async function runNotifications(now: Date, env: Env): Promise<void> {
 }
 
 async function sendNotification(
-	kind: NotifyKind,
+	kind: ReminderKind,
 	date: string,
 	env: Env,
 	log: NotifyLog,
@@ -365,8 +350,7 @@ async function sendNotification(
 				"SELECT COUNT(*) AS sent FROM notification_sends WHERE kind = ? AND date = ?",
 			).bind(kind, date),
 			env.DB.prepare(
-				"SELECT COUNT(*) AS entries, " +
-					"COALESCE(SUM(json_extract(e.json, '$.type') = 'paper'), 0) AS papers, " +
+				"SELECT COALESCE(SUM(json_extract(e.json, '$.type') = 'paper'), 0) AS papers, " +
 					"COALESCE(SUM(json_extract(e.json, '$.type') = 'paper' AND r.entry_id IS NULL), 0) AS unread " +
 					"FROM entries e LEFT JOIN read_state r ON r.entry_id = e.id WHERE e.date = ?",
 			).bind(date),
@@ -377,15 +361,10 @@ async function sendNotification(
 		],
 		count,
 	);
-	const today = {
-		entries: numberIn(todayAnswer?.results[0], "entries"),
-		papers: numberIn(todayAnswer?.results[0], "papers"),
-	};
 	const unread = numberIn(todayAnswer?.results[0], "unread");
 	const skip = skipReason(
-		kind,
 		numberIn(sentAnswer?.results[0], "sent"),
-		today,
+		numberIn(todayAnswer?.results[0], "papers"),
 		numberIn(readAnswer?.results[0], "read"),
 	);
 	if (skip !== null) {
@@ -423,7 +402,7 @@ async function sendNotification(
 
 	const payload: NotifyPayload = {
 		kind: kind,
-		line: lineOfDay(kind, date),
+		line: reminderLine(kind, date),
 		badge: unread,
 	};
 	const vapid: VapidKeys = {

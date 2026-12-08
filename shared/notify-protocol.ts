@@ -1,6 +1,6 @@
 import { isJsonObject } from "./narrow.ts";
 
-export type NotifyKind = "digest" | "reminder";
+export type NotifyKind = "midday" | "night";
 export type NotifyPayload = { kind: NotifyKind; line: string; badge: number };
 export type ReplyPayload = { kind: "reply"; line: string; entryId: string };
 export const NOTIFY_TITLE = "Liminal Space";
@@ -19,7 +19,7 @@ export function notifyPayloadOf(
 		return { kind: "reply", line: data.line, entryId: data.entryId };
 	}
 	if (
-		(data.kind !== "digest" && data.kind !== "reminder") ||
+		(data.kind !== "midday" && data.kind !== "night") ||
 		typeof data.badge !== "number" ||
 		!Number.isInteger(data.badge) ||
 		data.badge < 0
