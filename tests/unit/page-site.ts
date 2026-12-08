@@ -192,9 +192,15 @@ function recordListeners() {
 	}
 }
 
+// firstPaint: return before the newest month's later days are drawn
 export async function openPage(
 	site: FakeSite,
-	options: { owner?: boolean; hash?: string; narrow?: boolean } = {},
+	options: {
+		owner?: boolean;
+		hash?: string;
+		narrow?: boolean;
+		firstPaint?: boolean;
+	} = {},
 ) {
 	const body = INDEX_HTML.slice(
 		INDEX_HTML.indexOf("<body>") + 6,
@@ -206,7 +212,8 @@ export async function openPage(
 	stubBrowser(options.narrow !== true);
 	serve(site);
 	recordListeners();
-	await start();
+	const drawn = await start();
+	if (options.firstPaint !== true) await drawn.allDrawn;
 }
 
 export function texts(selector: string) {

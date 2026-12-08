@@ -7,7 +7,7 @@ export type PermalinkDeps = {
 	loadMonth: MonthLoader;
 	isShown: (id: string) => boolean;
 	showDay: (date: string) => void;
-	fillMonth: (month: string, monthLines: unknown[]) => void;
+	fillMonth: (month: string, monthLines: unknown[], asked?: OlderDay) => void;
 	showDayError: (pair: OlderDay) => void;
 	openComments: (entryId: string) => void;
 };
@@ -49,7 +49,7 @@ export function createPermalinks(model: PageModel, deps: PermalinkDeps) {
 			.loadMonth(pair.month)
 			.then(
 				(monthLines) => {
-					deps.fillMonth(pair.month, monthLines);
+					deps.fillMonth(pair.month, monthLines, pair);
 					openPermalink();
 					openRequestedComments(deps);
 				},

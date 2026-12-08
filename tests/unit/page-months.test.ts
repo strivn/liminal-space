@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { itemCount, shortDayLabel } from "../../site/page/days.ts";
 import {
 	type FakeSite,
 	loadKatex,
@@ -297,13 +298,110 @@ test("a folded day's math is typeset when the day first unfolds", async () => {
 	);
 });
 
-test.todo(
-	"opening the page draws the newest 3 days first, and the rest of the newest month after the first paint",
-);
-test.todo(
-	"Contents and the heatmap list every day of the month before all of them are drawn",
-);
-test.todo("a permalink to a day not drawn yet opens on its entry");
-test.todo(
-	"keys that move between entries reach the days drawn after the first paint",
-);
+// Six days of one month, one paper each
+const SIX_DAYS = [16, 15, 14, 13, 12, 11].map((day, index) => ({
+	date: `2026-10-${day}`,
+	entries: [paperEntry(`2610.0000${index + 1}`, `Paper of the ${day}th`)],
+}));
+const SIX_DATES = SIX_DAYS.map((day) => day.date);
+
+function drawnDates() {
+	return [...document.querySelectorAll<HTMLElement>("#digests > [data-date]")]
+		.filter((day) => day.querySelector("article") !== null)
+		.map((day) => day.dataset.date);
+}
+
+function listedDates() {
+	return [
+		...document.querySelectorAll<HTMLElement>("#digests > [data-date]"),
+	].map((day) => day.dataset.date);
+}
+
+test("opening the page draws the newest 3 days first, and the rest of the newest month after the first paint", async () => {
+	const site = siteOf(SIX_DAYS);
+	await openPage(site, { firstPaint: true });
+	expect(listedDates()).toEqual(SIX_DATES);
+	expect(drawnDates()).toEqual(SIX_DATES.slice(0, 3));
+	await vi.waitFor(() => expect(drawnDates()).toEqual(SIX_DATES));
+	// One file serves the whole month
+	expect(
+		site.requested.filter((path) => path.startsWith("data/months/")),
+	).toEqual(["data/months/2026-10.json"]);
+});
+
+test("Contents and the heatmap list every day of the month before all of them are drawn", async () => {
+	const site = siteOf(SIX_DAYS);
+	site.owner = {
+		read: {},
+		tags: {},
+		comments: {},
+		feedback: {},
+		takeaways: {},
+	};
+	await openPage(site, { owner: true, firstPaint: true });
+	expect(drawnDates()).toEqual(SIX_DATES.slice(0, 3));
+	expect(texts(".contents__day")).toEqual(
+		SIX_DATES.slice(1).map(
+			(date) => `${shortDayLabel(date)} · ${itemCount(1)}`,
+		),
+	);
+	for (const date of SIX_DATES) {
+		const square = document.querySelector(`.heatmap__day[data-date="${date}"]`);
+		expect(square?.tagName, date).toBe("BUTTON");
+	}
+	await vi.waitFor(() => expect(drawnDates()).toEqual(SIX_DATES));
+});
+
+test("a permalink to a day not drawn yet opens on its entry", async () => {
+	const scrolled = vi.fn();
+	HTMLElement.prototype.scrollIntoView = scrolled;
+	try {
+		await openPage(siteOf(SIX_DAYS), {
+			hash: "#arxiv:2610.00006",
+			firstPaint: true,
+		});
+		await vi.waitFor(() => {
+			const entry = document.getElementById("arxiv:2610.00006");
+			expect(entry).not.toBeNull();
+			expect(scrolled.mock.contexts).toContain(entry);
+		});
+		expect(dayDetails("2026-10-11").open).toBe(true);
+		await vi.waitFor(() => expect(drawnDates()).toEqual(SIX_DATES));
+	} finally {
+		Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+	}
+});
+
+test("the days of the newest month drawn after the first paint stay folded", async () => {
+	await openPage(siteOf(SIX_DAYS), { firstPaint: true });
+	await vi.waitFor(() => expect(drawnDates()).toEqual(SIX_DATES));
+	expect(document.querySelectorAll("#digests > details.day")).toHaveLength(5);
+	expect(
+		document.querySelectorAll("#digests > details.day[open]"),
+	).toHaveLength(0);
+});
+
+test("keys that move between entries reach the days drawn after the first paint", async () => {
+	await openPage(siteOf(SIX_DAYS), { firstPaint: true });
+	await vi.waitFor(() => expect(drawnDates()).toEqual(SIX_DATES));
+	dayDetails("2026-10-13").open = true;
+	location.hash = "#arxiv:2610.00001";
+	await vi.waitFor(() =>
+		expect(texts('.contents a[aria-current="true"]')).toEqual([
+			"Paper of the 16th",
+		]),
+	);
+	const right = new KeyboardEvent("keydown", {
+		key: "ArrowRight",
+		bubbles: true,
+		cancelable: true,
+	});
+	document.body.dispatchEvent(right);
+	expect(right.defaultPrevented).toBe(true);
+	await vi.waitFor(() =>
+		expect(texts('.contents a[aria-current="true"]')).toEqual([
+			"Paper of the 13th",
+		]),
+	);
+	expect(location.hash).toBe("#arxiv:2610.00004");
+});
