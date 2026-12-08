@@ -296,3 +296,14 @@ test("a folded day's math is typeset when the day first unfolds", async () => {
 		expect(day.querySelector(".entry__title .katex")).not.toBeNull(),
 	);
 });
+
+test.todo(
+	"opening the page draws the newest 3 days first, and the rest of the newest month after the first paint",
+);
+test.todo(
+	"Contents and the heatmap list every day of the month before all of them are drawn",
+);
+test.todo("a permalink to a day not drawn yet opens on its entry");
+test.todo(
+	"keys that move between entries reach the days drawn after the first paint",
+);

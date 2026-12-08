@@ -24,3 +24,20 @@ Feature: Reading on a phone
   Scenario: A comment is written in a sheet at the bottom of the window
     When the owner types "Check the baseline." in a new comment on today's 2nd paper
     Then the comment box is in a sheet at the bottom of the window
+
+  Scenario: Reading a long month on the phone: read buttons first, the views back on scrolling up, Search in the bar's menu, and a closed PDF returns to its paper
+    Given the 19 days before today have 15 papers each
+    And 2 of today's papers are read to the Abstract
+    When the owner opens their page
+    Then today's papers show, and the row of buttons under today's 1st paper starts with Abstract and Paper
+    When the owner scrolls to today's 12th paper
+    And opens its PDF, and the page is loaded again on the way back
+    Then today's 12th paper is where it was in the window
+    When the owner scrolls up a little
+    Then Selected, Papers, News and Logs show above the bar with the last 7 days
+    When the owner scrolls down again
+    Then only the bar with the last 7 days is at the top of the window
+    When the owner opens the bar's menu and picks "read" in Search
+    Then Papers shows those 2 papers only
+    When the owner picks "any time" and "read or not" in the bar's menu and scrolls to the end of Papers
+    Then the oldest of the 20 days shows, with its 15 papers

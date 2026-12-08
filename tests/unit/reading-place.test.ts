@@ -161,6 +161,12 @@ describe("the reading place", () => {
 		expect(scrolled).toHaveBeenCalledWith(0, 700);
 	});
 
+	test.todo(
+		"the restored place keeps its entry under the bar while the page above it changes height, for the 3 seconds it is held",
+	);
+	test.todo(
+		"an address naming a view (#selected, #papers, #news, #logs) restores the saved place, as an address without one does",
+	);
 	test("a place older than 30 minutes is not restored", () => {
 		readAt(700);
 		comeBackAs("traverse");

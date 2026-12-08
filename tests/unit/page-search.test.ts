@@ -826,3 +826,10 @@ test("a page whose search file is not the search shape offers no topics, keyword
 	expect(document.querySelectorAll("main article")).toHaveLength(1);
 	expect(tallyText()).toBe("1 of 1 entries");
 });
+
+test.todo(
+	"on a phone, Search is drawn in the bar's menu above Contents and not above the papers, and a window with a mouse keeps it above the papers",
+);
+test.todo(
+	"a choice made in the bar's menu narrows Papers and News, and the menu shows the same sentence after it closes and opens again",
+);

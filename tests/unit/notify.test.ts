@@ -195,7 +195,6 @@ test("security: at most 4 subscriptions are kept with the oldest replaced first,
 
 // A Sunday, in Jakarta time
 const TODAY = "2026-09-27";
-const YESTERDAY = "2026-09-26";
 const jakarta = (date: string, time: string) =>
 	new Date(`${date}T${time}:00+07:00`);
 
@@ -379,156 +378,21 @@ test("privacy: the VAPID private key never appears in a response, a log line or 
 	}
 });
 
-function freshState() {
-	db = migratedDatabase();
-	pushService.requests.length = 0;
-}
+test.todo(
+	"no notification goes out in the morning, whatever today's digest holds",
+);
 
-test("the digest notification goes out at 08:00 in Jakarta only when today's digest has entries", async () => {
-	type Case = {
-		what: string;
-		entries: [string, string[]][];
-		time: Date;
-		pushes: number;
-	};
-	const cases: Case[] = [
-		{
-			what: "today's digest at 08:00",
-			entries: [[TODAY, ["paper", "news"]]],
-			time: jakarta(TODAY, "08:00"),
-			pushes: 1,
-		},
-		{
-			what: "today's digest at 08:45, the hour's last run",
-			entries: [[TODAY, ["paper"]]],
-			time: jakarta(TODAY, "08:45"),
-			pushes: 1,
-		},
-		{
-			what: "a digest of news alone",
-			entries: [[TODAY, ["news"]]],
-			time: jakarta(TODAY, "08:00"),
-			pushes: 1,
-		},
-		{
-			what: "the newest digest is yesterday's",
-			entries: [[YESTERDAY, ["paper"]]],
-			time: jakarta(TODAY, "08:00"),
-			pushes: 0,
-		},
-		{
-			what: "no digest at all",
-			entries: [],
-			time: jakarta(TODAY, "08:00"),
-			pushes: 0,
-		},
-		{
-			what: "07:45",
-			entries: [[TODAY, ["paper"]]],
-			time: jakarta(TODAY, "07:45"),
-			pushes: 0,
-		},
-		{
-			what: "09:00",
-			entries: [[TODAY, ["paper"]]],
-			time: jakarta(TODAY, "09:00"),
-			pushes: 0,
-		},
-		{
-			what: "noon",
-			entries: [[TODAY, ["paper"]]],
-			time: jakarta(TODAY, "12:00"),
-			pushes: 0,
-		},
-	];
-	for (const each of cases) {
-		freshState();
-		for (const [date, types] of each.entries) addEntries(date, types);
-		subscribeDevice();
-		await cronAt(each.time);
-		assert.equal(
-			pushService.requests.length,
-			each.pushes,
-			`${each.what}: ${each.pushes} pushes`,
-		);
-	}
-});
+test.todo(
+	"the midday reminder goes out once, at a time picked from the date between 13:00 and 14:45 in Jakarta, only when today has papers and none was marked read that day",
+);
 
-test("the reminder goes out at 20:00 in Jakarta only when no paper was marked read that day in Jakarta", async () => {
-	type Setup = () => void;
-	const cases: { what: string; setup: Setup; time: Date; pushes: number }[] = [
-		{
-			what: "papers today, none read",
-			setup: () => addEntries(TODAY, ["paper", "paper"]),
-			time: jakarta(TODAY, "20:00"),
-			pushes: 1,
-		},
-		{
-			what: "a paper read today",
-			setup: () =>
-				markRead(addEntries(TODAY, ["paper", "paper"])[0] ?? "", TODAY),
-			time: jakarta(TODAY, "20:00"),
-			pushes: 0,
-		},
-		{
-			what: "a paper of an older day read today",
-			setup: () => {
-				addEntries(TODAY, ["paper"]);
-				markRead(addEntries(YESTERDAY, ["paper"])[0] ?? "", TODAY);
-			},
-			time: jakarta(TODAY, "20:00"),
-			pushes: 0,
-		},
-		{
-			what: "a paper read yesterday only",
-			setup: () => markRead(addEntries(TODAY, ["paper"])[0] ?? "", YESTERDAY),
-			time: jakarta(TODAY, "20:00"),
-			pushes: 1,
-		},
-		{
-			what: "only a news item read today",
-			setup: () =>
-				markRead(addEntries(TODAY, ["paper", "news"])[1] ?? "", TODAY),
-			time: jakarta(TODAY, "20:00"),
-			pushes: 1,
-		},
-		{
-			what: "a digest of news alone",
-			setup: () => addEntries(TODAY, ["news"]),
-			time: jakarta(TODAY, "20:00"),
-			pushes: 0,
-		},
-		{
-			what: "no digest at all",
-			setup: () => {},
-			time: jakarta(TODAY, "20:00"),
-			pushes: 0,
-		},
-		{
-			what: "19:45",
-			setup: () => addEntries(TODAY, ["paper"]),
-			time: jakarta(TODAY, "19:45"),
-			pushes: 0,
-		},
-		{
-			what: "21:00",
-			setup: () => addEntries(TODAY, ["paper"]),
-			time: jakarta(TODAY, "21:00"),
-			pushes: 0,
-		},
-	];
-	for (const each of cases) {
-		freshState();
-		each.setup();
-		subscribeDevice();
-		await cronAt(each.time);
-		assert.equal(
-			pushService.requests.length,
-			each.pushes,
-			`${each.what}: ${each.pushes} pushes`,
-		);
-	}
-});
+test.todo(
+	"the night reminder goes out once, at a time picked from the date between 20:00 and 23:45 in Jakarta, only when today has papers and none was marked read that day",
+);
+
+test.todo(
+	"a reminder whose time came while no device was subscribed goes out at the next run inside its window, and never after the window ends",
+);
 
 test("limit: each notification goes out at most once a Jakarta day, even if the cron runs twice in that slot", async () => {
 	addEntries(TODAY, ["paper"]);
@@ -557,26 +421,9 @@ test("limit: each notification goes out at most once a Jakarta day, even if the 
 	);
 });
 
-test("the line of the day is picked from the date, so every device gets the same line that day", async () => {
-	const { lineOfDay, DIGEST_LINES } = await loadNotify();
-	addEntries(TODAY, ["paper"]);
-	const devices = [subscribeDevice(), subscribeDevice(), subscribeDevice()];
-	await cronAt(jakarta(TODAY, "08:00"));
-	const lines = devices.map(
-		(device) => (payloadsTo(device)[0] as { line: string }).line,
-	);
-	assert.equal(new Set(lines).size, 1, "every device got the same line");
-	assert.equal(lines[0], lineOfDay("digest", TODAY));
-
-	// Same date, same line
-	let before = lineOfDay("digest", "2026-09-01");
-	for (let day = 2; day <= DIGEST_LINES.length * 2; day++) {
-		const date = `2026-09-${String(day).padStart(2, "0")}`;
-		assert.equal(lineOfDay("digest", date), lineOfDay("digest", date));
-		assert.notEqual(lineOfDay("digest", date), before, date);
-		before = lineOfDay("digest", date);
-	}
-});
+test.todo(
+	"each reminder's line and time are picked from the date, so every device gets the same ones that day, and the next day differs",
+);
 
 test("a Worker without VAPID keys sends nothing and logs why, and sends the day's notification once the keys are set", async () => {
 	addEntries(TODAY, ["paper"]);

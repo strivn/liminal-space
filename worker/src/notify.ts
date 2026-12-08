@@ -39,6 +39,42 @@ export const REMINDER_LINES: string[] = [
 	"Tonight's square is still empty. No crown for that.",
 ];
 
+export const MIDDAY_LINES: string[] = [
+	"Hey, I thought you wanted to read Liminal Space every morning?",
+	"Half the day is gone and you have read zero papers. Did the morning papers scare you?",
+	"You said you wanted to break into AI research. Zero papers by now is a strange way to start.",
+	"Today's papers arrived hours ago. They are still waiting, and so is your research career.",
+	"You have had all morning to open one paper. Whatever excuse you are using, drop it and read the abstract.",
+	"Lunch is over and your reading count is still zero. Do not confuse thinking about research with doing it.",
+	"The field moves while you delay. Pick one paper from this morning and read the first page.",
+	"Still zero papers today. You are not too busy; you are just avoiding the hard part.",
+	"I thought you wanted to be in the room with real researchers. Start by reading what they wrote.",
+	"You asked for a curated list of papers, not a museum you never visit. Open one.",
+	"One paper takes twenty minutes. You have spent longer than that deciding not to start.",
+	"It is already afternoon. If you skip reading today, at least admit you chose something else.",
+];
+export const NIGHT_LINES: string[] = [
+	"Hey, I thought you wanted to break into research. If you don't even read one abstract a day, what's the plan?",
+	"Last call for today. Either open one paper now, or accept that today was a zero.",
+	"You had all day to read one paper. If you cannot manage one, rethink how badly you want this.",
+	"Almost bedtime and zero papers read. Nobody breaks into AI research on intentions alone.",
+	"The day is almost over and you skipped every paper on your list. Read one before midnight, or own the miss.",
+	"You are about to let a whole day pass without learning anything new. Open one paper before you sleep.",
+	"Another day where you wanted the result without doing the reading. Prove me wrong tonight.",
+	"Still nothing read today. At this rate you are collecting unread papers like souvenirs.",
+	"Tonight is your last chance to save today. Ten minutes on one paper beats a clean zero.",
+	"You told yourself you would read later. Later is now, and the list is still untouched.",
+	"Do not go to sleep with zero papers read and a head full of excuses. Pick one and read it.",
+	"Stop pretending you will catch up tomorrow. Tomorrow brings ten more.",
+];
+
+export type ReminderKind = "midday" | "night";
+
+// Minutes after Jakarta midnight
+export function reminderSlot(kind: ReminderKind, date: string): number {
+	throw new Error(`not built: ${kind} ${date}`);
+}
+
 const MAX_SUBSCRIPTIONS = 4;
 const MAX_ENDPOINT_CHARS = 2048;
 const P256DH_PATTERN = /^[A-Za-z0-9_-]{87}$/;

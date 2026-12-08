@@ -512,3 +512,19 @@ test("a status notice sits above a phone's pinned action row in the stylesheet",
 	expect(pinnedRowZ).toBeDefined();
 	expect(noticeZ).toBeGreaterThan(pinnedRowZ as number);
 });
+
+describe("the views above the bar", () => {
+	test.todo(
+		"on a phone, the views show above the bar with the last 7 days when the page scrolls up, and hide when it scrolls down",
+	);
+	test.todo(
+		"the views stay hidden above the bar while the comment sheet or Contents is open",
+	);
+	test.todo("a window with a mouse never shows the views above the bar");
+});
+
+describe("an entry's row of buttons", () => {
+	test.todo(
+		"an entry's row of buttons holds the read buttons first, and a news item without them starts with Comment",
+	);
+});
