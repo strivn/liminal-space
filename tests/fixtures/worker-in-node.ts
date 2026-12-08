@@ -205,11 +205,11 @@ export type WorkerModule = {
 	};
 };
 
-// The Worker's notification module: the lines it can send, and the one it picks for a Jakarta date.
+// The Worker's notification module: the lines it can send, and the time it picks for a Jakarta date.
 export type NotifyModule = {
-	DIGEST_LINES: string[];
-	REMINDER_LINES: string[];
-	lineOfDay(kind: "digest" | "reminder", date: string): string;
+	MIDDAY_LINES: string[];
+	NIGHT_LINES: string[];
+	reminderSlot(kind: "midday" | "night", date: string): number;
 };
 
 export async function loadNotify(): Promise<NotifyModule> {
