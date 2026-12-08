@@ -559,7 +559,7 @@ function render(
 			Number.parseFloat(getComputedStyle(phoneBar).top) + phoneBar.offsetHeight
 		);
 	};
-	restoreReadingPlace(barBottom(), isEntryAddress(location.hash), Date.now());
+	restoreReadingPlace(barBottom, isEntryAddress(location.hash), Date.now());
 	const keepPlace = startSavingPlace(main, barBottom);
 	const refresh = phoneBar.querySelector<HTMLElement>(".phone-bar__refresh");
 	if (refresh === null) throw new Error("index.html has no Refresh button");

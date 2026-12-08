@@ -161,14 +161,14 @@ describe("the reading place", () => {
 	test("coming back from a link restores the place", () => {
 		readAt(700);
 		comeBackAs("traverse");
-		expect(restoreReadingPlace(BAR, false, Date.now())).toBe(true);
+		expect(restoreReadingPlace(() => BAR, false, Date.now())).toBe(true);
 		expect(scrolled).toHaveBeenCalledWith(0, 700);
 	});
 
 	test("opening the app again restores the place", () => {
 		readAt(700);
 		comeBackAs("push");
-		expect(restoreReadingPlace(BAR, false, Date.now())).toBe(true);
+		expect(restoreReadingPlace(() => BAR, false, Date.now())).toBe(true);
 		expect(scrolled).toHaveBeenCalledWith(0, 700);
 	});
 
@@ -178,28 +178,28 @@ describe("the reading place", () => {
 		refreshKeepingPlace(keepPlace, reload);
 		expect(reload).toHaveBeenCalledOnce();
 		comeBackAs("reload");
-		expect(restoreReadingPlace(BAR, false, Date.now())).toBe(true);
+		expect(restoreReadingPlace(() => BAR, false, Date.now())).toBe(true);
 		expect(scrolled).toHaveBeenCalledWith(0, 700);
 	});
 
 	test("a plain reload starts at the top", () => {
 		readAt(700);
 		comeBackAs("reload");
-		expect(restoreReadingPlace(BAR, false, Date.now())).toBe(false);
+		expect(restoreReadingPlace(() => BAR, false, Date.now())).toBe(false);
 		expect(scrolled).not.toHaveBeenCalled();
 	});
 
 	test("opening a permalink goes to its entry, not the saved place", () => {
 		readAt(700);
 		comeBackAs("navigate");
-		expect(restoreReadingPlace(BAR, true, Date.now())).toBe(false);
+		expect(restoreReadingPlace(() => BAR, true, Date.now())).toBe(false);
 		expect(scrolled).not.toHaveBeenCalled();
 	});
 
 	test("going Back restores the reading place even when the address holds an entry's permalink", () => {
 		readAt(700);
 		comeBackAs("traverse");
-		expect(restoreReadingPlace(BAR, true, Date.now())).toBe(true);
+		expect(restoreReadingPlace(() => BAR, true, Date.now())).toBe(true);
 		expect(scrolled).toHaveBeenCalledWith(0, 700);
 	});
 
@@ -207,7 +207,7 @@ describe("the reading place", () => {
 		readAt(700);
 		comeBackAs("traverse");
 		vi.stubGlobal("ResizeObserver", StandInResizeObserver);
-		expect(restoreReadingPlace(BAR, false, Date.now())).toBe(true);
+		expect(restoreReadingPlace(() => BAR, false, Date.now())).toBe(true);
 		const saved = entryUnderBar("b");
 		expect(saved).toBe(236);
 		// Page above loses 500 px
@@ -226,7 +226,7 @@ describe("the reading place", () => {
 			history.replaceState(null, "", `/${hash}`);
 			scrolled.mockClear();
 			const restored = restoreReadingPlace(
-				BAR,
+				() => BAR,
 				isEntryAddress(location.hash),
 				Date.now(),
 			);
@@ -235,7 +235,7 @@ describe("the reading place", () => {
 		}
 		history.replaceState(null, "", "/#arxiv:2610.00001");
 		expect(
-			restoreReadingPlace(BAR, isEntryAddress(location.hash), Date.now()),
+			restoreReadingPlace(() => BAR, isEntryAddress(location.hash), Date.now()),
 		).toBe(false);
 	});
 
@@ -243,15 +243,15 @@ describe("the reading place", () => {
 		readAt(700);
 		comeBackAs("traverse");
 		const later = Date.now() + PLACE_MAX_AGE_MS;
-		expect(restoreReadingPlace(BAR, false, later + 1)).toBe(false);
-		expect(restoreReadingPlace(BAR, false, later)).toBe(true);
+		expect(restoreReadingPlace(() => BAR, false, later + 1)).toBe(false);
+		expect(restoreReadingPlace(() => BAR, false, later)).toBe(true);
 	});
 
 	test("a place on an entry no longer on the page is not restored", () => {
 		savePlace(pageAt(700), BAR, Date.now());
 		openedAs("traverse");
 		pageAt(0, ["a", "c"]);
-		expect(restoreReadingPlace(BAR, false, Date.now())).toBe(false);
+		expect(restoreReadingPlace(() => BAR, false, Date.now())).toBe(false);
 		expect(scrolled).not.toHaveBeenCalled();
 	});
 
@@ -279,5 +279,5 @@ test("with the browser's storage blocked, no place is restored and the page stil
 	vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
 		throw new DOMException("blocked", "SecurityError");
 	});
-	expect(restoreReadingPlace(BAR, false, Date.now())).toBe(false);
+	expect(restoreReadingPlace(() => BAR, false, Date.now())).toBe(false);
 });

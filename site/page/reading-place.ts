@@ -152,16 +152,19 @@ function takeRefreshMark(): boolean {
 	}
 }
 
-function placeTarget(place: ReadingPlace, barBottom: number): number | null {
+function placeTarget(
+	place: ReadingPlace,
+	barBottom: () => number,
+): number | null {
 	const entry = document.getElementById(place.entryId);
 	if (entry === null) return null;
 	const box = entry.getBoundingClientRect();
 	if (box.height === 0) return null;
-	return placeScrollTop(place, box.top, window.scrollY, barBottom);
+	return placeScrollTop(place, box.top, window.scrollY, barBottom());
 }
 
 export function restoreReadingPlace(
-	barBottom: number,
+	barBottom: () => number,
 	hasPermalink: boolean,
 	now: number,
 ): boolean {
@@ -185,7 +188,7 @@ export function restoreReadingPlace(
 
 const HOLD_MS = 3000;
 
-function holdPlace(place: ReadingPlace, barBottom: number): void {
+function holdPlace(place: ReadingPlace, barBottom: () => number): void {
 	if (typeof ResizeObserver === "undefined") return;
 	const observer = new ResizeObserver(() => {
 		const target = placeTarget(place, barBottom);
