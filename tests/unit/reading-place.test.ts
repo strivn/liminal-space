@@ -80,10 +80,10 @@ function pageAboveShrinksBy(pixels: number) {
 	for (const watcher of watchers) if (watcher.watching) watcher.callback();
 }
 
-function entryUnderBar(id: string) {
+function entryUnderBar(id: string, barBottom = BAR) {
 	const box = entriesAt(view.scrollY).find((entry) => entry.id === id);
 	if (box === undefined) throw new Error(`no entry ${id}`);
-	return BAR - box.top;
+	return barBottom - box.top;
 }
 
 function openedAs(navigationType: string) {
@@ -217,6 +217,19 @@ describe("the reading place", () => {
 		// Released: the page is left alone
 		pageAboveShrinksBy(300);
 		expect(entryUnderBar("b")).toBe(saved + 300);
+	});
+
+	test("the restored place stays under the bar when the bar's bottom changes while it is held", () => {
+		readAt(700);
+		comeBackAs("traverse");
+		vi.stubGlobal("ResizeObserver", StandInResizeObserver);
+		let barBottom = BAR;
+		expect(restoreReadingPlace(() => barBottom, false, Date.now())).toBe(true);
+		const saved = entryUnderBar("b", barBottom);
+		// The bar grows a row while the page above shrinks
+		barBottom = BAR + 44;
+		pageAboveShrinksBy(100);
+		expect(entryUnderBar("b", barBottom)).toBe(saved);
 	});
 
 	test("an address naming a view (#selected, #papers, #news, #logs) restores the saved place, as an address without one does", () => {
