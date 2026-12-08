@@ -37,7 +37,7 @@ Feature: Reading on a phone
     Then Selected, Papers, News and Logs show above the bar with the last 7 days
     When the owner scrolls down again
     Then only the bar with the last 7 days is at the top of the window
-    When the owner opens the bar's menu and picks "read" in Search
+    When the owner opens the bar's menu and picks "abstract read" in Search
     Then Papers shows those 2 papers only
     When the owner picks "any time" and "read or not" in the bar's menu and scrolls to the end of Papers
     Then the oldest of the 20 days shows, with its 15 papers
