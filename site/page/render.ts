@@ -52,7 +52,7 @@ import {
 } from "./owner.ts";
 import { heatmapData, type PageModel } from "./page-model.ts";
 import { createPermalinks } from "./permalinks.ts";
-import { PHONE_QUERY, startPhoneGestures } from "./phone.ts";
+import { PHONE_QUERY, searchInBarMenu, startPhoneGestures } from "./phone.ts";
 import { drawBarProgress, drawProgress } from "./progress.ts";
 import { createReadBoard } from "./read-board.ts";
 import {
@@ -486,6 +486,7 @@ function render(
 
 	const searchRoot = document.getElementById("search");
 	if (searchRoot === null) throw new Error("index.html has no #search");
+	searchInBarMenu(searchRoot, contents);
 	let shownNow: ReadonlySet<string> = new Set();
 	const feedFilter = createFeedFilter(
 		{
@@ -532,6 +533,7 @@ function render(
 			return;
 		const before = article.getBoundingClientRect().top;
 		search?.focusOn(subject);
+		if (window.matchMedia(PHONE_QUERY).matches) contents.open = true;
 		if (article.closest("[hidden]") !== null) return;
 		const moved = article.getBoundingClientRect().top - before;
 		if (moved !== 0) window.scrollBy(0, moved);

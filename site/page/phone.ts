@@ -25,6 +25,25 @@ export function isReadSwipe(
 	return Math.abs(dy) * 2 < Math.abs(dx);
 }
 
+// Search sits in the bar's menu on a phone
+export function searchInBarMenu(
+	search: HTMLElement,
+	contents: HTMLElement,
+): void {
+	const list = contents.querySelector(".contents__list");
+	const home = search.parentElement;
+	if (list === null || home === null)
+		throw new Error("Search has no place to move from or to");
+	const homeNext = search.nextElementSibling;
+	const phone = window.matchMedia(PHONE_QUERY);
+	const place = () => {
+		if (phone.matches) list.prepend(search);
+		else home.insertBefore(search, homeNext);
+	};
+	place();
+	phone.addEventListener("change", place);
+}
+
 const HOLD_MS = 500;
 const CLOSE_DISTANCE = 100;
 

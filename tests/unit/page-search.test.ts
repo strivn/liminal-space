@@ -9,7 +9,13 @@ import {
 	type Sentence,
 	startingSentence,
 } from "../../site/page/search.ts";
-import { openPage, paperEntry, releasePage, siteOf } from "./page-site.ts";
+import {
+	newsEntry,
+	openPage,
+	paperEntry,
+	releasePage,
+	siteOf,
+} from "./page-site.ts";
 
 const TODAY = "2026-11-26";
 const WIDE_QUERY = "(min-width: 1080px)";
@@ -827,9 +833,71 @@ test("a page whose search file is not the search shape offers no topics, keyword
 	expect(tallyText()).toBe("1 of 1 entries");
 });
 
-test.todo(
-	"on a phone, Search is drawn in the bar's menu above Contents and not above the papers, and a window with a mouse keeps it above the papers",
-);
-test.todo(
-	"a choice made in the bar's menu narrows Papers and News, and the menu shows the same sentence after it closes and opens again",
-);
+function twoDays() {
+	vi.useFakeTimers({ toFake: ["Date"] });
+	vi.setSystemTime(new Date("2026-09-27T05:00:00Z"));
+	return siteOf([
+		{
+			date: "2026-09-27",
+			entries: [
+				paperEntry("2609.00001", "P today"),
+				newsEntry("n1", "News today"),
+			],
+		},
+		{
+			date: "2026-09-26",
+			entries: [
+				paperEntry("2609.00002", "P yesterday"),
+				newsEntry("n2", "News yesterday"),
+			],
+		},
+	]);
+}
+const hiddenIds = () =>
+	[...document.querySelectorAll<HTMLElement>("main article")]
+		.filter((one) => one.closest("[hidden]") !== null)
+		.map((one) => one.id)
+		.sort();
+
+test("on a phone, Search is drawn in the bar's menu above Contents and not above the papers, and a window with a mouse keeps it above the papers", async () => {
+	await openPage(twoDays(), { phone: true });
+	const onPhone = document.getElementById("search") as HTMLElement;
+	expect(onPhone.closest(".phone-bar .contents__list")).not.toBeNull();
+	const newest = document.querySelector(".contents__newest") as Element;
+	expect(onPhone.compareDocumentPosition(newest)).toBe(
+		Node.DOCUMENT_POSITION_FOLLOWING,
+	);
+	expect(document.querySelector(".sidebar > #search")).toBeNull();
+
+	releasePage();
+	await openPage(twoDays());
+	expect(document.querySelector(".sidebar > #search")).not.toBeNull();
+	expect(document.querySelector(".contents__list #search")).toBeNull();
+});
+
+test("a choice made in the bar's menu narrows Papers and News, and the menu shows the same sentence after it closes and opens again", async () => {
+	await openPage(twoDays(), { phone: true, hash: "#papers" });
+	const menu = document.querySelector(".contents__box") as HTMLDetailsElement;
+	menu.open = true;
+	expect(hiddenIds()).toEqual(["news:n1", "news:n2"]);
+
+	blank("time").click();
+	word("today").click();
+	expect(hiddenIds()).toEqual(["arxiv:2609.00002", "news:n1", "news:n2"]);
+
+	location.hash = "#news";
+	await vi.waitFor(() =>
+		expect(hiddenIds()).toEqual([
+			"arxiv:2609.00001",
+			"arxiv:2609.00002",
+			"news:n2",
+		]),
+	);
+
+	menu.open = false;
+	menu.open = true;
+	expect(menu.contains(document.getElementById("search"))).toBe(true);
+	expect(sentenceText()).toBe(
+		"Show me everything about any subject from any venue, today.",
+	);
+});
