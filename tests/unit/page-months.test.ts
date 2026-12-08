@@ -387,10 +387,11 @@ test("keys that move between entries reach the days drawn after the first paint"
 	dayDetails("2026-10-13").open = true;
 	location.hash = "#arxiv:2610.00001";
 	await vi.waitFor(() =>
-		expect(texts('.contents a[aria-current="true"]')).toEqual([
-			"Paper of the 16th",
-		]),
+		expect(document.getElementById("digests")?.hidden).toBe(false),
 	);
+	expect(texts('.contents a[aria-current="true"]')).toEqual([
+		"Paper of the 16th",
+	]);
 	const right = new KeyboardEvent("keydown", {
 		key: "ArrowRight",
 		bubbles: true,
