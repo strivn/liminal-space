@@ -356,7 +356,7 @@
 	.entry__rail-col:last-child > :nth-child(1) {
 		order: 2;
 	}
-	.entry__rail-col:first-child > :nth-child(2) {
+	.entry__rail-col:first-child > :nth-child(2):not(:has(> [data-depth])) {
 		order: 3;
 	}
 	.entry__rail-col:last-child > :nth-child(2) {
@@ -367,6 +367,9 @@
 	}
 	.entry__rail-col:first-child > :nth-child(4) {
 		order: 6;
+	}
+	.entry__rail-col:first-child > .entry__rail-group:has(> [data-depth]) {
+		order: 0;
 	}
 	.entry__rail-group {
 		flex: none;

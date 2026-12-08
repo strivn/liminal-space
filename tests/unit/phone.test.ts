@@ -8,6 +8,7 @@ import {
 	PHONE_QUERY,
 	startPhoneGestures,
 } from "../../site/page/phone.ts";
+import { ownerEntry } from "./owner-entry.ts";
 
 describe("the measures", () => {
 	test.each([
@@ -523,8 +524,58 @@ describe("the views above the bar", () => {
 	test.todo("a window with a mouse never shows the views above the bar");
 });
 
-describe("an entry's row of buttons", () => {
-	test.todo(
-		"an entry's row of buttons holds the read buttons first, and a news item without them starts with Comment",
+// Each item of the row with the orders phone.css gives it
+function phoneRow(article: Element) {
+	const css = readFileSync(
+		resolve(process.cwd(), "site/style/phone.css"),
+		"utf8",
+	).replace(/\/\*[\s\S]*?\*\//g, "");
+	const rules = [...css.matchAll(/([^{}]+)\{\s*order:\s*(-?\d+);\s*\}/g)].map(
+		(rule) => ({ selector: (rule[1] ?? "").trim(), order: Number(rule[2]) }),
 	);
+	return [...article.querySelectorAll(".entry__rail-col > *")].map((item) => ({
+		orders: rules
+			.filter((rule) => item.matches(rule.selector))
+			.map((rule) => rule.order),
+		names: [item, ...item.querySelectorAll("*")]
+			.filter((node) => node.matches("button[aria-label], a[aria-label]"))
+			.map((node) => node.getAttribute("aria-label")),
+	}));
+}
+
+// Button names in the order the row lays them out
+function phoneRowNames(row: ReturnType<typeof phoneRow>) {
+	return row
+		.map((item, index) => ({ item, index }))
+		.sort(
+			(a, b) =>
+				(a.item.orders[0] ?? 0) - (b.item.orders[0] ?? 0) || a.index - b.index,
+		)
+		.flatMap(({ item }) => item.names);
+}
+
+describe("an entry's row of buttons", () => {
+	test("an entry's row of buttons holds the read buttons first, and a news item without them starts with Comment", () => {
+		const paper = ownerEntry({
+			id: "arxiv:2601.00001",
+			type: "paper",
+			title: "A paper",
+		});
+		const paperRow = phoneRow(paper);
+		// One rule orders each item, so no rule's place in the file decides
+		for (const item of paperRow) expect(item.orders).toHaveLength(1);
+		expect(phoneRowNames(paperRow).slice(0, 3)).toEqual([
+			"Abstract",
+			"Paper",
+			"Comment",
+		]);
+		const news = ownerEntry({
+			id: "news:x",
+			type: "news",
+			title: "A news item",
+		});
+		const newsRow = phoneRow(news);
+		for (const item of newsRow) expect(item.orders).toHaveLength(1);
+		expect(phoneRowNames(newsRow)[0]).toBe("Comment");
+	});
 });
