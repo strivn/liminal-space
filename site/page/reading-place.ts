@@ -152,6 +152,14 @@ function takeRefreshMark(): boolean {
 	}
 }
 
+function placeTarget(place: ReadingPlace, barBottom: number): number | null {
+	const entry = document.getElementById(place.entryId);
+	if (entry === null) return null;
+	const box = entry.getBoundingClientRect();
+	if (box.height === 0) return null;
+	return placeScrollTop(place, box.top, window.scrollY, barBottom);
+}
+
 export function restoreReadingPlace(
 	barBottom: number,
 	hasPermalink: boolean,
@@ -168,22 +176,21 @@ export function restoreReadingPlace(
 	if (!restoresPlace(navigationType, refreshAsked, hasPermalink, place, now))
 		return false;
 	if (place === null) return false;
-	const entry = document.getElementById(place.entryId);
-	if (entry === null) return false;
-	const box = entry.getBoundingClientRect();
-	if (box.height === 0) return false;
-	const target = placeScrollTop(place, box.top, window.scrollY, barBottom);
+	const target = placeTarget(place, barBottom);
+	if (target === null) return false;
 	window.scrollTo(0, target);
-	holdPlace(target);
+	holdPlace(place, barBottom);
 	return true;
 }
 
 const HOLD_MS = 3000;
 
-function holdPlace(target: number): void {
+function holdPlace(place: ReadingPlace, barBottom: number): void {
 	if (typeof ResizeObserver === "undefined") return;
 	const observer = new ResizeObserver(() => {
-		if (Math.abs(window.scrollY - target) > 1) window.scrollTo(0, target);
+		const target = placeTarget(place, barBottom);
+		if (target !== null && Math.abs(window.scrollY - target) > 1)
+			window.scrollTo(0, target);
 	});
 	const stop = new AbortController();
 	const release = () => {

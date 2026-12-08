@@ -32,6 +32,13 @@ export function feedViewOf(type: string): FeedView {
 	return type === "paper" || type === "report" ? "papers" : "news";
 }
 
+// A hash other than a view's names an entry
+export function isEntryAddress(hash: string): boolean {
+	const name = hash.slice(1);
+	if (name === "") return false;
+	return name !== "feed" && !Object.hasOwn(VIEW_NAMES, name);
+}
+
 export function openingView(hash: string, owner: boolean): View {
 	if (hash === "#selected") return "selected";
 	if (hash === "#logs") return owner ? "logs" : "selected";

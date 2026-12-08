@@ -8,7 +8,7 @@ import {
 } from "../../shared/site-data-shape.ts";
 import { checkDigests } from "./check.ts";
 import { createCommentBoard } from "./comment-board.ts";
-import { hashIds, renderContents, trackCurrent } from "./contents.ts";
+import { renderContents, trackCurrent } from "./contents.ts";
 import {
 	createMonthLoader,
 	fetchJson,
@@ -65,6 +65,7 @@ import { createSearch, notesOfThreads, type Search } from "./search.ts";
 import {
 	type FeedView,
 	feedViewOf,
+	isEntryAddress,
 	isFeedView,
 	type View,
 } from "./selected.ts";
@@ -558,7 +559,7 @@ function render(
 			Number.parseFloat(getComputedStyle(phoneBar).top) + phoneBar.offsetHeight
 		);
 	};
-	restoreReadingPlace(barBottom(), hashIds().length > 0, Date.now());
+	restoreReadingPlace(barBottom(), isEntryAddress(location.hash), Date.now());
 	const keepPlace = startSavingPlace(main, barBottom);
 	const refresh = phoneBar.querySelector<HTMLElement>(".phone-bar__refresh");
 	if (refresh === null) throw new Error("index.html has no Refresh button");
