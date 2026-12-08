@@ -60,14 +60,14 @@ afterEach(() => {
 
 describe("a link to an entry", () => {
 	test("in a month not loaded shows that day in the sentence, loads the month and draws it", async () => {
-		const { model } = pageWithOlderMonth();
+		const { model, olderDay } = pageWithOlderMonth();
 		const deps = depsFor(false);
 		location.hash = "#september-entry";
 		createPermalinks(model, deps).followPermalink();
 		await vi.waitFor(() => expect(deps.fillMonth).toHaveBeenCalledOnce());
 		expect(deps.showDay).toHaveBeenCalledWith(OLDER);
 		expect(deps.loadMonth).toHaveBeenCalledWith("2026-09");
-		expect(deps.fillMonth).toHaveBeenCalledWith("2026-09", []);
+		expect(deps.fillMonth).toHaveBeenCalledWith("2026-09", [], olderDay);
 	});
 
 	test("in a month not loaded draws it without changing the sentence when it already shows the entry", async () => {
