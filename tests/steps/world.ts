@@ -91,6 +91,8 @@ export type World = {
 	requested: string[];
 	// What "it" refers to
 	paper: Paper | null;
+	// Its top in the window
+	paperTop: number | null;
 	closers: (() => Promise<void>)[];
 	outsideImages: Map<string, Buffer>;
 };
@@ -375,6 +377,7 @@ export const test = base.extend<{ world: World }>({
 			windowHeight: viewport.height,
 			requested: [],
 			paper: null,
+			paperTop: null,
 			closers: [],
 			outsideImages: new Map(),
 		};

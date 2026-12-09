@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { vi } from "vitest";
 import type { IndexDay, SiteIndex } from "../../shared/site-data-shape.ts";
+import { PHONE_QUERY } from "../../site/page/phone.ts";
 import { start } from "../../site/page/render.ts";
 
 const INDEX_HTML = readFileSync(
@@ -115,14 +116,22 @@ function serve(site: FakeSite) {
 }
 
 // Stubs layout, mouse window
-export function stubBrowser(wide = false) {
+export function stubBrowser(wide = false, phone = false) {
 	vi.stubGlobal("matchMedia", (query: string) => ({
-		matches: wide && query.includes("min-width"),
+		matches:
+			(wide && query.includes("min-width")) || (phone && query === PHONE_QUERY),
 		media: query,
 		addEventListener: () => {},
 		removeEventListener: () => {},
 	}));
 	vi.stubGlobal("visualViewport", null);
+	vi.stubGlobal(
+		"IntersectionObserver",
+		class {
+			observe() {}
+			disconnect() {}
+		},
+	);
 	vi.stubGlobal(
 		"ResizeObserver",
 		class {
@@ -192,9 +201,16 @@ function recordListeners() {
 	}
 }
 
+// firstPaint: return before the newest month's later days are drawn
 export async function openPage(
 	site: FakeSite,
-	options: { owner?: boolean; hash?: string; narrow?: boolean } = {},
+	options: {
+		owner?: boolean;
+		hash?: string;
+		narrow?: boolean;
+		firstPaint?: boolean;
+		phone?: boolean;
+	} = {},
 ) {
 	const body = INDEX_HTML.slice(
 		INDEX_HTML.indexOf("<body>") + 6,
@@ -203,10 +219,14 @@ export async function openPage(
 	document.body.innerHTML = body;
 	const path = options.owner ? "/liminal-space/owner/" : "/liminal-space/";
 	history.replaceState(null, "", `${path}${options.hash ?? ""}`);
-	stubBrowser(options.narrow !== true);
+	stubBrowser(
+		options.narrow !== true && options.phone !== true,
+		options.phone === true,
+	);
 	serve(site);
 	recordListeners();
-	await start();
+	const drawn = await start();
+	if (options.firstPaint !== true) await drawn.allDrawn;
 }
 
 export function texts(selector: string) {

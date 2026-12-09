@@ -85,8 +85,8 @@ async function push(data: (() => unknown) | null): Promise<void> {
 }
 
 test('a push shows its line under the title "Liminal Space" and sets the badge to its number', async () => {
-	const line = "The scout was up before you. No pressure.";
-	await push(() => ({ kind: "digest", line: line, badge: 4 }));
+	const line = "One paper takes twenty minutes. Open one.";
+	await push(() => ({ kind: "midday", line: line, badge: 4 }));
 	assert.equal(shown.length, 1);
 	assert.equal(shown[0]?.title, "Liminal Space");
 	assert.equal(shown[0]?.options.body, line);
@@ -95,8 +95,8 @@ test('a push shows its line under the title "Liminal Space" and sets the badge t
 
 test("a push with the number 0 clears the badge", async () => {
 	await push(() => ({
-		kind: "reminder",
-		line: "One abstract. That's all it asks.",
+		kind: "night",
+		line: "Last call for today. Open one paper now.",
 		badge: 0,
 	}));
 	assert.equal(shown.length, 1);
@@ -108,7 +108,7 @@ test("a push whose payload can't be read still shows a notification, so iOS keep
 		() => {
 			throw new SyntaxError("not JSON");
 		},
-		() => ({ kind: "digest", line: 7, badge: "four" }),
+		() => ({ kind: "midday", line: 7, badge: "four" }),
 		() => "just text",
 	];
 	for (const data of [...unreadable, null]) {
