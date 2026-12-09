@@ -1129,6 +1129,33 @@ describe("a paper's versions", () => {
 		expect(hrefs(article)).toContain("https://arxiv.org/pdf/1706.03762");
 	});
 
+	test("on the owner's copy, a title whose published PDF is on a relay host opens the PDF route, and the public page keeps the direct link", () => {
+		const relayed = paper({
+			...ARXIV_PAPER,
+			camera_ready: PUBLISHED,
+			camera_ready_pdf:
+				"https://raw.githubusercontent.com/mlresearch/v202/main/assets/a23a/a23a.pdf",
+		});
+		const direct = paper({
+			...ARXIV_PAPER,
+			camera_ready: PUBLISHED,
+			camera_ready_pdf: PUBLISHED_PDF,
+		});
+		try {
+			history.replaceState(null, "", "/liminal-space/");
+			expect(titleHref(drawn(relayed))).toBe(
+				"https://raw.githubusercontent.com/mlresearch/v202/main/assets/a23a/a23a.pdf",
+			);
+			history.replaceState(null, "", "/liminal-space/owner/");
+			expect(titleHref(drawn(relayed))).toBe(
+				"../api/owner/pdf?id=arxiv%3A2601.00001",
+			);
+			expect(titleHref(drawn(direct))).toBe(PUBLISHED_PDF);
+		} finally {
+			history.replaceState(null, "", "/");
+		}
+	});
+
 	test("a paper with no published version opens its preprint's PDF and shows no conference mark", () => {
 		const article = drawn(paper(ARXIV_PAPER));
 		expect(titleHref(article)).toBe("https://arxiv.org/pdf/1706.03762");
