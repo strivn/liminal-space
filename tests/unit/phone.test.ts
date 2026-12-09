@@ -6,6 +6,7 @@ import {
 	isReadSwipe,
 	keyboardInset,
 	PHONE_QUERY,
+	placeLine,
 	startPhoneGestures,
 } from "../../site/page/phone.ts";
 import { ownerEntry } from "./owner-entry.ts";
@@ -589,6 +590,22 @@ describe("the views above the bar", () => {
 		scrollTo(400);
 		scrollTo(300);
 		expect(viewsShow()).toBe(false);
+	});
+
+	test("a place saved while the views show above the bar comes back at the same height in the window", () => {
+		const bar = document.createElement("div");
+		const views = document.createElement("nav");
+		Object.defineProperty(bar, "offsetHeight", { value: 56 });
+		Object.defineProperty(views, "offsetHeight", { value: 44 });
+		document.body.append(views, bar);
+		bar.style.top = "59px";
+		const hidden = placeLine(bar, views);
+		document.documentElement.classList.add("views-above");
+		bar.style.top = "103px";
+		const shown = placeLine(bar, views);
+		document.documentElement.classList.remove("views-above");
+		expect(hidden).toBe(115);
+		expect(shown).toBe(hidden);
 	});
 });
 

@@ -52,7 +52,12 @@ import {
 } from "./owner.ts";
 import { heatmapData, type PageModel } from "./page-model.ts";
 import { createPermalinks } from "./permalinks.ts";
-import { PHONE_QUERY, searchInBarMenu, startPhoneGestures } from "./phone.ts";
+import {
+	PHONE_QUERY,
+	placeLine,
+	searchInBarMenu,
+	startPhoneGestures,
+} from "./phone.ts";
 import { drawBarProgress, drawProgress } from "./progress.ts";
 import { createReadBoard } from "./read-board.ts";
 import {
@@ -570,11 +575,11 @@ function render(
 	if (owner !== null) refreshOnReturn(refreshState);
 	startStudy(main, wordsFiles, readSiteFile);
 	redraw();
+	const viewsNav = document.querySelector<HTMLElement>(".views-nav");
+	if (viewsNav === null) throw new Error("index.html has no .views-nav");
 	const barBottom = () => {
 		if (!window.matchMedia(PHONE_QUERY).matches) return 0;
-		return (
-			Number.parseFloat(getComputedStyle(phoneBar).top) + phoneBar.offsetHeight
-		);
+		return placeLine(phoneBar, viewsNav);
 	};
 	restoreReadingPlace(barBottom, isEntryAddress(location.hash), Date.now());
 	const keepPlace = startSavingPlace(main, barBottom);
