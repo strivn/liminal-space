@@ -1,0 +1,261 @@
+import assert from "node:assert/strict";
+import type { DatabaseSync } from "node:sqlite";
+import {
+	afterAll,
+	afterEach,
+	beforeAll,
+	beforeEach,
+	describe,
+	test,
+	vi,
+} from "vitest";
+import {
+	type Access,
+	loadWorker,
+	migratedDatabase,
+	ownerRequest,
+	SITE_ORIGIN,
+	startAccess,
+	workerEnv,
+} from "../fixtures/worker-in-node.ts";
+
+const PDF_ROUTE = "/liminal-space/api/owner/pdf";
+const PMLR_PDF =
+	"https://raw.githubusercontent.com/mlresearch/v202/main/assets/foo23a/foo23a.pdf";
+const FRONTIERS_PDF = "https://www.frontiersin.org/articles/10.3389/x/pdf";
+const PDF_BYTES = Buffer.from(`%PDF-1.7\n${"body ".repeat(2000)}%%EOF\n`);
+
+const realFetch = globalThis.fetch;
+
+type Upstream = (url: string) => Response | Promise<Response>;
+
+let access: Access;
+let worker: Awaited<ReturnType<typeof loadWorker>>;
+let db: DatabaseSync;
+let env: ReturnType<typeof workerEnv>;
+let asked: string[];
+let upstream: Upstream;
+
+beforeAll(async () => {
+	access = await startAccess();
+	worker = await loadWorker();
+});
+
+afterAll(async () => {
+	await access.close();
+});
+
+beforeEach(() => {
+	db = migratedDatabase();
+	env = workerEnv(access, db);
+	asked = [];
+	upstream = () => new Response("not stubbed", { status: 500 });
+	vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+		const url = input instanceof Request ? input.url : String(input);
+		if (url.startsWith(access.origin)) {
+			return realFetch(input, init);
+		}
+		asked.push(url);
+		return Promise.resolve(upstream(url));
+	});
+	vi.spyOn(console, "log").mockImplementation(() => {});
+});
+
+afterEach(() => {
+	vi.unstubAllGlobals();
+	vi.restoreAllMocks();
+});
+
+let seq = 0;
+function storePaper(id: string, extra: Record<string, unknown>) {
+	seq += 1;
+	const entry = { id: id, type: "paper", title: "A paper", ...extra };
+	db.prepare(
+		"INSERT INTO entries (id, date, seq, json, updated) VALUES (?, ?, ?, ?, ?)",
+	).run(id, "2026-12-01", seq, JSON.stringify(entry), "2026-12-01");
+}
+
+function pdfAnswer(
+	bytes: Buffer = PDF_BYTES,
+	headers: Record<string, string> = {},
+) {
+	return new Response(new Uint8Array(bytes), {
+		status: 200,
+		headers: {
+			"content-type": "application/octet-stream",
+			"content-disposition": "attachment",
+			...headers,
+		},
+	});
+}
+
+async function getPdf(query: string, as: { email: string | null } | null) {
+	const request = await ownerRequest(access, `${PDF_ROUTE}${query}`, {
+		method: "GET",
+		email: as === null ? null : as.email,
+	});
+	return worker.fetch(request, env);
+}
+
+const OWNER = { email: "owner@example.com" };
+
+function tableCounts(): Record<string, number> {
+	const counts: Record<string, number> = {};
+	for (const table of ["entries", "read_state", "tags", "threads"]) {
+		counts[table] = Number(
+			db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get()?.n,
+		);
+	}
+	return counts;
+}
+
+test("the owner's PDF route streams a stored published PDF from a relay host, labelled to show in the page", async () => {
+	storePaper("doi:10.1/a", { camera_ready_pdf: PMLR_PDF });
+	upstream = () => pdfAnswer();
+	const before = tableCounts();
+	const answer = await getPdf("?id=doi%3A10.1%2Fa", OWNER);
+	assert.equal(answer.status, 200);
+	assert.equal(answer.headers.get("Content-Type"), "application/pdf");
+	assert.equal(
+		answer.headers.get("Content-Disposition"),
+		'inline; filename="foo23a.pdf"',
+	);
+	assert.equal(answer.headers.get("X-Content-Type-Options"), "nosniff");
+	assert.match(answer.headers.get("Cache-Control") ?? "", /^private\b/);
+	assert.deepEqual(Buffer.from(await answer.arrayBuffer()), PDF_BYTES);
+	assert.deepEqual(asked, [PMLR_PDF]);
+	assert.deepEqual(tableCounts(), before);
+});
+
+describe("which address the route fetches", () => {
+	test("security: the PDF route takes a paper's id and fetches only that paper's stored published PDF, never an address from the request", async () => {
+		storePaper("doi:10.1/a", { camera_ready_pdf: PMLR_PDF });
+		storePaper("doi:10.1/b", {
+			camera_ready_pdf: FRONTIERS_PDF,
+			url: "https://www.frontiersin.org/other",
+		});
+		storePaper("doi:10.1/c", { url: "https://raw.githubusercontent.com/c" });
+		upstream = () => pdfAnswer();
+		const evil = encodeURIComponent(
+			"https://raw.githubusercontent.com/evil.pdf",
+		);
+
+		const withExtras = await getPdf(
+			`?id=doi%3A10.1%2Fa&url=${evil}&pdf=${evil}&camera_ready_pdf=${evil}`,
+			OWNER,
+		);
+		assert.equal(withExtras.status, 200);
+		assert.deepEqual(asked, [PMLR_PDF]);
+
+		asked.length = 0;
+		assert.equal((await getPdf(`?url=${evil}`, OWNER)).status, 400);
+		assert.equal((await getPdf(`?id=&url=${evil}`, OWNER)).status, 400);
+		assert.equal((await getPdf(`?id=${"x".repeat(2001)}`, OWNER)).status, 400);
+		assert.equal((await getPdf("?id=doi%3A10.1%2Fc", OWNER)).status, 404);
+		assert.deepEqual(asked, []);
+	});
+
+	test("security: the PDF route refuses a stored PDF on a host not on the relay list, and does not follow a redirect off https or to an unlisted host", async () => {
+		const refused = [
+			"https://evil.example.org/x.pdf",
+			"https://raw.githubusercontent.com.evil.example.org/x.pdf",
+			"https://evilraw.githubusercontent.com/x.pdf",
+			"http://raw.githubusercontent.com/x.pdf",
+			"https://user@raw.githubusercontent.com/x.pdf",
+			"https://raw.githubusercontent.com:8443/x.pdf",
+		];
+		for (const [index, address] of refused.entries()) {
+			storePaper(`doi:10.1/r${index}`, { camera_ready_pdf: address });
+		}
+		upstream = () => pdfAnswer();
+		for (const index of refused.keys()) {
+			const answer = await getPdf(`?id=doi%3A10.1%2Fr${index}`, OWNER);
+			assert.equal(answer.status, 403, refused[index]);
+		}
+		assert.deepEqual(asked, []);
+
+		storePaper("doi:10.1/redirect", { camera_ready_pdf: PMLR_PDF });
+		const offLimits = [
+			"http://raw.githubusercontent.com/x.pdf",
+			"https://evil.example.org/x.pdf",
+			"https://raw.githubusercontent.com.evil.example.org/x.pdf",
+		];
+		for (const target of offLimits) {
+			asked.length = 0;
+			upstream = (url) =>
+				url === PMLR_PDF
+					? new Response(null, { status: 302, headers: { location: target } })
+					: pdfAnswer();
+			const answer = await getPdf("?id=doi%3A10.1%2Fredirect", OWNER);
+			assert.equal(answer.status, 502, target);
+			assert.deepEqual(asked, [PMLR_PDF], target);
+		}
+
+		asked.length = 0;
+		upstream = (url) =>
+			url === PMLR_PDF
+				? new Response(null, {
+						status: 302,
+						headers: { location: FRONTIERS_PDF },
+					})
+				: pdfAnswer();
+		const onList = await getPdf("?id=doi%3A10.1%2Fredirect", OWNER);
+		assert.equal(onList.status, 200);
+		assert.deepEqual(asked, [PMLR_PDF, FRONTIERS_PDF]);
+
+		asked.length = 0;
+		upstream = (url) =>
+			new Response(null, { status: 302, headers: { location: `${url}?x` } });
+		assert.equal(
+			(await getPdf("?id=doi%3A10.1%2Fredirect", OWNER)).status,
+			502,
+		);
+		assert.ok(asked.length <= 5, `followed ${asked.length} redirects`);
+	});
+});
+
+test("security: the PDF route refuses a request without the owner's Access token", async () => {
+	storePaper("doi:10.1/a", { camera_ready_pdf: PMLR_PDF });
+	upstream = () => pdfAnswer();
+	const noToken = await getPdf("?id=doi%3A10.1%2Fa", null);
+	assert.equal(noToken.status, 403);
+	const otherPerson = await getPdf("?id=doi%3A10.1%2Fa", {
+		email: "someone@example.com",
+	});
+	assert.equal(otherPerson.status, 403);
+	const post = await worker.fetch(
+		new Request(`${SITE_ORIGIN}${PDF_ROUTE}?id=doi%3A10.1%2Fa`, {
+			method: "POST",
+		}),
+		env,
+	);
+	assert.equal(post.status, 405);
+	assert.deepEqual(asked, []);
+});
+
+test("the PDF route answers 404 for an unknown paper and 502 when the host's answer is not a PDF", async () => {
+	storePaper("doi:10.1/a", { camera_ready_pdf: PMLR_PDF });
+	storePaper("doi:10.1/none", {});
+	upstream = () => pdfAnswer();
+	assert.equal((await getPdf("?id=doi%3A10.1%2Funknown", OWNER)).status, 404);
+	assert.equal((await getPdf("?id=doi%3A10.1%2Fnone", OWNER)).status, 404);
+	assert.deepEqual(asked, []);
+
+	const notPdf: Response[] = [
+		new Response("<html>sign in</html>", {
+			status: 200,
+			headers: { "content-type": "text/html" },
+		}),
+		pdfAnswer(Buffer.from("<html>an octet-stream page</html>")),
+		new Response("gone", { status: 404 }),
+		new Response("down", { status: 503 }),
+	];
+	for (const answer of notPdf) {
+		upstream = () => answer;
+		assert.equal((await getPdf("?id=doi%3A10.1%2Fa", OWNER)).status, 502);
+	}
+	upstream = () => {
+		throw new TypeError("network down");
+	};
+	assert.equal((await getPdf("?id=doi%3A10.1%2Fa", OWNER)).status, 502);
+});
