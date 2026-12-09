@@ -93,6 +93,7 @@ function attach(parts: PhoneParts): () => void {
 	holdForNames(parts.main, signal);
 	holdForNames(pinnedRow, signal);
 	swipeToMarkRead(parts.main, signal);
+	openTitlesOverPage(signal);
 	const grip = contentsGrip(parts, signal);
 	dragToClose(
 		parts.sheetHandle,
@@ -108,6 +109,21 @@ function attach(parts: PhoneParts): () => void {
 		controller.abort();
 		grip.remove();
 	};
+}
+
+// The page stays loaded underneath
+function openTitlesOverPage(signal: AbortSignal) {
+	document.addEventListener(
+		"click",
+		(event) => {
+			if (!(event.target instanceof Element)) return;
+			const link = event.target.closest<HTMLAnchorElement>(".entry__title a");
+			if (link === null) return;
+			link.target = "_blank";
+			link.rel = "noopener";
+		},
+		{ capture: true, signal: signal },
+	);
 }
 
 const VIEWS_STEP = 16;

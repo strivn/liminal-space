@@ -366,6 +366,33 @@ describe("closing the sheet and the contents by dragging", () => {
 	});
 });
 
+describe("a paper's title", () => {
+	function tappedTitle(page: PhonePage) {
+		const title = document.createElement("h3");
+		title.className = "entry__title";
+		const link = document.createElement("a");
+		link.href = "https://example.org/paper.pdf";
+		title.append(link);
+		page.main.append(title);
+		document.addEventListener("click", (event) => event.preventDefault(), {
+			once: true,
+		});
+		link.click();
+		return link;
+	}
+
+	test("on a phone, a paper's title opens in a new tab over the page, and on a desktop window in the same tab", () => {
+		const page = phonePage();
+		start(page);
+		const onPhone = tappedTitle(page);
+		expect(onPhone.target).toBe("_blank");
+		expect(onPhone.rel).toBe("noopener");
+		becomePhone(false);
+		const onDesktop = tappedTitle(page);
+		expect(onDesktop.target).toBe("");
+	});
+});
+
 describe("the gestures switch on and off with the phone layout", () => {
 	test("on a desktop window nothing is attached: no grip, no hold, no swipe", () => {
 		vi.useFakeTimers();
