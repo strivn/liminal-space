@@ -15,6 +15,7 @@ import {
 	answerTags,
 	answerTakeaway,
 } from "./owner/handlers.ts";
+import { answerOwnerPdf } from "./owner/pdf.ts";
 import { answerPush } from "./push.ts";
 import { answerQueued, answerRequestUpdate, retryAdds } from "./requests.ts";
 import { refuse } from "./respond.ts";
@@ -68,6 +69,11 @@ const ROUTES: Route[] = [
 		path: "/liminal-space/api/owner/logs",
 		auth: "owner",
 		methods: { GET: { handler: answerOwnerLogs } },
+	},
+	{
+		path: "/liminal-space/api/owner/pdf",
+		auth: "owner",
+		methods: { GET: { handler: answerOwnerPdf } },
 	},
 	{
 		path: "/liminal-space/api/owner/takeaways",

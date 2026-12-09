@@ -3,12 +3,13 @@ import { hasText } from "../../shared/entry-checks.ts";
 import { isLabFigure } from "../../shared/lab-figures.ts";
 import { isJsonObject } from "../../shared/narrow.ts";
 import type { Depth } from "../../shared/owner-protocol.ts";
+import { isRelayPdfUrl } from "../../shared/pdf-relay.ts";
 import SOURCE_ICONS from "../icons/index.json" with { type: "json" };
 import PREPRINT_ICONS from "../icons/preprint-servers.json" with {
 	type: "json",
 };
 import type { CommentBoard, CommentView } from "./comment-board.ts";
-import { siteFile } from "./data.ts";
+import { isOwnerPage, siteFile } from "./data.ts";
 import {
 	dayCrowned,
 	heatCaption,
@@ -30,6 +31,7 @@ import {
 	showRailIcon,
 } from "./icons.ts";
 import { openAlexLines } from "./openalex-lines.ts";
+import { OWNER_API } from "./owner.ts";
 import type { StandoutBoard } from "./standout-board.ts";
 import { readCounts } from "./state.ts";
 import type { TagBoard } from "./tag-board.ts";
@@ -190,7 +192,13 @@ function preprintOf(entry: Entry) {
 export function titleLinksOf(entry: Entry) {
 	const url = safeUrl(entry.url);
 	if (entry.type !== "paper")
-		return { title: url, url: url, publishedPage: null, preprint: null };
+		return {
+			title: url,
+			direct: url,
+			url: url,
+			publishedPage: null,
+			preprint: null,
+		};
 	const publishedPage = publishedPageOf(entry);
 	const preprint = preprintOf(entry);
 	// Own links name the PDF
@@ -199,14 +207,24 @@ export function titleLinksOf(entry: Entry) {
 	const ownPdf = pdfLinkOf(entry);
 	const publishedPdf =
 		httpsUrl(entry.camera_ready_pdf) ?? (isPublishedItself ? ownPdf : null);
+	const direct =
+		publishedPdf ??
+		preprint?.pdf ??
+		ownPdf ??
+		publishedPage ??
+		preprint?.page ??
+		url;
+	let title = direct;
+	if (
+		isOwnerPage() &&
+		typeof entry.id === "string" &&
+		isRelayPdfUrl(entry.camera_ready_pdf)
+	) {
+		title = `${OWNER_API}pdf?id=${encodeURIComponent(entry.id)}`;
+	}
 	return {
-		title:
-			publishedPdf ??
-			preprint?.pdf ??
-			ownPdf ??
-			publishedPage ??
-			preprint?.page ??
-			url,
+		title: title,
+		direct: direct,
 		url: url,
 		publishedPage: publishedPage,
 		preprint: preprint,
@@ -319,7 +337,12 @@ export function renderEntry(
 ) {
 	const isPaper = entry.type === "paper";
 	// Skip a duplicate PDF link
-	const { publishedPage, preprint, title: titleUrl } = titleLinksOf(entry);
+	const {
+		publishedPage,
+		preprint,
+		title: titleUrl,
+		direct: directUrl,
+	} = titleLinksOf(entry);
 	// Authors and published date
 	let byline: HTMLElement | null = null;
 	const authors = (entry.authors || []).join(", ");
@@ -336,7 +359,7 @@ export function renderEntry(
 		if (!isJsonObject(link)) continue;
 		const linkUrl = safeUrl(link.url);
 		if (!linkUrl) continue;
-		if (linkUrl === titleUrl && link.label === "PDF") continue;
+		if (linkUrl === directUrl && link.label === "PDF") continue;
 		// Non-text labels become text
 		let label: string | null = null;
 		if (link.label !== null && link.label !== undefined)

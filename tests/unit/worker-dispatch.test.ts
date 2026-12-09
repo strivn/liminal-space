@@ -356,6 +356,7 @@ const POLICIES: Policy[] = [
 	postFrom("/liminal-space/mcp", "connector", UNAUTHORIZED),
 	ownerRead("state"),
 	ownerRead("logs"),
+	ownerRead("pdf"),
 	ownerChange("takeaways"),
 	ownerChange("read"),
 	ownerChange("tags"),
@@ -513,7 +514,7 @@ async function policyOf(path: string): Promise<Policy> {
 	return policy;
 }
 
-test("each of the 14 routes answers with the methods, the caller's token and the owner POST headers listed for it", async () => {
+test("each of the 15 routes answers with the methods, the caller's token and the owner POST headers listed for it", async () => {
 	const policies: Policy[] = [];
 	for (const each of POLICIES) {
 		policies.push(await policyOf(each.path));
