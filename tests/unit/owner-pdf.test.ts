@@ -27,7 +27,10 @@ const PDF_BYTES = Buffer.from(`%PDF-1.7\n${"body ".repeat(2000)}%%EOF\n`);
 
 const realFetch = globalThis.fetch;
 
-type Upstream = (url: string) => Response | Promise<Response>;
+type Upstream = (
+	url: string,
+	init?: RequestInit,
+) => Response | Promise<Response>;
 
 let access: Access;
 let worker: Awaited<ReturnType<typeof loadWorker>>;
@@ -56,9 +59,18 @@ beforeEach(() => {
 			return realFetch(input, init);
 		}
 		asked.push(url);
-		return Promise.resolve(upstream(url));
+		return Promise.resolve(upstream(url, init));
 	});
 	vi.spyOn(console, "log").mockImplementation(() => {});
+	// Node lacks the Workers stream
+	vi.stubGlobal(
+		"FixedLengthStream",
+		class extends TransformStream {
+			constructor(_length: number) {
+				super();
+			}
+		},
+	);
 });
 
 afterEach(() => {
@@ -89,12 +101,23 @@ function pdfAnswer(
 	});
 }
 
-async function getPdf(query: string, as: { email: string | null } | null) {
+async function getPdf(
+	query: string,
+	as: { email: string | null } | null,
+	headers: Record<string, string> = {},
+) {
 	const request = await ownerRequest(access, `${PDF_ROUTE}${query}`, {
 		method: "GET",
 		email: as === null ? null : as.email,
 	});
+	for (const [name, value] of Object.entries(headers)) {
+		request.headers.set(name, value);
+	}
 	return worker.fetch(request, env);
+}
+
+function rangeAsked(init?: RequestInit): string | null {
+	return new Headers(init?.headers).get("Range");
 }
 
 const OWNER = { email: "owner@example.com" };
@@ -258,4 +281,83 @@ test("the PDF route answers 404 for an unknown paper and 502 when the host's ans
 		throw new TypeError("network down");
 	};
 	assert.equal((await getPdf("?id=doi%3A10.1%2Fa", OWNER)).status, 502);
+});
+
+describe("opening a large PDF", () => {
+	test("the PDF route passes on the host's file size and says it serves parts of the file", async () => {
+		storePaper("doi:10.1/a", { camera_ready_pdf: PMLR_PDF });
+		upstream = () =>
+			pdfAnswer(PDF_BYTES, {
+				"content-length": String(PDF_BYTES.length),
+				"accept-ranges": "bytes",
+			});
+		const answer = await getPdf("?id=doi%3A10.1%2Fa", OWNER);
+		assert.equal(answer.status, 200);
+		assert.equal(
+			answer.headers.get("Content-Length"),
+			String(PDF_BYTES.length),
+		);
+		assert.equal(answer.headers.get("Accept-Ranges"), "bytes");
+		assert.deepEqual(Buffer.from(await answer.arrayBuffer()), PDF_BYTES);
+	});
+
+	test("a request for part of a PDF gets that part from the host, answered as 206 with its range", async () => {
+		storePaper("doi:10.1/a", { camera_ready_pdf: PMLR_PDF });
+		const part = PDF_BYTES.subarray(100, 200);
+		upstream = (_url, init) => {
+			assert.equal(rangeAsked(init), "bytes=100-199");
+			return new Response(new Uint8Array(part), {
+				status: 206,
+				headers: {
+					"content-type": "application/octet-stream",
+					"content-length": String(part.length),
+					"content-range": `bytes 100-199/${PDF_BYTES.length}`,
+				},
+			});
+		};
+		const answer = await getPdf("?id=doi%3A10.1%2Fa", OWNER, {
+			Range: "bytes=100-199",
+		});
+		assert.equal(answer.status, 206);
+		assert.equal(
+			answer.headers.get("Content-Range"),
+			`bytes 100-199/${PDF_BYTES.length}`,
+		);
+		assert.equal(answer.headers.get("Content-Type"), "application/pdf");
+		assert.deepEqual(Buffer.from(await answer.arrayBuffer()), part);
+	});
+
+	test("security: the PDF route sends the host only a well-formed byte range, and a part starting at the first byte must still start like a PDF", async () => {
+		storePaper("doi:10.1/a", { camera_ready_pdf: PMLR_PDF });
+		const ranges: (string | null)[] = [];
+		upstream = (_url, init) => {
+			ranges.push(rangeAsked(init));
+			return pdfAnswer();
+		};
+		for (const malformed of [
+			"bytes=0-1 X-Evil: 1",
+			"items=0-10",
+			"bytes=0-1,5-9",
+			"bytes=a-b",
+		]) {
+			const answer = await getPdf("?id=doi%3A10.1%2Fa", OWNER, {
+				Range: malformed,
+			});
+			assert.equal(answer.status, 200, malformed);
+		}
+		assert.deepEqual(ranges, [null, null, null, null]);
+
+		upstream = () =>
+			new Response("<html>a page</html>", {
+				status: 206,
+				headers: {
+					"content-type": "application/octet-stream",
+					"content-range": "bytes 0-18/19",
+				},
+			});
+		const fake = await getPdf("?id=doi%3A10.1%2Fa", OWNER, {
+			Range: "bytes=0-18",
+		});
+		assert.equal(fake.status, 502);
+	});
 });

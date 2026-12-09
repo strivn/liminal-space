@@ -9,6 +9,10 @@ const HOST_TIMEOUT_MS = 15_000;
 const PDF_MAGIC = "%PDF-";
 const PDF_TYPES = ["application/pdf", "application/octet-stream"];
 const DEFAULT_FILENAME = "paper.pdf";
+const EDGE_CACHE_SECONDS = 86_400;
+const BYTE_RANGE = /^bytes=(\d{1,15})-(\d{0,15})$/;
+const CONTENT_RANGE = /^bytes \d{1,15}-\d{1,15}\/(\d{1,15}|\*)$/;
+const LENGTH = /^\d{1,15}$/;
 
 function filenameOf(address: string): string {
 	const last = new URL(address).pathname.split("/").at(-1) ?? "";
@@ -27,7 +31,10 @@ class NotAPdf extends Error {}
 
 type Opened = { first: Uint8Array; reader: ReadableStreamDefaultReader };
 
-async function openPdf(response: Response): Promise<Opened> {
+async function openPdf(
+	response: Response,
+	fromFirstByte: boolean,
+): Promise<Opened> {
 	const type = response.headers.get("Content-Type")?.split(";")[0]?.trim();
 	if (!response.ok || !PDF_TYPES.includes(type?.toLowerCase() ?? "")) {
 		await response.body?.cancel();
@@ -40,6 +47,9 @@ async function openPdf(response: Response): Promise<Opened> {
 	}
 	const reader = response.body.getReader();
 	let first = new Uint8Array(0);
+	if (!fromFirstByte) {
+		return { first: first, reader: reader };
+	}
 	while (first.length < PDF_MAGIC.length) {
 		// biome-ignore lint/performance/noAwaitInLoops: chunks arrive one after another
 		const chunk = await reader.read();
@@ -80,7 +90,14 @@ function replay({ first, reader }: Opened): ReadableStream<Uint8Array> {
 	});
 }
 
-async function fetchPublishedPdf(stored: string): Promise<Response> {
+async function fetchPublishedPdf(
+	stored: string,
+	range: string | null,
+): Promise<Response> {
+	const headers: Record<string, string> = { Accept: "application/pdf" };
+	if (range !== null) {
+		headers.Range = range;
+	}
 	let address = stored;
 	for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
 		const timeout = AbortSignal.timeout(HOST_TIMEOUT_MS);
@@ -88,7 +105,8 @@ async function fetchPublishedPdf(stored: string): Promise<Response> {
 		const response = await fetch(address, {
 			redirect: "manual",
 			signal: timeout,
-			headers: { Accept: "application/pdf" },
+			headers: headers,
+			cf: { cacheEverything: true, cacheTtl: EDGE_CACHE_SECONDS },
 		});
 		if (!isRedirect(response.status)) {
 			return response;
@@ -138,15 +156,41 @@ export async function answerOwnerPdf(
 			"the stored PDF is not on a relay host",
 		);
 	}
+	const asked = BYTE_RANGE.exec(request.headers.get("Range") ?? "");
 	try {
-		const opened = await openPdf(await fetchPublishedPdf(stored));
-		return new Response(replay(opened), {
-			headers: {
-				"Content-Type": "application/pdf",
-				"Content-Disposition": `inline; filename="${filenameOf(stored)}"`,
-				"X-Content-Type-Options": "nosniff",
-				"Cache-Control": "private, max-age=86400",
-			},
+		const host = await fetchPublishedPdf(stored, asked?.[0] ?? null);
+		const isPart = host.status === 206;
+		const opened = await openPdf(host, !isPart || asked?.[1] === "0");
+		const headers: Record<string, string> = {
+			"Content-Type": "application/pdf",
+			"Content-Disposition": `inline; filename="${filenameOf(stored)}"`,
+			"X-Content-Type-Options": "nosniff",
+			"Cache-Control": "private, max-age=86400",
+		};
+		const length = host.headers.get("Content-Length") ?? "";
+		if (LENGTH.test(length)) {
+			headers["Content-Length"] = length;
+		}
+		if (host.headers.get("Accept-Ranges") === "bytes") {
+			headers["Accept-Ranges"] = "bytes";
+		}
+		const range = host.headers.get("Content-Range") ?? "";
+		if (isPart) {
+			if (!CONTENT_RANGE.test(range)) {
+				await opened.reader.cancel();
+				throw new NotAPdf("the host sent a part without its range");
+			}
+			headers["Content-Range"] = range;
+		}
+		let body = replay(opened);
+		if (headers["Content-Length"] !== undefined) {
+			const sized = new FixedLengthStream(Number(headers["Content-Length"]));
+			body.pipeTo(sized.writable).catch(() => {});
+			body = sized.readable;
+		}
+		return new Response(body, {
+			status: isPart ? 206 : 200,
+			headers: headers,
 		});
 	} catch (error) {
 		let reason = "the host could not be reached";
