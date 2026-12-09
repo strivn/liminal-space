@@ -8,6 +8,7 @@ import {
 } from "../../../shared/entry-checks.ts";
 import { isLocalHost } from "../../../shared/local-address.ts";
 import { isJsonObject, type JsonObject } from "../../../shared/narrow.ts";
+import { isRelayPdfUrl } from "../../../shared/pdf-relay.ts";
 import { readDigests, writeChangedLines } from "../../digests/digests-file.ts";
 import { type Fail, failer } from "../../lib/cli.ts";
 import CONSTANTS from "../../lib/constants.json" with { type: "json" };
@@ -369,7 +370,43 @@ async function publishedVersion(
 	return {};
 }
 
+const namedHosts = new Set<string>();
+
+async function nameDownloadHost(pdf: string) {
+	const host = URL.parse(pdf)?.hostname;
+	if (host === undefined || isRelayPdfUrl(pdf) || namedHosts.has(host)) {
+		return;
+	}
+	const answer = await request(pageAddress(pdf), {
+		method: "HEAD",
+		timeoutMs: Number(process.env.VERSIONS_TIMEOUT_MS || PAGE_TIMEOUT_MS),
+	});
+	if ("problem" in answer || !answer.ok) {
+		return;
+	}
+	const disposition = answer.headers.get("content-disposition") ?? "";
+	const type = answer.headers.get("content-type")?.split(";")[0]?.trim();
+	const isDownload = /^\s*attachment/i.test(disposition);
+	if (
+		isDownload ||
+		(type !== undefined && type.toLowerCase() !== "application/pdf")
+	) {
+		namedHosts.add(host);
+		console.log(
+			`versions: ${host} sends its PDFs as a download or not as application/pdf (${isDownload ? "content-disposition: attachment" : `content-type: ${type}`}); add it to PDF_RELAY_HOSTS to open them in the page`,
+		);
+	}
+}
+
 export async function findVersions(entry: JsonObject): Promise<Versions> {
+	const found = await versionsOf(entry);
+	if (found.camera_ready_pdf !== undefined) {
+		await nameDownloadHost(found.camera_ready_pdf);
+	}
+	return found;
+}
+
+async function versionsOf(entry: JsonObject): Promise<Versions> {
 	const found: Versions = {};
 	const id = typeof entry.id === "string" ? entry.id : "";
 	const arxivId = id.toLowerCase().startsWith("arxiv:") ? normalizeId(id) : "";
