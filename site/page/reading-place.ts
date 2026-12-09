@@ -23,7 +23,7 @@ export function placeScrollTop(
 
 export function restoresPlace(
 	navigationType: string,
-	refreshAsked: boolean,
+	keepsPlace: boolean,
 	hasPermalink: boolean,
 	place: ReadingPlace | null,
 	now: number,
@@ -31,7 +31,7 @@ export function restoresPlace(
 	if (place === null) return false;
 	if (hasPermalink && navigationType !== "traverse") return false;
 	if (now - place.savedAt > PLACE_MAX_AGE_MS) return false;
-	if (navigationType === "reload") return refreshAsked;
+	if (navigationType === "reload") return keepsPlace;
 	return (
 		navigationType === "traverse" ||
 		navigationType === "push" ||
@@ -41,6 +41,7 @@ export function restoresPlace(
 
 const placeKey = () => `liminal-space:reading-place:${location.pathname}`;
 const REFRESH_KEY = "liminal-space:refresh-asked";
+const LEFT_KEY = "liminal-space:left-by-title";
 const SETTLE_MS = 200;
 
 export function parsePlace(raw: string | null): ReadingPlace | null {
@@ -114,6 +115,19 @@ export function startSavingPlace(
 		},
 		{ passive: true, signal: signal },
 	);
+	main.addEventListener(
+		"click",
+		(event) => {
+			if (!(event.target instanceof Element)) return;
+			if (event.target.closest(".entry__title a") === null) return;
+			try {
+				localStorage.setItem(LEFT_KEY, String(Date.now()));
+			} catch {
+				// Reload starts at the top
+			}
+		},
+		{ signal: signal },
+	);
 	window.addEventListener("pagehide", write, { signal: signal });
 	document.addEventListener(
 		"visibilitychange",
@@ -152,12 +166,34 @@ function takeRefreshMark(): boolean {
 	}
 }
 
+function takeLeftMark(now: number): boolean {
+	try {
+		const left = Number(localStorage.getItem(LEFT_KEY));
+		localStorage.removeItem(LEFT_KEY);
+		return left > 0 && now - left <= PLACE_MAX_AGE_MS;
+	} catch {
+		return false;
+	}
+}
+
+function placeTarget(
+	place: ReadingPlace,
+	barBottom: () => number,
+): number | null {
+	const entry = document.getElementById(place.entryId);
+	if (entry === null) return null;
+	const box = entry.getBoundingClientRect();
+	if (box.height === 0) return null;
+	return placeScrollTop(place, box.top, window.scrollY, barBottom());
+}
+
 export function restoreReadingPlace(
-	barBottom: number,
+	barBottom: () => number,
 	hasPermalink: boolean,
 	now: number,
 ): boolean {
 	const refreshAsked = takeRefreshMark();
+	const leftByTitle = takeLeftMark(now);
 	let place: ReadingPlace | null = null;
 	try {
 		place = parsePlace(localStorage.getItem(placeKey()));
@@ -165,25 +201,25 @@ export function restoreReadingPlace(
 		// No storage, no place
 	}
 	const navigationType = window.navigation?.activation?.navigationType ?? "";
-	if (!restoresPlace(navigationType, refreshAsked, hasPermalink, place, now))
+	const keepsPlace = refreshAsked || leftByTitle;
+	if (!restoresPlace(navigationType, keepsPlace, hasPermalink, place, now))
 		return false;
 	if (place === null) return false;
-	const entry = document.getElementById(place.entryId);
-	if (entry === null) return false;
-	const box = entry.getBoundingClientRect();
-	if (box.height === 0) return false;
-	const target = placeScrollTop(place, box.top, window.scrollY, barBottom);
+	const target = placeTarget(place, barBottom);
+	if (target === null) return false;
 	window.scrollTo(0, target);
-	holdPlace(target);
+	holdPlace(place, barBottom);
 	return true;
 }
 
 const HOLD_MS = 3000;
 
-function holdPlace(target: number): void {
+function holdPlace(place: ReadingPlace, barBottom: () => number): void {
 	if (typeof ResizeObserver === "undefined") return;
 	const observer = new ResizeObserver(() => {
-		if (Math.abs(window.scrollY - target) > 1) window.scrollTo(0, target);
+		const target = placeTarget(place, barBottom);
+		if (target !== null && Math.abs(window.scrollY - target) > 1)
+			window.scrollTo(0, target);
 	});
 	const stop = new AbortController();
 	const release = () => {

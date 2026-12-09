@@ -44,26 +44,31 @@ export type MonthsDeps = {
 	collectContents: () => void;
 	redraw: () => void;
 	refilter: () => void;
+	filterDay: (pair: OlderDay) => void;
 };
 
 export type Months = {
-	drawDays: (
-		main: HTMLElement,
-		days: Day[],
-		olderMonthDays: IndexDay[],
-	) => void;
-	fillMonth: (month: string, monthLines: unknown[]) => void;
+	drawDays: (main: HTMLElement, days: Day[], laterDays: IndexDay[]) => void;
+	fillMonth: (month: string, monthLines: unknown[], asked?: OlderDay) => void;
+	drawLater: (days: Day[]) => Promise<void>;
 	showDayError: (pair: OlderDay) => void;
 	openOlderDay: (pair: OlderDay) => void;
 	loadMonths: (months: string[]) => Promise<void>;
 };
 
+// Days drawn before the first paint
+export const FIRST_DAYS = 3;
+
+function afterPaint() {
+	return new Promise<void>((done) =>
+		requestAnimationFrame(() => setTimeout(done, 0)),
+	);
+}
+
 export function createMonths(model: PageModel, deps: MonthsDeps): Months {
-	function drawDays(
-		main: HTMLElement,
-		days: Day[],
-		olderMonthDays: IndexDay[],
-	) {
+	const newestMonth = model.newest.date.slice(0, 7);
+
+	function drawDays(main: HTMLElement, days: Day[], laterDays: IndexDay[]) {
 		model.newestSection.append(...deps.dayEntries(model.newest, "now"));
 		main.append(model.newestSection);
 		for (const day of days.slice(1)) {
@@ -88,7 +93,7 @@ export function createMonths(model: PageModel, deps: MonthsDeps): Months {
 				error: null,
 			});
 		}
-		for (const indexDay of olderMonthDays) {
+		for (const indexDay of laterDays) {
 			const ids = indexDay.entries.map((entry) => entry.id);
 			const details = el(
 				"details",
@@ -106,16 +111,25 @@ export function createMonths(model: PageModel, deps: MonthsDeps): Months {
 			};
 			model.olderPairs.push(pair);
 			details.addEventListener("toggle", () => {
-				if (details.open) openOlderDay(pair);
+				if (!details.open) return;
+				if (pair.ids !== null) openOlderDay(pair);
+				else if (pair.month === newestMonth) unfolded(details);
 			});
 		}
+	}
+
+	function unfolded(details: HTMLDetailsElement) {
+		typesetFolded(details);
+		deps.drawComments(details);
 	}
 
 	function fillDay(pair: OlderDay, loaded: Day | undefined) {
 		let entries: Entry[] = [];
 		if (loaded !== undefined) entries = loaded.entries;
 		const day: Day = { date: pair.day.date, entries: entries };
-		const nodes = deps.dayEntries(day, "now");
+		// Folded days typeset on unfold
+		const folded = pair.month === newestMonth && !pair.details.open;
+		const nodes = deps.dayEntries(day, folded ? "on unfold" : "now");
 		pair.ids = null;
 		if (pair.error !== null) {
 			pair.error.remove();
@@ -135,18 +149,21 @@ export function createMonths(model: PageModel, deps: MonthsDeps): Months {
 		}
 		if (pair.titles) pair.titles.replaceChildren(...contentsTitles(entries));
 		pair.details.append(...nodes);
-		deps.drawComments(pair.details);
+		if (!folded) deps.drawComments(pair.details);
 	}
 
-	function fillMonth(month: string, monthLines: unknown[]) {
-		const waiting = model.olderPairs.filter(
+	function waitingDays(month: string) {
+		return model.olderPairs.filter(
 			(pair) => pair.month === month && pair.ids !== null,
 		);
-		if (waiting.length === 0) return;
-		const checkedMonth = checkDigests(monthLines);
+	}
+
+	function fillDays(pairs: OlderDay[], days: Day[]) {
 		const byDate = new Map<string, Day>();
-		for (const day of mergeDays(checkedMonth.lines)) byDate.set(day.date, day);
-		for (const pair of waiting) {
+		for (const day of days) byDate.set(day.date, day);
+		for (const pair of pairs) {
+			// Skip days already filled
+			if (pair.ids === null) continue;
 			try {
 				fillDay(pair, byDate.get(pair.day.date));
 			} catch (error) {
@@ -154,7 +171,18 @@ export function createMonths(model: PageModel, deps: MonthsDeps): Months {
 				showDayError(pair);
 			}
 		}
-		if (checkedMonth.skipped.length > 0) {
+	}
+
+	// The newest month fills only the day asked for
+	function fillMonth(month: string, monthLines: unknown[], asked?: OlderDay) {
+		let waiting = waitingDays(month);
+		if (month === newestMonth)
+			waiting = waiting.filter((pair) => pair === asked);
+		if (waiting.length === 0) return;
+		const checkedMonth = checkDigests(monthLines);
+		fillDays(waiting, mergeDays(checkedMonth.lines));
+		// Newest month's skips already shown
+		if (month !== newestMonth && checkedMonth.skipped.length > 0) {
 			for (const item of checkedMonth.skipped) model.skipped.push(item);
 			const updated = skippedWarning(model.skipped);
 			if (model.warning) model.warning.replaceWith(updated);
@@ -164,6 +192,21 @@ export function createMonths(model: PageModel, deps: MonthsDeps): Months {
 		deps.collectContents();
 		deps.redraw();
 		deps.refilter();
+	}
+
+	async function drawLater(days: Day[]) {
+		let drawn = 0;
+		for (const pair of waitingDays(newestMonth)) {
+			// Opened or followed meanwhile
+			if (pair.ids === null) continue;
+			// biome-ignore lint/performance/noAwaitInLoops: one day per frame
+			await afterPaint();
+			fillDays([pair], days);
+			deps.collectContents();
+			deps.filterDay(pair);
+			drawn += 1;
+		}
+		if (drawn > 0) deps.redraw();
 	}
 
 	function showDayError(pair: OlderDay) {
@@ -183,7 +226,7 @@ export function createMonths(model: PageModel, deps: MonthsDeps): Months {
 		}
 		deps
 			.loadMonth(pair.month)
-			.then((monthLines) => fillMonth(pair.month, monthLines))
+			.then((monthLines) => fillMonth(pair.month, monthLines, pair))
 			.catch((error) => {
 				console.error(`${pair.day.date} not loaded:`, error);
 				showDayError(pair);
@@ -193,6 +236,8 @@ export function createMonths(model: PageModel, deps: MonthsDeps): Months {
 	function loadMonths(months: string[]) {
 		const waiting = new Set<string>();
 		for (const pair of model.olderPairs) {
+			// The newest month draws itself
+			if (pair.month === newestMonth) continue;
 			if (pair.ids !== null && months.includes(pair.month))
 				waiting.add(pair.month);
 		}
@@ -211,6 +256,7 @@ export function createMonths(model: PageModel, deps: MonthsDeps): Months {
 	return {
 		drawDays: drawDays,
 		fillMonth: fillMonth,
+		drawLater: drawLater,
 		showDayError: showDayError,
 		openOlderDay: openOlderDay,
 		loadMonths: loadMonths,

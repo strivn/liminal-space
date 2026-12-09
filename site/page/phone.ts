@@ -25,6 +25,34 @@ export function isReadSwipe(
 	return Math.abs(dy) * 2 < Math.abs(dx);
 }
 
+// The bar's bottom without the views
+export function placeLine(bar: HTMLElement, views: HTMLElement): number {
+	const bottom =
+		Number.parseFloat(getComputedStyle(bar).top) + bar.offsetHeight;
+	if (!document.documentElement.classList.contains("views-above"))
+		return bottom;
+	return bottom - views.offsetHeight;
+}
+
+// Search sits in the bar's menu on a phone
+export function searchInBarMenu(
+	search: HTMLElement,
+	contents: HTMLElement,
+): void {
+	const list = contents.querySelector(".contents__list");
+	const home = search.parentElement;
+	if (list === null || home === null)
+		throw new Error("Search has no place to move from or to");
+	const homeNext = search.nextElementSibling;
+	const phone = window.matchMedia(PHONE_QUERY);
+	const place = () => {
+		if (phone.matches) list.prepend(search);
+		else home.insertBefore(search, homeNext);
+	};
+	place();
+	phone.addEventListener("change", place);
+}
+
 const HOLD_MS = 500;
 const CLOSE_DISTANCE = 100;
 
@@ -60,10 +88,12 @@ function attach(parts: PhoneParts): () => void {
 	const controller = new AbortController();
 	const signal = controller.signal;
 	ringDayInView(parts, signal);
+	showViewsOnScrollUp(parts, signal);
 	const pinnedRow = pinReading(parts, signal);
 	holdForNames(parts.main, signal);
 	holdForNames(pinnedRow, signal);
 	swipeToMarkRead(parts.main, signal);
+	openTitlesOverPage(signal);
 	const grip = contentsGrip(parts, signal);
 	dragToClose(
 		parts.sheetHandle,
@@ -79,6 +109,85 @@ function attach(parts: PhoneParts): () => void {
 		controller.abort();
 		grip.remove();
 	};
+}
+
+// The page stays loaded underneath
+function openTitlesOverPage(signal: AbortSignal) {
+	document.addEventListener(
+		"click",
+		(event) => {
+			if (!(event.target instanceof Element)) return;
+			const link = event.target.closest<HTMLAnchorElement>(".entry__title a");
+			if (link === null) return;
+			link.target = "_blank";
+			link.rel = "noopener";
+		},
+		{ capture: true, signal: signal },
+	);
+}
+
+const VIEWS_STEP = 16;
+const DRAG_SETTLED_MS = 150;
+
+function showViewsOnScrollUp(parts: PhoneParts, signal: AbortSignal) {
+	const covers = [parts.contents, parts.sheet];
+	const root = document.documentElement;
+	let lastY = window.scrollY;
+	let run = 0;
+	let scrolledUp = false;
+	// True from a drag until the scrolling stops
+	let dragged = false;
+	let settled: number | undefined;
+	const apply = () => {
+		const covered = covers.some((cover) => cover.hasAttribute("open"));
+		root.classList.toggle("views-above", scrolledUp && !covered);
+	};
+	window.addEventListener(
+		"touchstart",
+		() => {
+			dragged = false;
+		},
+		{ passive: true, signal: signal },
+	);
+	window.addEventListener(
+		"touchmove",
+		() => {
+			dragged = true;
+		},
+		{ passive: true, signal: signal },
+	);
+	window.addEventListener(
+		"scroll",
+		() => {
+			// The bounce past either end is not a scroll
+			const furthest = Math.max(0, root.scrollHeight - window.innerHeight);
+			const y = Math.min(Math.max(0, window.scrollY), furthest);
+			const dy = y - lastY;
+			lastY = y;
+			if (!dragged) {
+				run = 0;
+				return;
+			}
+			clearTimeout(settled);
+			settled = window.setTimeout(() => {
+				dragged = false;
+			}, DRAG_SETTLED_MS);
+			if (dy === 0) return;
+			run = Math.sign(dy) === Math.sign(run) ? run + dy : dy;
+			if (run <= -VIEWS_STEP) scrolledUp = true;
+			if (run >= VIEWS_STEP) scrolledUp = false;
+			apply();
+		},
+		{ passive: true, signal: signal },
+	);
+	const observer = new MutationObserver(apply);
+	for (const cover of covers)
+		observer.observe(cover, { attributes: true, attributeFilter: ["open"] });
+	signal.addEventListener("abort", () => {
+		clearTimeout(settled);
+		observer.disconnect();
+		root.classList.remove("views-above");
+	});
 }
 
 const RING_SLACK = 8;

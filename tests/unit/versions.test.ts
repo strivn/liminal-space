@@ -1,6 +1,14 @@
 import { readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
+import {
+	afterAll,
+	afterEach,
+	beforeAll,
+	describe,
+	expect,
+	test,
+	vi,
+} from "vitest";
 import { findVersions } from "../../scripts/scout/web/versions.ts";
 import type { JsonObject } from "../../shared/narrow.ts";
 import {
@@ -12,7 +20,13 @@ import {
 import { closeServers, serve } from "./local-server.ts";
 import { workerModule } from "./owner-worker.ts";
 
-type Answer = { status?: number; type?: string; body?: string; hang?: boolean };
+type Answer = {
+	status?: number;
+	type?: string;
+	body?: string;
+	hang?: boolean;
+	headers?: Record<string, string>;
+};
 
 const ENV_NAMES = [
 	"CROSSREF_API",
@@ -61,6 +75,7 @@ async function standIn(answers: Record<string, Answer>) {
 			}
 			outgoing.writeHead(answer?.status ?? (answer ? 200 : 404), {
 				"content-type": answer?.type ?? "text/html",
+				...answer?.headers,
 			});
 			outgoing.end(answer?.body ?? "");
 		},
@@ -515,4 +530,62 @@ test("a DOI paper whose Crossref record already gave a published PDF does not fe
 		"https://dl.acm.org/doi/pdf/10.1145/3442188.3445922",
 	);
 	expect(asked).not.toContain("/proceedings/parrots");
+});
+
+test("a published PDF whose host sends it as a download and is not on the relay list has its host named in the log", async () => {
+	const logged = vi.spyOn(console, "log").mockImplementation(() => {});
+	try {
+		const download = {
+			type: "application/octet-stream",
+			headers: { "content-disposition": 'attachment; filename="p.pdf"' },
+		};
+		await standIn({
+			"/works/10.1145/3442188.3445922": crossrefAnswer("crossref-acm.json", {
+				link: [],
+			}),
+			"/openalex/works": json({ results: [] }),
+			"/doi/10.1145/3442188.3445922": citationPage({
+				title: PARROTS,
+				authors: ["Bender, Emily M."],
+				pdf: "https://downloads.example.org/papers/parrots.pdf",
+			}),
+			"/papers/parrots.pdf": download,
+		});
+		const found = await findVersions(
+			paper("doi:10.1145/3442188.3445922", PARROTS, "Emily M. Bender"),
+		);
+		expect(found.camera_ready_pdf).toBe(
+			"https://downloads.example.org/papers/parrots.pdf",
+		);
+		expect(logged.mock.calls.flat().join("\n")).toContain(
+			"downloads.example.org",
+		);
+
+		logged.mockClear();
+		await closeServers();
+		const { asked } = await standIn({
+			"/works/10.1145/3442188.3445922": crossrefAnswer("crossref-acm.json", {
+				link: [],
+			}),
+			"/openalex/works": json({ results: [] }),
+			"/doi/10.1145/3442188.3445922": citationPage({
+				title: PARROTS,
+				authors: ["Bender, Emily M."],
+				pdf: "https://raw.githubusercontent.com/mlresearch/v1/a.pdf",
+			}),
+			"/mlresearch/v1/a.pdf": download,
+		});
+		const relayed = await findVersions(
+			paper("doi:10.1145/3442188.3445922", PARROTS, "Emily M. Bender"),
+		);
+		expect(relayed.camera_ready_pdf).toBe(
+			"https://raw.githubusercontent.com/mlresearch/v1/a.pdf",
+		);
+		expect(asked).not.toContain("/mlresearch/v1/a.pdf");
+		expect(logged.mock.calls.flat().join("\n")).not.toContain(
+			"raw.githubusercontent.com",
+		);
+	} finally {
+		logged.mockRestore();
+	}
 });

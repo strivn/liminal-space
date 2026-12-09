@@ -195,9 +195,37 @@ test("security: at most 4 subscriptions are kept with the oldest replaced first,
 
 // A Sunday, in Jakarta time
 const TODAY = "2026-09-27";
-const YESTERDAY = "2026-09-26";
-const jakarta = (date: string, time: string) =>
-	new Date(`${date}T${time}:00+07:00`);
+const TOMORROW = "2026-09-28";
+const QUARTER = 15;
+const MIDDAY_WINDOW = [13 * 60, 14 * 60 + 45] as const;
+const NIGHT_WINDOW = [20 * 60, 23 * 60 + 45] as const;
+const atMinute = (date: string, minute: number) =>
+	new Date(Date.parse(`${date}T00:00:00+07:00`) + minute * 60_000);
+
+async function slotAt(
+	kind: "midday" | "night",
+	date: string,
+	laterMinutes = 0,
+) {
+	const { reminderSlot } = await loadNotify();
+	return atMinute(date, reminderSlot(kind, date) + laterMinutes);
+}
+
+// Minutes at which a run sent something
+async function sendMinutes(
+	date: string,
+	[first, last]: readonly [number, number],
+) {
+	const minutes: number[] = [];
+	for (let minute = first; minute <= last; minute += QUARTER) {
+		const before = pushService.requests.length;
+		await cronAt(atMinute(date, minute));
+		if (pushService.requests.length > before) {
+			minutes.push(minute);
+		}
+	}
+	return minutes;
+}
 
 // Paper id is its number
 let nextEntry = 1;
@@ -269,18 +297,18 @@ function notifyLogs(): Record<string, unknown>[] {
 }
 
 test("privacy: a notification carries only its kind, one of the fixed lines and the badge, and no entry title", async () => {
-	const { DIGEST_LINES, REMINDER_LINES } = await loadNotify();
+	const { MIDDAY_LINES, NIGHT_LINES } = await loadNotify();
 	addEntries(TODAY, ["paper", "paper", "news"]);
 	const device = subscribeDevice();
-	await cronAt(jakarta(TODAY, "08:00"));
-	await cronAt(jakarta(TODAY, "20:00"));
-	const [digest, reminder] = payloadsTo(device) as Record<string, unknown>[];
+	await cronAt(await slotAt("midday", TODAY));
+	await cronAt(await slotAt("night", TODAY));
+	const [midday, night] = payloadsTo(device) as Record<string, unknown>[];
 	assert.equal(payloadsTo(device).length, 2);
-	assert.equal(digest?.kind, "digest");
-	assert.ok(DIGEST_LINES.includes(String(digest?.line)));
-	assert.equal(reminder?.kind, "reminder");
-	assert.ok(REMINDER_LINES.includes(String(reminder?.line)));
-	for (const payload of [digest, reminder]) {
+	assert.equal(midday?.kind, "midday");
+	assert.ok(MIDDAY_LINES.includes(String(midday?.line)));
+	assert.equal(night?.kind, "night");
+	assert.ok(NIGHT_LINES.includes(String(night?.line)));
+	for (const payload of [midday, night]) {
 		assert.deepEqual(Object.keys(payload ?? {}).sort(), [
 			"badge",
 			"kind",
@@ -300,10 +328,11 @@ test("privacy: the badge number travels in the encrypted payload only", async ()
 		"news",
 		"news",
 	]);
-	markRead(ids[0] ?? "", TODAY);
-	markRead(ids[1] ?? "", TODAY);
+	// Read the day before, so today still gets its reminder
+	markRead(ids[0] ?? "", "2026-09-26");
+	markRead(ids[1] ?? "", "2026-09-26");
 	const device = subscribeDevice();
-	await cronAt(jakarta(TODAY, "08:00"));
+	await cronAt(await slotAt("night", TODAY));
 	const request = pushService.requests[0];
 	assert.ok(request, "a push was sent");
 	const payload = device.decrypt(request.body) as Record<string, unknown>;
@@ -361,11 +390,11 @@ test("privacy: the VAPID private key never appears in a response, a log line or 
 		new URL(device?.subscription.endpoint ?? "").pathname;
 	pushService.answers.set(path(devices[1]), 500);
 	pushService.silent.add(path(devices[2]));
-	await cronAt(jakarta(TODAY, "08:00"), {
+	await cronAt(await slotAt("midday", TODAY), {
 		VAPID_PRIVATE_KEY: VAPID_PRIVATE_SECRET,
 	});
 	db.exec("DELETE FROM notification_sends");
-	await cronAt(jakarta(TODAY, "08:00"));
+	await cronAt(await slotAt("midday", TODAY));
 	const sendLogs = notifyLogs();
 	assert.equal(sendLogs.length, 2);
 	assert.equal(
@@ -379,209 +408,172 @@ test("privacy: the VAPID private key never appears in a response, a log line or 
 	}
 });
 
-function freshState() {
-	db = migratedDatabase();
-	pushService.requests.length = 0;
-}
-
-test("the digest notification goes out at 08:00 in Jakarta only when today's digest has entries", async () => {
-	type Case = {
-		what: string;
-		entries: [string, string[]][];
-		time: Date;
-		pushes: number;
-	};
-	const cases: Case[] = [
-		{
-			what: "today's digest at 08:00",
-			entries: [[TODAY, ["paper", "news"]]],
-			time: jakarta(TODAY, "08:00"),
-			pushes: 1,
-		},
-		{
-			what: "today's digest at 08:45, the hour's last run",
-			entries: [[TODAY, ["paper"]]],
-			time: jakarta(TODAY, "08:45"),
-			pushes: 1,
-		},
-		{
-			what: "a digest of news alone",
-			entries: [[TODAY, ["news"]]],
-			time: jakarta(TODAY, "08:00"),
-			pushes: 1,
-		},
-		{
-			what: "the newest digest is yesterday's",
-			entries: [[YESTERDAY, ["paper"]]],
-			time: jakarta(TODAY, "08:00"),
-			pushes: 0,
-		},
-		{
-			what: "no digest at all",
-			entries: [],
-			time: jakarta(TODAY, "08:00"),
-			pushes: 0,
-		},
-		{
-			what: "07:45",
-			entries: [[TODAY, ["paper"]]],
-			time: jakarta(TODAY, "07:45"),
-			pushes: 0,
-		},
-		{
-			what: "09:00",
-			entries: [[TODAY, ["paper"]]],
-			time: jakarta(TODAY, "09:00"),
-			pushes: 0,
-		},
-		{
-			what: "noon",
-			entries: [[TODAY, ["paper"]]],
-			time: jakarta(TODAY, "12:00"),
-			pushes: 0,
-		},
-	];
-	for (const each of cases) {
-		freshState();
-		for (const [date, types] of each.entries) addEntries(date, types);
-		subscribeDevice();
-		await cronAt(each.time);
-		assert.equal(
-			pushService.requests.length,
-			each.pushes,
-			`${each.what}: ${each.pushes} pushes`,
-		);
-	}
+test("no notification goes out in the morning, whatever today's digest holds", async () => {
+	addEntries(TODAY, ["paper", "paper", "news", "report"]);
+	subscribeDevice();
+	await sendMinutes(TODAY, [0, MIDDAY_WINDOW[0] - QUARTER]);
+	assert.equal(pushService.requests.length, 0);
+	assert.equal(
+		db.prepare("SELECT COUNT(*) AS n FROM notification_sends").get()?.n,
+		0,
+	);
 });
 
-test("the reminder goes out at 20:00 in Jakarta only when no paper was marked read that day in Jakarta", async () => {
-	type Setup = () => void;
-	const cases: { what: string; setup: Setup; time: Date; pushes: number }[] = [
-		{
-			what: "papers today, none read",
-			setup: () => addEntries(TODAY, ["paper", "paper"]),
-			time: jakarta(TODAY, "20:00"),
-			pushes: 1,
-		},
-		{
-			what: "a paper read today",
-			setup: () =>
-				markRead(addEntries(TODAY, ["paper", "paper"])[0] ?? "", TODAY),
-			time: jakarta(TODAY, "20:00"),
-			pushes: 0,
-		},
-		{
-			what: "a paper of an older day read today",
-			setup: () => {
-				addEntries(TODAY, ["paper"]);
-				markRead(addEntries(YESTERDAY, ["paper"])[0] ?? "", TODAY);
-			},
-			time: jakarta(TODAY, "20:00"),
-			pushes: 0,
-		},
-		{
-			what: "a paper read yesterday only",
-			setup: () => markRead(addEntries(TODAY, ["paper"])[0] ?? "", YESTERDAY),
-			time: jakarta(TODAY, "20:00"),
-			pushes: 1,
-		},
-		{
-			what: "only a news item read today",
-			setup: () =>
-				markRead(addEntries(TODAY, ["paper", "news"])[1] ?? "", TODAY),
-			time: jakarta(TODAY, "20:00"),
-			pushes: 1,
-		},
-		{
-			what: "a digest of news alone",
-			setup: () => addEntries(TODAY, ["news"]),
-			time: jakarta(TODAY, "20:00"),
-			pushes: 0,
-		},
-		{
-			what: "no digest at all",
-			setup: () => {},
-			time: jakarta(TODAY, "20:00"),
-			pushes: 0,
-		},
-		{
-			what: "19:45",
-			setup: () => addEntries(TODAY, ["paper"]),
-			time: jakarta(TODAY, "19:45"),
-			pushes: 0,
-		},
-		{
-			what: "21:00",
-			setup: () => addEntries(TODAY, ["paper"]),
-			time: jakarta(TODAY, "21:00"),
-			pushes: 0,
-		},
-	];
-	for (const each of cases) {
-		freshState();
-		each.setup();
-		subscribeDevice();
-		await cronAt(each.time);
-		assert.equal(
-			pushService.requests.length,
-			each.pushes,
-			`${each.what}: ${each.pushes} pushes`,
-		);
+async function checkReminder(
+	kind: "midday" | "night",
+	window: readonly [number, number],
+) {
+	const { reminderSlot } = await loadNotify();
+	const [first, last] = window;
+	for (let day = 0; day < 30; day++) {
+		const date = new Date(Date.UTC(2026, 8, 1 + day))
+			.toISOString()
+			.slice(0, 10);
+		const slot = reminderSlot(kind, date);
+		assert.ok(slot >= first && slot <= last, `${date} slot ${slot}`);
+		assert.equal(slot % QUARTER, 0, `${date} slot ${slot} is a quarter hour`);
 	}
+
+	// Only the day with papers and no paper read that day sends
+	const withPapers = "2026-09-27";
+	const newsOnly = "2026-09-28";
+	const withRead = "2026-09-29";
+	const readYesterday = "2026-09-30";
+	addEntries(withPapers, ["paper", "news"]);
+	addEntries(newsOnly, ["news", "report"]);
+	const [readToday] = addEntries(withRead, ["paper", "paper"]);
+	markRead(readToday ?? "", withRead);
+	const [readEarlier] = addEntries(readYesterday, ["paper"]);
+	markRead(readEarlier ?? "", "2026-09-29");
+	const device = subscribeDevice();
+
+	assert.deepEqual(await sendMinutes(withPapers, window), [
+		reminderSlot(kind, withPapers),
+	]);
+	assert.deepEqual(await sendMinutes(newsOnly, window), []);
+	assert.deepEqual(await sendMinutes(withRead, window), []);
+	assert.deepEqual(await sendMinutes(readYesterday, window), [
+		reminderSlot(kind, readYesterday),
+	]);
+	const kinds = payloadsTo(device).map(
+		(payload) => (payload as { kind: string }).kind,
+	);
+	assert.deepEqual(kinds, [kind, kind]);
+
+	// Nothing after the window
+	assert.deepEqual(
+		await sendMinutes(withPapers, [last + QUARTER, last + 4 * QUARTER]),
+		[],
+	);
+	assert.equal(payloadsTo(device).length, 2);
+}
+
+test("the midday reminder goes out once, at a time picked from the date between 13:00 and 14:45 in Jakarta, only when today has papers and none was marked read that day", async () => {
+	await checkReminder("midday", MIDDAY_WINDOW);
+});
+
+test("the night reminder goes out once, at a time picked from the date between 20:00 and 23:45 in Jakarta, only when today has papers and none was marked read that day", async () => {
+	await checkReminder("night", NIGHT_WINDOW);
+});
+
+test("a reminder whose time came while no device was subscribed goes out at the next run inside its window, and never after the window ends", async () => {
+	const { reminderSlot } = await loadNotify();
+	addEntries(TODAY, ["paper"]);
+	addEntries(TOMORROW, ["paper"]);
+
+	// Windows pass with no device, then a device subscribes
+	assert.deepEqual(await sendMinutes(TODAY, MIDDAY_WINDOW), []);
+	assert.deepEqual(await sendMinutes(TODAY, NIGHT_WINDOW), []);
+	const late = subscribeDevice();
+	assert.deepEqual(await sendMinutes(TODAY, [15 * 60, 20 * 60 - QUARTER]), []);
+	assert.deepEqual(await sendMinutes(TOMORROW, [0, 6 * 60]), []);
+	assert.deepEqual(payloadsTo(late), []);
+
+	// A device that subscribes inside the window gets the reminder at the next run
+	db.exec("DELETE FROM push_subscriptions");
+	assert.deepEqual(
+		await sendMinutes(TOMORROW, [
+			MIDDAY_WINDOW[0],
+			reminderSlot("midday", TOMORROW) + QUARTER,
+		]),
+		[],
+	);
+	const device = subscribeDevice();
+	assert.deepEqual(
+		await sendMinutes(TOMORROW, [
+			reminderSlot("midday", TOMORROW) + 2 * QUARTER,
+			MIDDAY_WINDOW[1],
+		]),
+		[reminderSlot("midday", TOMORROW) + 2 * QUARTER],
+	);
+	assert.equal(payloadsTo(device).length, 1);
 });
 
 test("limit: each notification goes out at most once a Jakarta day, even if the cron runs twice in that slot", async () => {
 	addEntries(TODAY, ["paper"]);
-	addEntries("2026-09-28", ["paper"]);
+	addEntries(TOMORROW, ["paper"]);
 	const device = subscribeDevice();
 	// One after another, then together
-	await cronAt(jakarta(TODAY, "08:00"));
-	await cronAt(jakarta(TODAY, "08:15"));
+	await cronAt(await slotAt("midday", TODAY));
+	await cronAt(await slotAt("midday", TODAY, QUARTER));
 	await Promise.all([
-		cronAt(jakarta(TODAY, "08:30")),
-		cronAt(jakarta(TODAY, "08:30")),
+		cronAt(await slotAt("midday", TODAY, 2 * QUARTER)),
+		cronAt(await slotAt("midday", TODAY, 2 * QUARTER)),
 	]);
 	assert.equal(payloadsTo(device).length, 1);
 
-	// Reminder is its own notification
+	// Night is its own notification
 	await Promise.all([
-		cronAt(jakarta(TODAY, "20:00")),
-		cronAt(jakarta(TODAY, "20:00")),
+		cronAt(await slotAt("night", TODAY)),
+		cronAt(await slotAt("night", TODAY)),
 	]);
-	await cronAt(jakarta(TODAY, "20:15"));
-	await cronAt(jakarta("2026-09-28", "08:00"));
-	await cronAt(jakarta("2026-09-28", "08:15"));
+	await cronAt(await slotAt("night", TODAY, QUARTER));
+	await cronAt(await slotAt("midday", TOMORROW));
+	await cronAt(await slotAt("midday", TOMORROW, QUARTER));
 	assert.deepEqual(
 		payloadsTo(device).map((payload) => (payload as { kind: string }).kind),
-		["digest", "reminder", "digest"],
+		["midday", "night", "midday"],
 	);
 });
 
-test("the line of the day is picked from the date, so every device gets the same line that day", async () => {
-	const { lineOfDay, DIGEST_LINES } = await loadNotify();
+test("each reminder's line and time are picked from the date, so every device gets the same ones that day, and the next day differs", async () => {
 	addEntries(TODAY, ["paper"]);
-	const devices = [subscribeDevice(), subscribeDevice(), subscribeDevice()];
-	await cronAt(jakarta(TODAY, "08:00"));
-	const lines = devices.map(
-		(device) => (payloadsTo(device)[0] as { line: string }).line,
-	);
-	assert.equal(new Set(lines).size, 1, "every device got the same line");
-	assert.equal(lines[0], lineOfDay("digest", TODAY));
-
-	// Same date, same line
-	let before = lineOfDay("digest", "2026-09-01");
-	for (let day = 2; day <= DIGEST_LINES.length * 2; day++) {
-		const date = `2026-09-${String(day).padStart(2, "0")}`;
-		assert.equal(lineOfDay("digest", date), lineOfDay("digest", date));
-		assert.notEqual(lineOfDay("digest", date), before, date);
-		before = lineOfDay("digest", date);
+	addEntries(TOMORROW, ["paper"]);
+	const devices = [subscribeDevice(), subscribeDevice()] as [Device, Device];
+	const sent: Record<string, { minute: number; line: unknown }[]> = {};
+	for (const date of [TODAY, TOMORROW]) {
+		for (const [kind, window] of [
+			["midday", MIDDAY_WINDOW],
+			["night", NIGHT_WINDOW],
+		] as const) {
+			const before = payloadsTo(devices[0]).length;
+			const minutes = await sendMinutes(date, window);
+			assert.equal(minutes.length, 1, `${date} ${kind}`);
+			const [first, second] = devices.map(
+				(device) => payloadsTo(device).slice(before) as { line: unknown }[],
+			);
+			assert.deepEqual(
+				first,
+				second,
+				`${date} ${kind} differs between devices`,
+			);
+			sent[kind] = [
+				...(sent[kind] ?? []),
+				{ minute: minutes[0] ?? -1, line: first?.[0]?.line },
+			];
+		}
+	}
+	for (const kind of ["midday", "night"]) {
+		const [day, next] = sent[kind] ?? [];
+		assert.notEqual(day?.minute, next?.minute, `${kind} time repeats`);
+		assert.notEqual(day?.line, next?.line, `${kind} line repeats`);
 	}
 });
 
 test("a Worker without VAPID keys sends nothing and logs why, and sends the day's notification once the keys are set", async () => {
 	addEntries(TODAY, ["paper"]);
 	subscribeDevice();
-	await cronAt(jakarta(TODAY, "08:00"), {
+	await cronAt(await slotAt("midday", TODAY), {
 		VAPID_PUBLIC_KEY: undefined,
 		VAPID_PRIVATE_KEY: undefined,
 	});
@@ -594,7 +586,7 @@ test("a Worker without VAPID keys sends nothing and logs why, and sends the day'
 		db.prepare("SELECT COUNT(*) AS n FROM notification_sends").get()?.n,
 		0,
 	);
-	await cronAt(jakarta(TODAY, "08:15"));
+	await cronAt(await slotAt("midday", TODAY, QUARTER));
 	assert.equal(pushService.requests.length, 1);
 });
 
@@ -615,7 +607,7 @@ test("a push service answering 404 or 410 removes that subscription", async () =
 	] as [Device, Device, Device];
 	pushService.answers.set(pathOf(gone410), 410);
 	pushService.answers.set(pathOf(gone404), 404);
-	await cronAt(jakarta(TODAY, "08:00"));
+	await cronAt(await slotAt("midday", TODAY));
 	assert.deepEqual(endpointsKept(), [fine.subscription.endpoint]);
 	assert.equal(payloadsTo(fine).length, 1);
 	const [line] = notifyLogs();
@@ -631,7 +623,7 @@ test("a push service that fails or times out keeps the subscription, and the oth
 	] as [Device, Device, Device];
 	pushService.answers.set(pathOf(refusing), 500);
 	pushService.silent.add(pathOf(silent));
-	await cronAt(jakarta(TODAY, "08:00"));
+	await cronAt(await slotAt("midday", TODAY));
 	assert.equal(endpointsKept().length, 3, "no subscription was removed");
 	assert.equal(
 		payloadsTo(fine).length,
@@ -661,7 +653,7 @@ test("security: a push service's redirect is not followed", async () => {
 	// Redirect to an answering address
 	const elsewhere = "/wpush/elsewhere";
 	pushService.redirects.set(pathOf(redirecting), elsewhere);
-	await cronAt(jakarta(TODAY, "08:00"));
+	await cronAt(await slotAt("midday", TODAY));
 	assert.equal(
 		pushService.requests.filter((request) => request.path === elsewhere).length,
 		0,
@@ -689,7 +681,7 @@ test("security: a stored subscription whose endpoint is on another host is refus
 		planted.subscription.p256dh,
 		planted.subscription.auth,
 	);
-	await cronAt(jakarta(TODAY, "08:00"));
+	await cronAt(await slotAt("midday", TODAY));
 	assert.deepEqual(payloadsTo(planted), [], "the other host was sent a push");
 	assert.equal(payloadsTo(fine).length, 1);
 	const [line] = notifyLogs();
@@ -716,7 +708,9 @@ test("limit: sending to 4 subscriptions stays under 20 ms of CPU and 50 subreque
 		const date = `2026-10-0${day}`;
 		addEntries(date, ["paper", "paper", "news"]);
 		const before = process.cpuUsage();
-		await cronAt(jakarta(date, "08:00"), { PUSH_SERVICE_ORIGIN: undefined });
+		await cronAt(await slotAt("midday", date), {
+			PUSH_SERVICE_ORIGIN: undefined,
+		});
 		const used = process.cpuUsage(before);
 		cpuTimes.push((used.user + used.system) / 1000);
 	}
@@ -732,12 +726,12 @@ test("limit: sending to 4 subscriptions stays under 20 ms of CPU and 50 subreque
 
 test("a run that finds zero subscribed devices releases the day's claim so a device added later still gets the notification", async () => {
 	addEntries(TODAY, ["paper"]);
-	await cronAt(jakarta(TODAY, "08:00"));
+	await cronAt(await slotAt("midday", TODAY));
 	assert.equal(notifyLogs()[0]?.outcome, "skipped");
 	assert.equal(notifyLogs()[0]?.reason, "no devices");
 
 	const device = subscribeDevice();
-	await cronAt(jakarta(TODAY, "08:15"));
+	await cronAt(await slotAt("midday", TODAY, QUARTER));
 	assert.equal(notifyLogs()[1]?.delivered, 1);
 	assert.equal(payloadsTo(device).length, 1);
 });
@@ -746,16 +740,16 @@ test("a run where every push delivery fails with a server error releases the day
 	addEntries(TODAY, ["paper"]);
 	const device = subscribeDevice();
 	pushService.answers.set(pathOf(device), 500);
-	await cronAt(jakarta(TODAY, "08:00"));
+	await cronAt(await slotAt("midday", TODAY));
 	assert.equal(notifyLogs()[0]?.delivered, 0);
 
 	pushService.requests.length = 0;
 	pushService.answers.delete(pathOf(device));
-	await cronAt(jakarta(TODAY, "08:15"));
+	await cronAt(await slotAt("midday", TODAY, QUARTER));
 	assert.equal(notifyLogs()[1]?.delivered, 1);
 	assert.equal(payloadsTo(device).length, 1);
 
-	await cronAt(jakarta(TODAY, "08:30"));
+	await cronAt(await slotAt("midday", TODAY, 2 * QUARTER));
 	assert.equal(notifyLogs()[2]?.outcome, "skipped");
 	assert.equal(notifyLogs()[2]?.reason, "already sent today");
 	assert.equal(payloadsTo(device).length, 1);
