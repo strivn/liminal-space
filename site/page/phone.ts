@@ -25,6 +25,15 @@ export function isReadSwipe(
 	return Math.abs(dy) * 2 < Math.abs(dx);
 }
 
+// The bar's bottom without the views
+export function placeLine(bar: HTMLElement, views: HTMLElement): number {
+	const bottom =
+		Number.parseFloat(getComputedStyle(bar).top) + bar.offsetHeight;
+	if (!document.documentElement.classList.contains("views-above"))
+		return bottom;
+	return bottom - views.offsetHeight;
+}
+
 // Search sits in the bar's menu on a phone
 export function searchInBarMenu(
 	search: HTMLElement,
