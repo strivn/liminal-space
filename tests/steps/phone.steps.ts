@@ -1,14 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 import { daysBefore } from "../../scripts/lib/run-date.ts";
-import {
-	Given,
-	nthPaper,
-	OWNER_PAGE,
-	pageOf,
-	paperOn,
-	Then,
-	When,
-} from "./world.ts";
+import { Given, nthPaper, pageOf, paperOn, Then, When } from "./world.ts";
 
 // Ids apart from today's
 const EARLIER_BLOCK = 10;
@@ -145,10 +137,13 @@ When(
 			`article.entry[id="${paper.id}"] .entry__title > a`,
 		);
 		await expect(title).toHaveAttribute("href", /^https:\/\/arxiv\.org\//);
+		const pdf = page.context().waitForEvent("page");
 		await title.click();
-		await page.waitForURL(/arxiv\.org/);
+		const opened = await pdf;
+		await opened.waitForURL(/arxiv\.org/);
+		await opened.close();
 		// The app reloads on return
-		await page.goto(OWNER_PAGE);
+		await page.reload();
 		await expect(page.locator("article.entry:visible").first()).toBeVisible();
 	},
 );

@@ -124,6 +124,19 @@ function readAt(scrollY: number) {
 	return keepPlace;
 }
 
+function tapTitleOf(id: string) {
+	const article = document.getElementById(id);
+	if (article === null) throw new Error(`no entry ${id}`);
+	const title = document.createElement("h3");
+	title.className = "entry__title";
+	const link = document.createElement("a");
+	link.href = "https://example.org/paper.pdf";
+	title.append(link);
+	article.append(title);
+	link.addEventListener("click", (event) => event.preventDefault());
+	link.click();
+}
+
 function comeBackAs(navigationType: string) {
 	// Layout shifts during unload
 	view.scrollY += 26;
@@ -184,6 +197,25 @@ describe("the reading place", () => {
 
 	test("a plain reload starts at the top", () => {
 		readAt(700);
+		comeBackAs("reload");
+		expect(restoreReadingPlace(() => BAR, false, Date.now())).toBe(false);
+		expect(scrolled).not.toHaveBeenCalled();
+	});
+
+	test("a reload after leaving by a paper's title restores the place", () => {
+		readAt(700);
+		tapTitleOf("b");
+		comeBackAs("reload");
+		expect(restoreReadingPlace(() => BAR, false, Date.now())).toBe(true);
+		expect(scrolled).toHaveBeenCalledWith(0, 700);
+	});
+
+	test("the mark a title tap leaves is used once: the next plain reload starts at the top", () => {
+		readAt(700);
+		tapTitleOf("b");
+		comeBackAs("reload");
+		expect(restoreReadingPlace(() => BAR, false, Date.now())).toBe(true);
+		scrolled.mockClear();
 		comeBackAs("reload");
 		expect(restoreReadingPlace(() => BAR, false, Date.now())).toBe(false);
 		expect(scrolled).not.toHaveBeenCalled();
