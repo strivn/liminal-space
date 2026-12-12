@@ -430,25 +430,19 @@ function render(
 		if (shownView === "selected") drawSelected().catch(reportSelected);
 	});
 	let logsDrawn = false;
-	const typeOfId = new Map(
-		searchEntries.map((entry) => [entry.id, entry.type]),
-	);
+	const entryOfId = new Map(searchEntries.map((entry) => [entry.id, entry]));
 	const entriesOfView: Record<FeedView, SearchEntry[]> = {
-		papers: searchEntries.filter(
-			(entry) => feedViewOf(entry.type) === "papers",
-		),
-		news: searchEntries.filter((entry) => feedViewOf(entry.type) === "news"),
+		papers: searchEntries.filter((entry) => feedViewOf(entry) === "papers"),
+		news: searchEntries.filter((entry) => feedViewOf(entry) === "news"),
 	};
 	const setContentsCount = (view: FeedView) => {
-		const inView = newest.entries.filter(
-			(entry) => feedViewOf(entry.type) === view,
-		);
+		const inView = newest.entries.filter((entry) => feedViewOf(entry) === view);
 		const count = contents.querySelector(".contents__count");
 		if (count !== null) count.textContent = ` · ${itemCount(inView.length)}`;
 	};
 	const holding = (id: string): FeedView | null => {
-		const type = typeOfId.get(id);
-		return type === undefined ? null : feedViewOf(type);
+		const entry = entryOfId.get(id);
+		return entry === undefined ? null : feedViewOf(entry);
 	};
 	const views = createViews(owner !== null, holding, (view) => {
 		shownView = view;

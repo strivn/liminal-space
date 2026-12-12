@@ -59,8 +59,8 @@ export function createEditor(needs: EditorNeeds): {
 				el(
 					"span",
 					{ class: "comment-editor__hint" },
-					el("kbd", { class: "keycap" }, "Shift"),
-					el("kbd", { class: "keycap" }, "Enter"),
+					hintKey("Shift", "⇧"),
+					hintKey("Enter", "↵"),
 					" new line",
 				),
 			),
@@ -160,4 +160,13 @@ export function createEditor(needs: EditorNeeds): {
 	}
 
 	return { editor: editor };
+}
+
+function hintKey(word: string, symbol: string): HTMLElement {
+	return el(
+		"kbd",
+		{ class: "keycap" },
+		el("span", { class: "keycap__word" }, word),
+		el("span", { class: "keycap__symbol", "aria-hidden": "true" }, symbol),
+	);
 }

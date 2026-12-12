@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { describe, expect, test } from "vitest";
+import DOMPurify from "dompurify";
+import { describe, expect, test, vi } from "vitest";
 import { renderClaudeMarkdown } from "../../site/page/claude-markdown.ts";
 
 function drawn(reply: string): HTMLElement {
@@ -9,6 +10,18 @@ function drawn(reply: string): HTMLElement {
 }
 
 describe("what a reply may draw", () => {
+	test("security: a reply DOMPurify cannot parse is drawn as plain text", () => {
+		const sanitize = vi
+			.spyOn(DOMPurify, "sanitize")
+			.mockReturnValueOnce(null as never);
+		const box = drawn("<b>bold</b> and [a link](https://example.com)");
+		sanitize.mockRestore();
+		expect(box.children).toHaveLength(0);
+		expect(box.textContent).toBe(
+			"<b>bold</b> and [a link](https://example.com)",
+		);
+	});
+
 	test("security: an image in Claude's reply is not drawn and its address is never requested", () => {
 		const address = "https://tracker.example/pixel.png";
 		const box = drawn(

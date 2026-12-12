@@ -18,6 +18,7 @@ export type Source = {
 	view?: "frontpage" | "offFrontpage";
 	categories?: string[];
 	excludeCategories?: string[];
+	excludeLanguages?: string[];
 	tags?: string[];
 	// LessWrong sources only
 	minKarma?: number;
@@ -33,6 +34,8 @@ export type Item = {
 	authors: string[];
 	description: string;
 	categories: string[];
+	// Feed sources only
+	language?: string;
 	// LessWrong sources only
 	karma?: number;
 };

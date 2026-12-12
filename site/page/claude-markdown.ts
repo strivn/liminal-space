@@ -57,6 +57,11 @@ export function renderClaudeMarkdown(text: string): DocumentFragment {
 		ALLOWED_URI_REGEXP: /^https?:/i,
 		RETURN_DOM_FRAGMENT: true,
 	});
+	if (fragment === null) {
+		const plain = document.createDocumentFragment();
+		plain.append(text);
+		return plain;
+	}
 	for (const link of fragment.querySelectorAll("a")) {
 		if (safeUrl(link.getAttribute("href")) === null) {
 			link.replaceWith(...link.childNodes);

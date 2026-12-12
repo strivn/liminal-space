@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { openingView } from "../../site/page/selected.ts";
+import { feedViewOf, openingView } from "../../site/page/selected.ts";
 import {
 	listedTitles as contentsTitles,
 	type FakeSite,
@@ -603,4 +603,14 @@ test("Papers, News and Logs show the same papers heatmap and 7-day bar, each fee
 	expect(
 		document.getElementById("page")?.classList.contains("page--logs"),
 	).toBe(false);
+});
+
+test("A lab's report, article or news item is in News; another site's report is in Papers", () => {
+	const lab = "url:https://www.anthropic.com/news/risk-report-updates";
+	expect(feedViewOf({ id: lab, type: "report" })).toBe("news");
+	expect(feedViewOf({ id: lab, type: "article" })).toBe("news");
+	expect(feedViewOf({ id: "url:https://epoch.ai/a", type: "report" })).toBe(
+		"papers",
+	);
+	expect(feedViewOf({ id: "arxiv:2501.00001", type: "paper" })).toBe("papers");
 });
