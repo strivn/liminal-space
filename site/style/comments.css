@@ -361,6 +361,7 @@
 }
 .comment-editor__buttons {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
 	gap: 8px;
 	margin-top: 8px;
@@ -377,8 +378,29 @@
 	align-items: center;
 	gap: 3px;
 	margin-left: auto;
+	white-space: nowrap;
 	font: 12px / 18px var(--font-sans);
 	color: var(--text-secondary);
+}
+.comment-editor {
+	container-type: inline-size;
+}
+.comment-editor__hint .keycap__symbol {
+	display: none;
+}
+/* Symbols when the full hint won't fit */
+@container (width < 264px) {
+	.comment-editor__hint .keycap__symbol {
+		display: inline;
+	}
+	.comment-editor__hint .keycap__word {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+		white-space: nowrap;
+	}
 }
 .comment-editor__chip-slot {
 	display: flex;
