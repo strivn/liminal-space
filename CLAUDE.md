@@ -193,6 +193,10 @@ runs by hand (`workflow_dispatch`), to publish a mark made on staging without a 
 
 - Claude merges into `develop`, as `claude-ivn`, once the local tests and GitHub's checks pass. The owner then tries
   the change on staging, and decides between more fixes and a release. Never hand the owner local test commands.
+- Once the staging deploy for a merge finishes, end the report with a clickable link to the staging page that shows
+  the change (the staging address is in `CLAUDE.local.md`): the owner's copy for anything only the owner sees, else
+  the public page, with the view's hash (`#papers`, `#news`, `#selected`, `#logs`) where one applies. Under the link,
+  list what to check: one line per change, saying where to look and what should happen.
 - A merge into `main` needs the owner's explicit approval, each time. Never commit or push to `main`, and open the
   release pull request only when the owner asks for it.
 - Every merge is a merge commit, never a squash.
