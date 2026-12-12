@@ -35,6 +35,7 @@ type Post = {
 	content?: string;
 	author?: string;
 	categories?: string[];
+	lang?: string;
 };
 
 // No `at` means no date
@@ -80,7 +81,8 @@ function atom(posts: Post[]) {
 		if (post.author !== undefined) {
 			xml += `<author><name>${post.author}</name></author>`;
 		}
-		return `<entry>${xml}</entry>`;
+		const lang = post.lang === undefined ? "" : ` xml:lang="${post.lang}"`;
+		return `<entry${lang}>${xml}</entry>`;
 	});
 	return `<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><title>Feed</title>${entries.join("")}</feed>`;
 }
@@ -323,6 +325,12 @@ beforeAll(async () => {
 				},
 			]),
 		},
+		"/sakana": {
+			body: atom([
+				post("日本語の投稿", { lang: "ja-JP" }),
+				post("English post", { lang: "en" }),
+			]),
+		},
 		"/openai": {
 			body: rss([
 				post("Study", { categories: ["Research"] }),
@@ -436,6 +444,7 @@ beforeAll(async () => {
 				feed("Atom Feed", b, "/atom"),
 				feed("Relative Feed", b, "/relative/feed.xml"),
 				feed("OpenAI", b, "/openai", { categories: ["Research", "Safety"] }),
+				feed("Sakana AI", b, "/sakana", { excludeLanguages: ["ja"] }),
 				feed("MIT Technology Review", b, "/mit", {
 					categories: ["Artificial intelligence"],
 					excludeCategories: ["sponsored"],
@@ -635,6 +644,10 @@ describe("descriptions", () => {
 describe("what is kept and what is shown once", () => {
 	test("only posts in a kept category are added", () => {
 		expect(titlesOf("OpenAI")).toEqual(["Study"]);
+	});
+
+	test("a post in a left-out language is not added", () => {
+		expect(titlesOf("Sakana AI")).toEqual(["English post"]);
 	});
 
 	test("limit: a post in both a kept and a left-out category is left out and does not count toward the outlet's daily limit", () => {

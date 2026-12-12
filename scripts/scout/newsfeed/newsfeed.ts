@@ -111,7 +111,12 @@ function sourceProblem(entry: unknown): string | null {
 	) {
 		return "timeoutMs must be a whole number above 0";
 	}
-	for (const key of ["categories", "excludeCategories", "tags"]) {
+	for (const key of [
+		"categories",
+		"excludeCategories",
+		"excludeLanguages",
+		"tags",
+	]) {
 		if (entry[key] !== undefined && !isTextList(entry[key])) {
 			return `${key} must be a list of names`;
 		}
@@ -204,11 +209,13 @@ async function readSource(source: Source, now: number): Promise<Item[]> {
 	}
 	const kept = new Set(source.categories || []);
 	const left = new Set(source.excludeCategories || []);
+	const leftLanguages = new Set(source.excludeLanguages || []);
 	return items.filter(
 		(item) =>
 			now - item.at.getTime() <= windowMs &&
 			(kept.size === 0 || item.categories.some((c) => kept.has(c))) &&
-			!item.categories.some((c) => left.has(c)),
+			!item.categories.some((c) => left.has(c)) &&
+			!leftLanguages.has(item.language || ""),
 	);
 }
 

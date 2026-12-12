@@ -118,7 +118,8 @@
 			"name": "Sakana AI",
 			"kind": "feed",
 			"type": "news",
-			"url": "https://sakana.ai/feed.xml"
+			"url": "https://sakana.ai/feed.xml",
+			"excludeLanguages": ["ja"]
 		},
 		{
 			"name": "SEA-LION",

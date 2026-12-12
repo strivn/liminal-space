@@ -49,6 +49,7 @@ export function feedItems(body: string, feedUrl: string): Item[] {
 	}
 	let raw: unknown[];
 	let atom = false;
+	let feedLanguage: unknown;
 	const rss = document.rss;
 	const rdf = document["rdf:RDF"];
 	if (isJsonObject(rss) && isJsonObject(rss.channel)) {
@@ -58,6 +59,7 @@ export function feedItems(body: string, feedUrl: string): Item[] {
 	} else if (isJsonObject(document.feed)) {
 		raw = list(document.feed.entry);
 		atom = true;
+		feedLanguage = document.feed["@xml:lang"];
 	} else {
 		throw new ReadProblem("answered with something that isn't a feed");
 	}
@@ -90,6 +92,7 @@ export function feedItems(body: string, feedUrl: string): Item[] {
 			entry["content:encoded"],
 			entry.content,
 		]);
+		const language = plainText(entry["@xml:lang"] || feedLanguage);
 		items.push({
 			title: title,
 			url: url,
@@ -102,6 +105,7 @@ export function feedItems(body: string, feedUrl: string): Item[] {
 				}
 				return plainText(c);
 			}),
+			language: language.split("-")[0]?.toLowerCase() || "",
 		});
 	}
 	return items;
