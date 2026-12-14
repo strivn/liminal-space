@@ -267,8 +267,17 @@ export function createSearch(
 
 	const isPhone = () => window.matchMedia(PHONE_QUERY).matches;
 	const isWide = () => window.matchMedia(WIDE_QUERY).matches;
-	const marksFor = (id: string) =>
-		deps.marksOf === null ? null : deps.marksOf(id);
+	// Marks per change, cached
+	let marksMemo = new Map<string, EntryMarks>();
+	function marksFor(id: string): EntryMarks | null {
+		if (deps.marksOf === null) return null;
+		let marks = marksMemo.get(id);
+		if (marks === undefined) {
+			marks = deps.marksOf(id);
+			marksMemo.set(id, marks);
+		}
+		return marks;
+	}
 
 	function showing(of: Sentence): Set<string> {
 		const ids = new Set<string>();
@@ -331,8 +340,7 @@ export function createSearch(
 	const sameAsStart = () =>
 		JSON.stringify(sentence) === JSON.stringify(startingSentence(today));
 
-	function drawTally() {
-		const shown = showing(sentence).size;
+	function drawTally(shown = showing(sentence).size) {
 		const parts: (Node | string)[] = [
 			el(
 				"span",
@@ -468,6 +476,7 @@ export function createSearch(
 	}
 
 	function toggle(id: Blank | null) {
+		marksMemo = new Map();
 		const was = open;
 		open = open === id ? null : id;
 		typed = "";
@@ -503,12 +512,13 @@ export function createSearch(
 	}
 
 	function apply() {
+		marksMemo = new Map();
 		version += 1;
 		const mine = version;
-		drawSentence();
-		drawTally();
-		drawPanel();
 		const shown = showing(sentence);
+		drawSentence();
+		drawTally(shown.size);
+		drawPanel();
 		deps.onChange(shown, isNarrowed(sentence), sentence.subjects);
 		const wanted = sentence.marks.adHoc
 			? showing({ ...sentence, marks: { ...sentence.marks, adHoc: false } })
@@ -519,17 +529,24 @@ export function createSearch(
 				.filter((entry) => wanted.has(entry.id))
 				.map((entry) => entry.date.slice(0, 7)),
 		);
+		looking.hidden = ![...months].some((month) => month !== today.slice(0, 7));
 		deps.loadMonths([...months], wanted).then(
 			() => {
-				if (mine !== version || !sentence.marks.adHoc) return;
+				if (mine !== version) return;
+				looking.hidden = true;
+				if (!sentence.marks.adHoc) return;
+				marksMemo = new Map();
 				deps.onChange(
 					showing(sentence),
 					isNarrowed(sentence),
 					sentence.subjects,
 				);
-				refresh();
+				redrawCounts();
 			},
-			(error) => console.error("Months not loaded:", error),
+			(error) => {
+				if (mine === version) looking.hidden = true;
+				console.error("Months not loaded:", error);
+			},
 		);
 	}
 
@@ -556,6 +573,11 @@ export function createSearch(
 	}
 
 	function refresh() {
+		marksMemo = new Map();
+		redrawCounts();
+	}
+
+	function redrawCounts() {
 		drawTally();
 		if (open !== null) drawPanel();
 	}

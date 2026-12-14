@@ -518,8 +518,11 @@ function render(
 		loadMonths: loadMonths,
 		onChange: (shown, narrowed, subjects) => {
 			shownNow = shown;
+			const same =
+				subjects.length === subjectsNow.length &&
+				subjects.every((subject, at) => subject === subjectsNow[at]);
 			subjectsNow = subjects;
-			showSubjects(main, subjects);
+			if (!same) showSubjects(main, subjects);
 			feedFilter.show(shown, narrowed);
 		},
 	});
