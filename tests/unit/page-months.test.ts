@@ -1,13 +1,19 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { itemCount, shortDayLabel } from "../../site/page/days.ts";
+import { createMonths, type MonthsDeps } from "../../site/page/months.ts";
+import type { PageModel } from "../../site/page/page-model.ts";
+import type { Day } from "../../site/page/types.ts";
 import {
 	type FakeSite,
+	holdFrames,
 	loadKatex,
 	newsEntry,
 	openPage,
 	paperEntry,
+	pickInSearch,
 	releasePage,
+	shownTitles,
 	siteOf,
 	texts,
 	unloadKatex,
@@ -405,4 +411,340 @@ test("keys that move between entries reach the days drawn after the first paint"
 		]),
 	);
 	expect(location.hash).toBe("#arxiv:2610.00004");
+});
+
+const SEP_C = paperEntry("2609.00003", "September paper C");
+const SEP_D = paperEntry("2609.00004", "September paper D");
+const AUG_B = paperEntry("2608.00002", "August paper B");
+
+async function ownerPage(site: FakeSite, tags: Record<string, unknown> = {}) {
+	site.owner = {
+		read: {},
+		tags: tags,
+		comments: {},
+		feedback: {},
+		takeaways: {},
+	};
+	await openPage(site, { owner: true });
+}
+
+// Runs frames, counting drawn days
+async function framesUntil(
+	frame: () => Promise<void>,
+	drawn: () => string[],
+	done: (dates: string[]) => boolean,
+) {
+	const counts = [drawn().length];
+	for (let tries = 0; tries < 30 && !done(drawn()); tries++) {
+		await frame();
+		counts.push(drawn().length);
+	}
+	return counts;
+}
+
+function holdMonth(file: string) {
+	const real = globalThis.fetch;
+	let release = () => {};
+	const held = new Promise<void>((done) => {
+		release = done;
+	});
+	vi.stubGlobal(
+		"fetch",
+		vi.fn(async (path: string, init?: RequestInit) => {
+			if (path.endsWith(file)) await held;
+			return real(path, init);
+		}),
+	);
+	return release;
+}
+
+const olderDrawn = () =>
+	drawnDates().filter(
+		(date): date is string => date !== undefined && date !== "2026-10-16",
+	);
+const looking = () =>
+	document.querySelector<HTMLElement>(".search__looking")?.hidden;
+
+test("a search across months draws only the matching older days, one per frame", async () => {
+	const SEP_A2 = paperEntry("2609.00009", "September paper A2");
+	await ownerPage(
+		siteOf([
+			{ date: "2026-10-16", entries: [OCT] },
+			{ date: "2026-09-20", entries: [SEP_A, SEP_A2] },
+			{ date: "2026-09-19", entries: [SEP_B] },
+			{ date: "2026-09-18", entries: [SEP_C] },
+			{ date: "2026-08-30", entries: [AUG] },
+			{ date: "2026-08-29", entries: [AUG_B] },
+		]),
+		{
+			[OCT.id]: { toRead: true },
+			[SEP_A.id]: { toRead: true },
+			[SEP_C.id]: { toRead: true },
+			[AUG.id]: { toRead: true },
+		},
+	);
+	const frame = holdFrames();
+	pickInSearch("read", "To read");
+	pickInSearch("time", "any time");
+	const counts = await framesUntil(
+		frame,
+		olderDrawn,
+		(dates) => dates.length >= 3,
+	);
+	const steps = counts.slice(1).map((count, i) => count - (counts[i] ?? 0));
+	expect(Math.max(...steps), `days drawn per frame: ${counts}`).toBe(1);
+	// A few more frames
+	for (let more = 0; more < 5; more++) await frame();
+	expect(olderDrawn()).toEqual(["2026-09-20", "2026-09-18", "2026-08-30"]);
+	expect(shownTitles()).toEqual([
+		"October paper",
+		"September paper A",
+		"September paper C",
+		"August paper",
+	]);
+});
+
+test("a replaced search stops drawing the days it no longer wants", async () => {
+	const september = [SEP_A, SEP_B, SEP_C, SEP_D];
+	await ownerPage(
+		siteOf([
+			{ date: "2026-10-16", entries: [OCT] },
+			...september.map((entry, i) => ({
+				date: `2026-09-${20 - i}`,
+				entries: [entry],
+			})),
+			{ date: "2026-08-30", entries: [AUG] },
+		]),
+		Object.fromEntries(
+			[OCT, ...september, AUG].map((entry) => [entry.id, { toRead: true }]),
+		),
+	);
+	const frame = holdFrames();
+	const septemberDrawn = () =>
+		olderDrawn().filter((date) => date.startsWith("2026-09"));
+	pickInSearch("read", "To read");
+	pickInSearch("time", "any time");
+	await framesUntil(frame, septemberDrawn, (dates) => dates.length >= 1);
+	expect(septemberDrawn()).toHaveLength(1);
+
+	pickInSearch("time", "in August");
+	await framesUntil(frame, olderDrawn, (dates) => dates.includes("2026-08-30"));
+	for (let more = 0; more < 10; more++) await frame();
+	expect(septemberDrawn()).toHaveLength(1);
+	expect(olderDrawn()).toContain("2026-08-30");
+	expect(shownTitles()).toEqual(["August paper"]);
+	expect(looking()).toBe(true);
+});
+
+test("a month that fails to load shows Couldn't load this day on its matching days", async () => {
+	vi.spyOn(console, "error").mockImplementation(() => {});
+	const site = siteOf([
+		{ date: "2026-10-16", entries: [OCT] },
+		{ date: "2026-09-20", entries: [SEP_A] },
+		{ date: "2026-09-19", entries: [SEP_B] },
+		{ date: "2026-08-30", entries: [AUG] },
+	]);
+	site.statuses["data/months/2026-09.json"] = 500;
+	await ownerPage(site, {
+		[OCT.id]: { toRead: true },
+		[SEP_A.id]: { toRead: true },
+		[AUG.id]: { toRead: true },
+	});
+	const release = holdMonth("data/months/2026-09.json");
+	pickInSearch("read", "To read");
+	pickInSearch("time", "any time");
+	await new Promise((done) => setTimeout(done, 50));
+	expect(looking()).toBe(false);
+
+	release();
+	await vi.waitFor(() =>
+		expect(texts('details[data-date="2026-09-20"] .day__error')).toEqual([
+			"Couldn't load this day",
+		]),
+	);
+	await vi.waitFor(() => expect(olderDrawn()).toEqual(["2026-08-30"]));
+	await vi.waitFor(() => expect(looking()).toBe(true));
+	const unmatched = dayDetails("2026-09-19");
+	expect(unmatched.querySelector(".day__error")).toBeNull();
+	expect(unmatched.querySelector("article")).toBeNull();
+});
+
+test("opening one older day draws only that day", async () => {
+	const site = threeMonths();
+	await openPage(site);
+	await unfold("2026-09-20");
+	expect(texts('details[data-date="2026-09-20"] .entry__title')).toEqual([
+		"September paper A",
+	]);
+	// Give a stray day time
+	await new Promise((done) => setTimeout(done, 100));
+	expect(dayDetails("2026-09-19").querySelector("article")).toBeNull();
+
+	await unfold("2026-09-19");
+	expect(texts('details[data-date="2026-09-19"] .entry__title')).toEqual([
+		"September paper B",
+	]);
+	expect(
+		site.requested.filter((path) => path === "data/months/2026-09.json"),
+	).toHaveLength(1);
+});
+
+test("the shelf still draws a whole month", async () => {
+	const site = threeMonths();
+	site.owner = {
+		read: {
+			[SEP_B.id]: { depth: "abstract", date: "2026-10-01" },
+			[AUG.id]: { depth: "abstract", date: "2026-10-01" },
+		},
+		tags: {},
+		comments: {},
+		feedback: {},
+		takeaways: {},
+	};
+	await openPage(site, { owner: true });
+	document.querySelector<HTMLButtonElement>(".shelf__title")?.click();
+	await vi.waitFor(() =>
+		expect(olderDrawn()).toEqual(["2026-09-20", "2026-09-19"]),
+	);
+	expect(texts(".shelf li a")).toContain("September paper A");
+	expect(dayDetails("2026-08-30").querySelector("article")).toBeNull();
+});
+
+// Four September days, one paper
+const SEPTEMBER = [20, 19, 18, 17].map((day, i) => ({
+	date: `2026-09-${day}`,
+	entries: [paperEntry(`2609.0002${i}`, `September ${day}`)],
+}));
+const septemberId = (day: number) =>
+	SEPTEMBER.find((line) => line.date === `2026-09-${day}`)?.entries[0]?.id ??
+	"";
+
+function articlesOf(day: Day) {
+	return day.entries.map((entry) => {
+		const article = document.createElement("article");
+		article.textContent = entry.id;
+		return article;
+	});
+}
+
+// Months alone, frames run freely
+function monthsAlone(deps: Partial<MonthsDeps>) {
+	vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) =>
+		setTimeout(() => callback(performance.now()), 0),
+	);
+	const newest = { date: "2026-10-16", entries: [OCT] } as unknown as Day;
+	const model: PageModel = {
+		newest: newest,
+		newestSection: document.createElement("section"),
+		newestDate: newest.date,
+		today: newest.date,
+		olderPairs: [],
+		header: document.createElement("header"),
+		skipped: [],
+		warning: null,
+	};
+	const months = createMonths(model, {
+		loadMonth: async () => SEPTEMBER,
+		dayEntries: articlesOf,
+		drawComments: () => {},
+		collectContents: () => {},
+		redraw: () => {},
+		refilter: () => {},
+		filterDay: () => {},
+		...deps,
+	});
+	const main = document.createElement("main");
+	document.body.append(main);
+	months.drawDays(
+		main,
+		[newest],
+		SEPTEMBER.map((line) => ({
+			date: line.date,
+			month: "2026-09",
+			entries: line.entries.map((entry) => ({
+				id: entry.id,
+				type: entry.type,
+			})),
+		})),
+	);
+	return months;
+}
+
+function settled(promise: Promise<void>) {
+	const state = { settled: false };
+	promise.then(
+		() => (state.settled = true),
+		() => (state.settled = true),
+	);
+	return state;
+}
+
+test("a day that throws while drawing shows Couldn't load this day and the rest still draw", async () => {
+	vi.spyOn(console, "error").mockImplementation(() => {});
+	const months = monthsAlone({
+		dayEntries: (day) => {
+			if (day.date === "2026-09-19") throw new Error("undrawable day");
+			return articlesOf(day);
+		},
+		filterDay: (pair) => {
+			if (pair.day.date === "2026-09-18") throw new Error("unfilterable day");
+		},
+	});
+	const load = settled(
+		months.loadMonths(
+			["2026-09"],
+			new Set(SEPTEMBER.map((line) => line.entries[0]?.id ?? "")),
+		),
+	);
+	await vi.waitFor(() => expect(load.settled).toBe(true));
+	for (const date of ["2026-09-19", "2026-09-18"])
+		expect(texts(`details[data-date="${date}"] .day__error`), date).toEqual([
+			"Couldn't load this day",
+		]);
+	for (const date of ["2026-09-20", "2026-09-17"]) {
+		expect(dayDetails(date).querySelector("article"), date).not.toBeNull();
+		expect(dayDetails(date).querySelector(".day__error"), date).toBeNull();
+	}
+});
+
+test("Search stops saying it is looking even when redrawing throws", async () => {
+	const error = vi.spyOn(console, "error").mockImplementation(() => {});
+	await ownerPage(threeMonths(), {
+		[OCT.id]: { toRead: true },
+		[SEP_A.id]: { toRead: true },
+		[AUG.id]: { toRead: true },
+	});
+	pickInSearch("read", "To read");
+	pickInSearch("time", "any time");
+	expect(looking()).toBe(false);
+	// Redraw throws from now
+	document.querySelector(".phone-bar__progress")?.remove();
+	await vi.waitFor(() =>
+		expect(olderDrawn()).toEqual(["2026-09-20", "2026-08-30"]),
+	);
+	await vi.waitFor(() => expect(looking()).toBe(true));
+	expect(error).toHaveBeenCalled();
+});
+
+test("a replaced search's load settles", async () => {
+	let release = () => {};
+	const held = new Promise<void>((done) => {
+		release = done;
+	});
+	const months = monthsAlone({
+		loadMonth: async () => {
+			await held;
+			return SEPTEMBER;
+		},
+	});
+	const first = settled(
+		months.loadMonths(["2026-09"], new Set([septemberId(20)])),
+	);
+	const second = settled(
+		months.loadMonths(["2026-09"], new Set([septemberId(17)])),
+	);
+	release();
+	await vi.waitFor(() => expect(second.settled).toBe(true));
+	expect(first.settled).toBe(true);
+	expect(dayDetails("2026-09-20").querySelector("article")).toBeNull();
 });
