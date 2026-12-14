@@ -53,6 +53,7 @@ export type Months = {
 	drawLater: (days: Day[]) => Promise<void>;
 	showDayError: (pair: OlderDay) => void;
 	openOlderDay: (pair: OlderDay) => void;
+	bringFirst: (pair: OlderDay) => void;
 	loadMonths: (months: string[], wanted: ReadonlySet<string>) => Promise<void>;
 };
 
@@ -343,13 +344,21 @@ export function createMonths(model: PageModel, deps: MonthsDeps): Months {
 			pair.error.remove();
 			pair.error = null;
 		}
-		// Owner's day goes first
+		// Unqueued day goes first
 		if (!queue.includes(pair)) {
 			queue.unshift(pair);
 			opened.add(pair);
 		}
 		enqueue(pair);
 		drain();
+	}
+
+	// Owner's tapped day goes next
+	function bringFirst(pair: OlderDay) {
+		if (pair.ids === null) return;
+		const at = queue.indexOf(pair);
+		if (at !== -1) queue.splice(at, 1);
+		openOlderDay(pair);
 	}
 
 	function loadMonths(months: string[], wanted: ReadonlySet<string>) {
@@ -381,6 +390,7 @@ export function createMonths(model: PageModel, deps: MonthsDeps): Months {
 		drawLater: drawLater,
 		showDayError: showDayError,
 		openOlderDay: openOlderDay,
+		bringFirst: bringFirst,
 		loadMonths: loadMonths,
 	};
 }
