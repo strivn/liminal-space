@@ -264,6 +264,66 @@ test("an open day that the sentence hides is closed, and opens again when the se
 	]).toEqual([false, true, false]);
 });
 
+test("the feed filter touches only entries whose visibility changes", async () => {
+	const site = siteOf([
+		{ date: TODAY, entries: papers(4) },
+		{ date: THREE_DAYS_AGO, entries: papers(2, "2610") },
+	]);
+	await owner(site, {
+		tags: {
+			"arxiv:2609.00001": { toRead: true, learnFirst: true },
+			"arxiv:2609.00002": { toRead: true },
+			"arxiv:2610.00001": { toRead: true, learnFirst: true },
+		},
+	});
+	pick("read", "To read");
+	await settle();
+	expect(shownTitles()).toEqual(["P1", "P2", "P1-2610"]);
+	const roots = ["digests", "contents"].map((id) => {
+		const root = document.getElementById(id);
+		if (root === null) throw new Error(`no #${id}`);
+		return root;
+	});
+	const elements = () =>
+		roots.flatMap((root) => [root, ...root.querySelectorAll("*")]);
+	const hiddenBefore = new Map(
+		elements().map((one) => [one, one.hasAttribute("hidden")]),
+	);
+	const observer = new MutationObserver(() => {});
+	for (const root of roots)
+		observer.observe(root, {
+			subtree: true,
+			attributes: true,
+			attributeFilter: ["hidden"],
+		});
+
+	pick("read", "Learn first");
+	const touched = new Set(observer.takeRecords().map((one) => one.target));
+	observer.disconnect();
+	expect(shownTitles()).toEqual(["P1", "P1-2610"]);
+	const flipped = new Set(
+		elements().filter(
+			(one) =>
+				hiddenBefore.has(one) &&
+				hiddenBefore.get(one) !== one.hasAttribute("hidden"),
+		),
+	);
+	const named = (one: Node) =>
+		one instanceof Element
+			? `${one.tagName.toLowerCase()} ${one.id || one.className}: ${(one.textContent ?? "").slice(0, 30)}`
+			: String(one);
+	const title = document.querySelector('#contents a[href="#arxiv:2609.00002"]');
+	expect(flipped).toEqual(
+		new Set([
+			document.getElementById("arxiv:2609.00002"),
+			title?.parentElement,
+		]),
+	);
+	expect(
+		[...touched].filter((one) => !flipped.has(one as Element)).map(named),
+	).toEqual([]);
+});
+
 test("a sentence that shows nothing says so, and the note's Reset brings the Feed back", async () => {
 	const site = siteOf([{ date: TODAY, entries: papers(2) }]);
 	await owner(site);
