@@ -343,7 +343,7 @@ test("a Like saved on another device shows when the page comes back into view", 
 // Refused presses
 
 const said = () =>
-	(document.querySelector('[role="status"]')?.textContent ?? "").trim();
+	(document.querySelector('.notice[role="status"]')?.textContent ?? "").trim();
 
 test("a tag the site refuses is undone, and the page says it wasn't saved", async () => {
 	const site = siteOf([{ date: TODAY, entries: papers(1) }]);

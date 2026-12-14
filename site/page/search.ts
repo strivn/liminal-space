@@ -148,7 +148,7 @@ export function isNarrowed(sentence: Sentence): boolean {
 export type SearchDeps = {
 	entries: () => SearchEntry[];
 	marksOf: ((id: string) => EntryMarks) | null;
-	loadMonths: (months: string[]) => Promise<void>;
+	loadMonths: (months: string[], wanted: ReadonlySet<string>) => Promise<void>;
 	onChange: (
 		shown: Set<string>,
 		narrowed: boolean,
@@ -241,6 +241,12 @@ export function createSearch(
 	const live = el("p", { class: "visually-hidden", "aria-live": "polite" });
 	const sentenceLine = el("p", { class: "search__sentence" });
 	const tally = el("p", { class: "search__tally" });
+	// Shown while older months load
+	const looking = el(
+		"p",
+		{ class: "search__looking", role: "status", hidden: "" },
+		"Still looking through older months…",
+	);
 	const backdrop = el("div", { class: "search__backdrop", hidden: "" });
 	const panel = el("div", {
 		class: "search__choices",
@@ -254,6 +260,7 @@ export function createSearch(
 		sentenceLine,
 		tally,
 		live,
+		looking,
 		backdrop,
 		panel,
 	);
@@ -512,7 +519,7 @@ export function createSearch(
 				.filter((entry) => wanted.has(entry.id))
 				.map((entry) => entry.date.slice(0, 7)),
 		);
-		deps.loadMonths([...months]).then(
+		deps.loadMonths([...months], wanted).then(
 			() => {
 				if (mine !== version || !sentence.marks.adHoc) return;
 				deps.onChange(

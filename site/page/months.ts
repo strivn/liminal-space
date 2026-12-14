@@ -53,7 +53,7 @@ export type Months = {
 	drawLater: (days: Day[]) => Promise<void>;
 	showDayError: (pair: OlderDay) => void;
 	openOlderDay: (pair: OlderDay) => void;
-	loadMonths: (months: string[]) => Promise<void>;
+	loadMonths: (months: string[], wanted: ReadonlySet<string>) => Promise<void>;
 };
 
 // Days drawn before the first paint
@@ -233,7 +233,7 @@ export function createMonths(model: PageModel, deps: MonthsDeps): Months {
 			});
 	}
 
-	function loadMonths(months: string[]) {
+	function loadMonths(months: string[], _wanted: ReadonlySet<string>) {
 		const waiting = new Set<string>();
 		for (const pair of model.olderPairs) {
 			// The newest month draws itself
