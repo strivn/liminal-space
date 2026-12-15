@@ -36,7 +36,7 @@ export function createFeedFilter(layout: FilterLayout, reset: () => void) {
 		into.add(element);
 	}
 
-	// Hidden once into applies
+	// Hidden after this pass
 	function hiddenAfter(item: Element, into: Set<HTMLElement>) {
 		if (!(item instanceof HTMLElement)) return false;
 		return into.has(item) || (item.hidden && !hidden.has(item));

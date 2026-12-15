@@ -41,3 +41,17 @@ Feature: Reading on a phone
     Then Papers shows those 2 papers only
     When the owner picks "any time" and "read or not" in the bar's menu and scrolls to the end of Papers
     Then the oldest of the 20 days shows, with its 15 papers
+
+  Scenario: Searching every month on the phone: a tap shows at once, every paper tagged To read shows, and a day picked in Contents comes to the top
+    Given the 120 days before today have 15 papers each
+    And every 7th of those papers is tagged To read
+    And the older months' files are slow to arrive
+    When the owner opens their page
+    And opens the bar's menu and picks "any time" in Search
+    Then "any time" shows picked while the older months are still loading, and Search says it is still looking
+    When the older months have arrived
+    Then Search no longer says it is looking
+    When the owner picks "To read" in the bar's menu
+    Then Papers shows every paper tagged To read, from the oldest day to today, and nothing else
+    When the owner picks the day 100 days ago in the bar's menu
+    Then that day is at the top of the window, open, showing its papers tagged To read

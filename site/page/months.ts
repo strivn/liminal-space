@@ -53,6 +53,7 @@ export type Months = {
 	drawLater: (days: Day[]) => Promise<void>;
 	showDayError: (pair: OlderDay) => void;
 	openOlderDay: (pair: OlderDay) => void;
+	bringFirst: (pair: OlderDay) => void;
 	loadMonths: (months: string[], wanted: ReadonlySet<string>) => Promise<void>;
 };
 
@@ -67,6 +68,14 @@ function afterPaint() {
 
 export function createMonths(model: PageModel, deps: MonthsDeps): Months {
 	const newestMonth = model.newest.date.slice(0, 7);
+	// Drawn one per frame
+	const queue: OlderDay[] = [];
+	// Days the owner opened
+	const opened = new Set<OlderDay>();
+	const loaded = new Map<string, Day[]>();
+	const loading = new Set<string>();
+	let draining = false;
+	let search: { pairs: Set<OlderDay>; done: () => void } | null = null;
 
 	function drawDays(main: HTMLElement, days: Day[], laterDays: IndexDay[]) {
 		model.newestSection.append(...deps.dayEntries(model.newest, "now"));
@@ -167,20 +176,18 @@ export function createMonths(model: PageModel, deps: MonthsDeps): Months {
 			try {
 				fillDay(pair, byDate.get(pair.day.date));
 			} catch (error) {
-				console.error(`${pair.day.date} not drawn:`, error);
-				showDayError(pair);
+				dayFailed(pair, error);
 			}
 		}
 	}
 
-	// The newest month fills only the day asked for
-	function fillMonth(month: string, monthLines: unknown[], asked?: OlderDay) {
-		let waiting = waitingDays(month);
-		if (month === newestMonth)
-			waiting = waiting.filter((pair) => pair === asked);
-		if (waiting.length === 0) return;
+	// A month's days, checked once
+	function daysOf(month: string, monthLines: unknown[]): Day[] {
+		const known = loaded.get(month);
+		if (known !== undefined) return known;
 		const checkedMonth = checkDigests(monthLines);
-		fillDays(waiting, mergeDays(checkedMonth.lines));
+		const days = mergeDays(checkedMonth.lines);
+		loaded.set(month, days);
 		// Newest month's skips already shown
 		if (month !== newestMonth && checkedMonth.skipped.length > 0) {
 			for (const item of checkedMonth.skipped) model.skipped.push(item);
@@ -189,9 +196,111 @@ export function createMonths(model: PageModel, deps: MonthsDeps): Months {
 			else model.header.append(updated);
 			model.warning = updated;
 		}
+		return days;
+	}
+
+	// Asked fills only that day
+	function fillMonth(month: string, monthLines: unknown[], asked?: OlderDay) {
+		let waiting = waitingDays(month);
+		if (month === newestMonth || asked !== undefined)
+			waiting = waiting.filter((pair) => pair === asked);
+		if (waiting.length === 0) return;
+		fillDays(waiting, daysOf(month, monthLines));
 		deps.collectContents();
 		deps.redraw();
 		deps.refilter();
+	}
+
+	function enqueue(pair: OlderDay) {
+		if (!queue.includes(pair)) queue.push(pair);
+		if (loaded.has(pair.month) || loading.has(pair.month)) return;
+		loading.add(pair.month);
+		deps.loadMonth(pair.month).then(
+			(monthLines) => {
+				loading.delete(pair.month);
+				try {
+					daysOf(pair.month, monthLines);
+				} catch (error) {
+					monthFailed(pair.month, error);
+					return;
+				}
+				drain();
+			},
+			(error) => {
+				loading.delete(pair.month);
+				monthFailed(pair.month, error);
+			},
+		);
+	}
+
+	function monthFailed(month: string, error: unknown) {
+		console.error(`${month} not loaded:`, error);
+		for (const pair of queue.filter((queued) => queued.month === month)) {
+			queue.splice(queue.indexOf(pair), 1);
+			opened.delete(pair);
+			showDayError(pair);
+		}
+		settle();
+	}
+
+	// Resolves the search once drawn
+	function settle() {
+		if (search === null) return;
+		const pairs = search.pairs;
+		if (queue.some((pair) => pairs.has(pair))) return;
+		search.done();
+		search = null;
+	}
+
+	function drain() {
+		if (draining) return;
+		draining = true;
+		drawQueue().catch((error) => console.error("Older days not drawn:", error));
+	}
+
+	const drawable = () => queue.find((pair) => loaded.has(pair.month));
+
+	function drawDay(pair: OlderDay) {
+		fillDays([pair], loaded.get(pair.month) ?? []);
+		// Still waiting means drawing failed
+		if (pair.ids !== null) return;
+		try {
+			deps.filterDay(pair);
+		} catch (error) {
+			dayFailed(pair, error);
+		}
+	}
+
+	function logged(what: string, step: () => void) {
+		try {
+			step();
+		} catch (error) {
+			console.error(`${what} failed:`, error);
+		}
+	}
+
+	async function drawQueue() {
+		let drawn = 0;
+		try {
+			while (drawable() !== undefined) {
+				// biome-ignore lint/performance/noAwaitInLoops: one day per frame
+				await afterPaint();
+				const pair = drawable();
+				if (pair === undefined) break;
+				queue.splice(queue.indexOf(pair), 1);
+				opened.delete(pair);
+				if (pair.ids === null) continue;
+				drawDay(pair);
+				drawn += 1;
+			}
+			if (drawn > 0) {
+				logged("Collecting contents", () => deps.collectContents());
+				logged("Redrawing", () => deps.redraw());
+			}
+		} finally {
+			draining = false;
+			settle();
+		}
 	}
 
 	async function drawLater(days: Day[]) {
@@ -210,12 +319,23 @@ export function createMonths(model: PageModel, deps: MonthsDeps): Months {
 	}
 
 	function showDayError(pair: OlderDay) {
-		if (pair.ids === null || pair.error !== null) return;
+		if (pair.ids === null) return;
+		markError(pair);
+	}
+
+	// Also marks drawn days
+	function markError(pair: OlderDay) {
+		if (pair.error !== null) return;
 		const error = status("danger", "Couldn't load this day");
 		error.classList.add("day__error");
 		const summary = pair.details.querySelector("summary");
 		if (summary) summary.after(error);
 		pair.error = error;
+	}
+
+	function dayFailed(pair: OlderDay, error: unknown) {
+		console.error(`${pair.day.date} not drawn:`, error);
+		markError(pair);
 	}
 
 	function openOlderDay(pair: OlderDay) {
@@ -224,33 +344,44 @@ export function createMonths(model: PageModel, deps: MonthsDeps): Months {
 			pair.error.remove();
 			pair.error = null;
 		}
-		deps
-			.loadMonth(pair.month)
-			.then((monthLines) => fillMonth(pair.month, monthLines, pair))
-			.catch((error) => {
-				console.error(`${pair.day.date} not loaded:`, error);
-				showDayError(pair);
-			});
+		// Unqueued day goes first
+		if (!queue.includes(pair)) {
+			queue.unshift(pair);
+			opened.add(pair);
+		}
+		enqueue(pair);
+		drain();
 	}
 
-	function loadMonths(months: string[], _wanted: ReadonlySet<string>) {
-		const waiting = new Set<string>();
+	// Owner's tapped day goes next
+	function bringFirst(pair: OlderDay) {
+		if (pair.ids === null) return;
+		const at = queue.indexOf(pair);
+		if (at !== -1) queue.splice(at, 1);
+		openOlderDay(pair);
+	}
+
+	function loadMonths(months: string[], wanted: ReadonlySet<string>) {
+		const pairs = new Set<OlderDay>();
 		for (const pair of model.olderPairs) {
 			// The newest month draws itself
-			if (pair.month === newestMonth) continue;
-			if (pair.ids !== null && months.includes(pair.month))
-				waiting.add(pair.month);
+			if (pair.month === newestMonth || pair.ids === null) continue;
+			if (!months.includes(pair.month)) continue;
+			if (pair.ids.some((id) => wanted.has(id))) pairs.add(pair);
 		}
-		const loads = Array.from(waiting).map((month) =>
-			deps
-				.loadMonth(month)
-				.then(
-					(monthLines) => fillMonth(month, monthLines),
-					() => undefined,
-				)
-				.catch((error) => console.error(`${month} not drawn:`, error)),
-		);
-		return Promise.all(loads).then(() => undefined);
+		// Drop days no longer wanted
+		for (const pair of [...queue]) {
+			if (!pairs.has(pair) && !opened.has(pair))
+				queue.splice(queue.indexOf(pair), 1);
+		}
+		search?.done();
+		search = null;
+		for (const pair of pairs) enqueue(pair);
+		return new Promise<void>((done) => {
+			search = { pairs: pairs, done: done };
+			settle();
+			drain();
+		});
 	}
 
 	return {
@@ -259,6 +390,7 @@ export function createMonths(model: PageModel, deps: MonthsDeps): Months {
 		drawLater: drawLater,
 		showDayError: showDayError,
 		openOlderDay: openOlderDay,
+		bringFirst: bringFirst,
 		loadMonths: loadMonths,
 	};
 }
