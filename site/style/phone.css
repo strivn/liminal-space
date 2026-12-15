@@ -335,7 +335,7 @@
 		background: var(--bg);
 	}
 	.pinned-row[hidden],
-	body:has(.selection-float--bar:not([hidden])) .pinned-row {
+	body:has(> .selection-float--bar:not([hidden])) .pinned-row {
 		display: none;
 	}
 	.pinned-row .entry__rail {

@@ -13,7 +13,7 @@ export type FilterLayout = {
 };
 
 export function createFeedFilter(layout: FilterLayout, reset: () => void) {
-	let hidden: HTMLElement[] = [];
+	let hidden = new Set<HTMLElement>();
 	let openBefore: boolean[] | null = null;
 	let emptyNote: HTMLElement | null = null;
 	let shownNow: ReadonlySet<string> = new Set();
@@ -29,30 +29,39 @@ export function createFeedFilter(layout: FilterLayout, reset: () => void) {
 		openBefore = null;
 	}
 
-	// Hide an element, remembered.
-	function hide(element: Element | null | undefined) {
+	// Mark an element to hide
+	function hide(element: Element | null | undefined, into: Set<HTMLElement>) {
 		if (!(element instanceof HTMLElement))
 			throw new Error("The Feed filter can't hide a missing element");
-		element.hidden = true;
-		hidden.push(element);
+		into.add(element);
+	}
+
+	// Hidden after this pass
+	function hiddenAfter(item: Element, into: Set<HTMLElement>) {
+		if (!(item instanceof HTMLElement)) return false;
+		return into.has(item) || (item.hidden && !hidden.has(item));
 	}
 
 	// Entries and contents titles
-	function hideUnshown(entries: ParentNode, titles: ParentNode) {
+	function hideUnshown(
+		entries: ParentNode,
+		titles: ParentNode,
+		into: Set<HTMLElement>,
+	) {
 		for (const article of entries.querySelectorAll("article.entry")) {
-			if (!shownNow.has(article.id)) hide(article);
+			if (!shownNow.has(article.id)) hide(article, into);
 		}
 		for (const link of titles.querySelectorAll("li > a")) {
-			if (!shownNow.has(hrefId(link))) hide(link.parentElement);
+			if (!shownNow.has(hrefId(link))) hide(link.parentElement, into);
 		}
 		// Empty groups go.
 		for (const list of titles.querySelectorAll("ul")) {
 			const titleShown = [...list.children].some(
-				(item) => !(item instanceof HTMLElement) || !item.hidden,
+				(item) => !hiddenAfter(item, into),
 			);
 			if (!titleShown) {
-				hide(list);
-				hide(list.previousElementSibling);
+				hide(list, into);
+				hide(list.previousElementSibling, into);
 			}
 		}
 	}
@@ -60,25 +69,29 @@ export function createFeedFilter(layout: FilterLayout, reset: () => void) {
 	// A day drawn after the filter applied
 	function filterDay(pair: OlderDay) {
 		if (pair.titles === undefined) return;
-		hideUnshown(pair.details, pair.titles);
+		const into = new Set<HTMLElement>();
+		hideUnshown(pair.details, pair.titles, into);
+		for (const element of into) {
+			if (!element.hidden) element.hidden = true;
+			hidden.add(element);
+		}
 	}
 
 	function apply() {
-		for (const element of hidden) element.hidden = false;
-		hidden = [];
+		const next = new Set<HTMLElement>();
 		if (emptyNote !== null) emptyNote.remove();
 		emptyNote = null;
 		if (narrowedNow && openBefore === null)
 			openBefore = layout.older.map((pair) => pair.details.open);
 		if (!narrowedNow) restoreOpen();
 
-		hideUnshown(layout.main, layout.contents);
+		hideUnshown(layout.main, layout.contents, next);
 		let anyShown = layout.newest.entries.some((entry) =>
 			shownNow.has(entry.id),
 		);
 		if (!anyShown) {
-			hide(layout.newestSection);
-			hide(layout.contents.querySelector(".contents__date"));
+			hide(layout.newestSection, next);
+			hide(layout.contents.querySelector(".contents__date"), next);
 		}
 		// Older days, judged by ids.
 		for (const pair of layout.older) {
@@ -86,13 +99,22 @@ export function createFeedFilter(layout: FilterLayout, reset: () => void) {
 				anyShown = true;
 				// The newest month draws itself
 				const waiting = pair.ids !== null && pair.month !== newestMonth;
-				if (narrowedNow || waiting) pair.details.open = true;
+				if ((narrowedNow || waiting) && !pair.details.open)
+					pair.details.open = true;
 			} else {
-				if (narrowedNow) pair.details.open = false;
-				hide(pair.details);
-				hide(pair.row);
+				if (narrowedNow && pair.details.open) pair.details.open = false;
+				hide(pair.details, next);
+				hide(pair.row, next);
 			}
 		}
+		// Change only what differs
+		for (const element of hidden) {
+			if (!next.has(element) && element.hidden) element.hidden = false;
+		}
+		for (const element of next) {
+			if (!hidden.has(element) && !element.hidden) element.hidden = true;
+		}
+		hidden = next;
 		if (!anyShown) {
 			const button = el(
 				"button",

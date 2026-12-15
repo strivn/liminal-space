@@ -46,10 +46,18 @@ export function contentsTitles(entries: Entry[]) {
 	);
 }
 
+// Top within 2px of margin
+function atTop(details: HTMLElement) {
+	const margin = parseFloat(getComputedStyle(details).scrollMarginTop) || 0;
+	return Math.abs(details.getBoundingClientRect().top - margin) <= 2;
+}
+
 function contentsDay(
 	day: Day,
 	details: HTMLDetailsElement,
 	count: number,
+	first: () => void,
+	broughtUp: () => void,
 ): [HTMLButtonElement, HTMLDivElement] {
 	const row = el(
 		"button",
@@ -63,8 +71,14 @@ function contentsDay(
 	);
 
 	row.addEventListener("click", () => {
-		details.open = !details.open;
-		if (details.open) details.scrollIntoView({ block: "start" });
+		if (details.open && atTop(details)) {
+			details.open = false;
+			return;
+		}
+		first();
+		details.open = true;
+		broughtUp();
+		details.scrollIntoView({ block: "start" });
 	});
 	// The details element decides
 	details.addEventListener("toggle", () => {
@@ -77,6 +91,7 @@ function contentsDay(
 export function renderContents(
 	newest: Day,
 	older: OlderDay[],
+	bringFirst: (pair: OlderDay) => void,
 ): HTMLDetailsElement {
 	const collapse = withIcon(
 		el("button", { type: "button", class: "contents__collapse", hidden: "" }),
@@ -122,11 +137,17 @@ export function renderContents(
 			...contentsTitles(newest.entries),
 		),
 	);
+	const WIDE = window.matchMedia("(min-width: 1080px)");
+	const closeIfNarrow = () => {
+		if (!WIDE.matches) box.open = false;
+	};
 	for (const pair of older) {
 		const rowAndTitles = contentsDay(
 			pair.day,
 			pair.details,
 			olderDayIds(pair).length,
+			() => bringFirst(pair),
+			closeIfNarrow,
 		);
 		pair.row = rowAndTitles[0];
 		pair.titles = rowAndTitles[1];
@@ -137,7 +158,6 @@ export function renderContents(
 	}
 
 	// Open sidebar on wide windows
-	const WIDE = window.matchMedia("(min-width: 1080px)");
 	function fitWidth() {
 		box.open = WIDE.matches;
 	}
@@ -146,7 +166,7 @@ export function renderContents(
 
 	// Fold the list before jumping
 	box.addEventListener("click", (event) => {
-		if (!WIDE.matches && targetElement(event).closest("a")) box.open = false;
+		if (targetElement(event).closest("a")) closeIfNarrow();
 	});
 
 	const contents = document.getElementById("contents");

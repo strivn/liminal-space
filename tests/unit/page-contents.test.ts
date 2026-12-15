@@ -5,11 +5,14 @@ import {
 	hashTarget,
 	startReloadAtTop,
 } from "../../site/page/contents.ts";
+import { itemCount, shortDayLabel } from "../../site/page/days.ts";
 import {
+	holdFrames,
 	loadKatex,
 	newsEntry,
 	openPage,
 	paperEntry,
+	pickInSearch,
 	releasePage,
 	siteOf,
 	texts,
@@ -421,18 +424,150 @@ test("a wide window shows the contents open, and a narrow one folds them into on
 	expect(box?.querySelector("summary")?.textContent).toBe("Contents · 8 items");
 });
 
-test("on a narrow window a tapped title folds the contents, and a tapped day row does not", async () => {
+test("on a narrow window a tapped title folds the contents", async () => {
 	await openPage(eightThreeTwo(), { narrow: true });
 	const box = document.querySelector<HTMLDetailsElement>(
 		"details.contents__box",
 	);
 	if (box === null) throw new Error("no contents");
 	box.open = true;
-	dayRow("Sat 26 Sep · 3 items").click();
-	await settle();
-	expect(box.open).toBe(true);
 	contentsLink("2609 paper 5").click();
 	expect(box.open).toBe(false);
+});
+
+// Day's top and scroll target
+function placeDay(date: string, top: number) {
+	const day = pageDay(date);
+	day.style.setProperty("scroll-margin-top", "56px");
+	day.getBoundingClientRect = () =>
+		({
+			top: top,
+			bottom: top + 300,
+			left: 0,
+			right: 400,
+			width: 400,
+			height: 300,
+			x: 0,
+			y: top,
+			toJSON: () => ({}),
+		}) as DOMRect;
+	const scrolled = vi.fn();
+	day.scrollIntoView = scrolled;
+	return scrolled;
+}
+
+test("tapping the row of a folded day opens it and brings it to the top", async () => {
+	await openPage(eightThreeTwo());
+	const scrolled = placeDay(SATURDAY, 900);
+	dayRow("Sat 26 Sep · 3 items").click();
+	await settle();
+	expect(pageDay(SATURDAY).open).toBe(true);
+	await vi.waitFor(() =>
+		expect(scrolled).toHaveBeenCalledWith({ block: "start" }),
+	);
+});
+
+test("tapping the row of an open day below the top brings it to the top and keeps it open", async () => {
+	await openPage(eightThreeTwo());
+	const row = dayRow("Sat 26 Sep · 3 items");
+	pageDay(SATURDAY).open = true;
+	await settle();
+	const scrolled = placeDay(SATURDAY, 400);
+	row.click();
+	await settle();
+	expect(pageDay(SATURDAY).open).toBe(true);
+	expect(row.getAttribute("aria-expanded")).toBe("true");
+	await vi.waitFor(() =>
+		expect(scrolled).toHaveBeenCalledWith({ block: "start" }),
+	);
+
+	// 3 px off: not top
+	const again = placeDay(SATURDAY, 59);
+	row.click();
+	await settle();
+	expect(pageDay(SATURDAY).open).toBe(true);
+	await vi.waitFor(() =>
+		expect(again).toHaveBeenCalledWith({ block: "start" }),
+	);
+});
+
+test("tapping the row of an open day at the top folds it", async () => {
+	await openPage(eightThreeTwo());
+	const row = dayRow("Sat 26 Sep · 3 items");
+	pageDay(SATURDAY).open = true;
+	await settle();
+	// Within 2 px of top
+	const scrolled = placeDay(SATURDAY, 57.5);
+	row.click();
+	await settle();
+	expect(pageDay(SATURDAY).open).toBe(false);
+	expect(row.getAttribute("aria-expanded")).toBe("false");
+	expect(scrolled).not.toHaveBeenCalled();
+});
+
+test("on a narrow window, tapping a day row closes Contents", async () => {
+	await openPage(eightThreeTwo(), { narrow: true });
+	const box = document.querySelector<HTMLDetailsElement>(
+		"details.contents__box",
+	);
+	if (box === null) throw new Error("no contents");
+	box.open = true;
+	placeDay(SATURDAY, 900);
+	dayRow("Sat 26 Sep · 3 items").click();
+	await settle();
+	expect(pageDay(SATURDAY).open).toBe(true);
+	expect(box.open).toBe(false);
+
+	// Folding keeps Contents open
+	box.open = true;
+	placeDay(SATURDAY, 56);
+	dayRow("Sat 26 Sep · 3 items").click();
+	await settle();
+	expect(pageDay(SATURDAY).open).toBe(false);
+	expect(box.open).toBe(true);
+});
+
+test("a day tapped in Contents during a search draws next", async () => {
+	// Five August days to read
+	const august = [20, 19, 18, 17, 16].map((day) => ({
+		date: `2026-08-${day}`,
+		entries: [paperEntry(`2608.000${day}`, `August ${day}`)],
+	}));
+	const site = siteOf([{ date: TODAY, entries: papers("2609", 2) }, ...august]);
+	site.owner = {
+		read: {},
+		tags: Object.fromEntries(
+			august.map((line) => [line.entries[0]?.id, { toRead: true }]),
+		),
+		comments: {},
+		feedback: {},
+		takeaways: {},
+	};
+	await openPage(site, { owner: true });
+	const frame = holdFrames();
+	pickInSearch("read", "To read");
+	pickInSearch("time", "any time");
+	await vi.waitFor(() =>
+		expect(site.requested).toContain("data/months/2026-08.json"),
+	);
+	for (let tick = 0; tick < 5; tick++) await settle();
+	const drawn = () =>
+		august
+			.map((line) => line.date)
+			.filter((date) => pageDay(date).querySelector("article") !== null);
+	expect(drawn()).toEqual([]);
+
+	const tapped = "2026-08-17";
+	expect(pageDay(tapped).open).toBe(true);
+	placeDay(tapped, 900);
+	dayRow(`${shortDayLabel(tapped)} · ${itemCount(1)}`).click();
+	await frame();
+	expect(drawn()).toEqual([tapped]);
+	// The search's order resumes
+	await frame();
+	expect(drawn()).toEqual(["2026-08-20", tapped]);
+	for (let more = 0; more < 5; more++) await frame();
+	expect(drawn()).toEqual(august.map((line) => line.date));
 });
 
 test("a reload starts again from the top: the hash is dropped and the browser's own scroll restoration is turned off", () => {

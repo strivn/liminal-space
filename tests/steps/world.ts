@@ -13,7 +13,7 @@ import type {
 import { expect } from "@playwright/test";
 import { test as base, createBdd } from "playwright-bdd";
 import { daysBefore, jakartaToday } from "../../scripts/lib/run-date.ts";
-import type { ReadChange } from "../../shared/owner-protocol.ts";
+import type { ReadChange, TagsChange } from "../../shared/owner-protocol.ts";
 import type { Study } from "../../shared/study-protocol.ts";
 import { PHONE_QUERY } from "../../site/page/phone.ts";
 import { SITE_ORIGIN } from "../fixtures/worker-in-node.ts";
@@ -77,6 +77,7 @@ export type World = {
 	// Used instead of `days`
 	digestsFile: string | null;
 	pendingReads: ReadChange[];
+	pendingTags: TagsChange[];
 	cloud: Cloud;
 	server: http.Server;
 	siteBuilt: boolean;
@@ -93,6 +94,10 @@ export type World = {
 	paper: Paper | null;
 	// Its top in the window
 	paperTop: number | null;
+	// What "that day" refers to
+	day: string | null;
+	// Run on each new context
+	contextSetups: ((context: BrowserContext) => Promise<void>)[];
 	closers: (() => Promise<void>)[];
 	outsideImages: Map<string, Buffer>;
 };
@@ -230,6 +235,17 @@ export async function ensureSite(world: World): Promise<void> {
 			`saving the read mark of ${world.pendingReads[index]?.id}`,
 		).toBe(200);
 	}
+	const tagged = await Promise.all(
+		world.pendingTags.map((change) =>
+			postToSite(world.cloud, "/liminal-space/api/owner/tags", change),
+		),
+	);
+	for (const [index, answer] of tagged.entries()) {
+		expect(
+			answer.status,
+			`saving the tag of ${world.pendingTags[index]?.id}`,
+		).toBe(200);
+	}
 }
 
 async function contextFor(
@@ -289,6 +305,9 @@ async function contextFor(
 				body: world.outsideImages.get(route.request().url()) ?? "",
 			}),
 	);
+	for (const setUp of world.contextSetups) {
+		await setUp(context);
+	}
 	world.contexts.set(reader, context);
 	return context;
 }
@@ -365,6 +384,7 @@ export const test = base.extend<{ world: World }>({
 			hoveredAt: 0,
 			digestsFile: null,
 			pendingReads: [],
+			pendingTags: [],
 			cloud,
 			server,
 			siteBuilt: false,
@@ -378,6 +398,8 @@ export const test = base.extend<{ world: World }>({
 			requested: [],
 			paper: null,
 			paperTop: null,
+			day: null,
+			contextSetups: [],
 			closers: [],
 			outsideImages: new Map(),
 		};

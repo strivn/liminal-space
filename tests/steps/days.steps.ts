@@ -116,3 +116,22 @@ Given(
 		}
 	},
 );
+
+// Counted from yesterday back
+Given(
+	/^every (\d+)(?:st|nd|rd|th) of those papers is tagged (To read|Learn first)$/,
+	({ world }, every: string, tag: string) => {
+		const earlier = [...world.days.entries()]
+			.filter(([date]) => date !== world.today)
+			.sort(([a], [b]) => b.localeCompare(a))
+			.flatMap(([, papers]) => papers);
+		earlier.forEach((paper, i) => {
+			if ((i + 1) % Number(every) !== 0) return;
+			world.pendingTags.push({
+				id: paper.id,
+				tag: tag === "To read" ? "toRead" : "learnFirst",
+				on: true,
+			});
+		});
+	},
+);
