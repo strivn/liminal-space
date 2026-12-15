@@ -40,13 +40,13 @@ const FIELDS = ["title", "description"] as const;
 
 export const MAX_ENTRIES_PER_RUN = 10;
 
-export type StudyRunReport = {
+type StudyRunReport = {
 	studied: string[];
 	refused: { id: string; problems: string[] }[];
 	skipped: string[];
 };
 
-export class DictionaryUnavailable extends Error {}
+class DictionaryUnavailable extends Error {}
 
 export function isChinese(entry: JsonObject): boolean {
 	return typeof entry.title === "string" && HAN.test(entry.title);

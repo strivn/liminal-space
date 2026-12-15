@@ -250,7 +250,7 @@ function addSummary(args: string[]) {
 	}
 }
 
-export type PageAnswer = {
+type PageAnswer = {
 	status: number;
 	headers: IncomingHttpHeaders;
 	body: Readable;

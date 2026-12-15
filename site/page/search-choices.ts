@@ -21,7 +21,7 @@ const BIG_TOPIC = 5;
 const KEYWORDS_LISTED = 14;
 const KEYWORDS_FOUND = 24;
 
-export const KINDS: { id: Sentence["kind"]; word: string }[] = [
+const KINDS: { id: Sentence["kind"]; word: string }[] = [
 	{ id: "all", word: "everything" },
 	{ id: "paper", word: "papers" },
 	{ id: "reading", word: "news and articles" },
@@ -51,7 +51,7 @@ const NOTES: {
 	{ id: "highlighted", word: "highlighted", icon: "highlighter" },
 ];
 
-export function monthsOf(entries: readonly SearchEntry[], today: string) {
+function monthsOf(entries: readonly SearchEntry[], today: string) {
 	const months = new Set(entries.map((entry) => entry.date.slice(0, 7)));
 	months.add(today.slice(0, 7));
 	return [...months].sort().reverse();

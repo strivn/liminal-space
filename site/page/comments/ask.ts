@@ -9,7 +9,7 @@ import { linkAddresses, typeset } from "../typeset.ts";
 import { foldButton } from "./cards.ts";
 import { questionOf } from "./passage.ts";
 
-export type AsksNeeds = {
+type AsksNeeds = {
 	store: CommentStore;
 	drawEntry: (entryId: string) => void;
 	unsaved: (commentId: string) => boolean;

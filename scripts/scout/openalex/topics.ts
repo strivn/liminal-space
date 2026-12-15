@@ -36,7 +36,7 @@ const ARXIV_DOI_PREFIX = "10.48550/arXiv.";
 const ARXIV_ADDRESS =
 	/^https?:\/\/(?:www\.)?arxiv\.org\/(?:abs|pdf)\/(.+?)(?:v\d+)?(?:\.pdf)?$/i;
 
-export type OpenAlexQuestion = { id: string; title: string; doi: string };
+type OpenAlexQuestion = { id: string; title: string; doi: string };
 
 // Title without case, TeX, punctuation.
 function titleKey(title: string) {

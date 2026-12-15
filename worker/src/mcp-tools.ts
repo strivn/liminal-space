@@ -31,13 +31,13 @@ import { dispatchWorkflow } from "./schedule.ts";
 
 export type ToolAnswer = { text: string; isError: boolean };
 
-export type ToolContext = {
+type ToolContext = {
 	env: Env;
 	log: RequestLog;
 	count: (cost: QueryCost) => void;
 };
 
-export type Tool = {
+type Tool = {
 	name: string;
 	description: string;
 	inputSchema: JsonObject;

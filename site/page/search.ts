@@ -132,7 +132,7 @@ function matchesMarks(
 	return !wanted.adHoc || marks.adHoc;
 }
 
-export function isNarrowed(sentence: Sentence): boolean {
+function isNarrowed(sentence: Sentence): boolean {
 	return (
 		sentence.kind !== "all" ||
 		sentence.subjects.length > 0 ||
@@ -634,7 +634,7 @@ export function createSearch(
 	return { focusOn, reset, showDay, refresh, rescope };
 }
 
-export type EntryNotes = { commented: boolean; highlighted: boolean };
+type EntryNotes = { commented: boolean; highlighted: boolean };
 
 export function notesOfThreads(threads: Thread[]): EntryNotes {
 	return {

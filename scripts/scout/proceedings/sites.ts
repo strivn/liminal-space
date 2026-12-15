@@ -17,7 +17,7 @@ export function doiBase(): string {
 	return process.env.DOI_BASE || CONSTANTS.doiBase;
 }
 
-export type IndexFormat = "popets" | "anthology" | "ojs";
+type IndexFormat = "popets" | "anthology" | "ojs";
 
 export type ProceedingsSite = {
 	source: string;
@@ -29,7 +29,7 @@ export type ProceedingsSite = {
 
 export type IndexPaper = { title: string; url: string };
 
-export type PagePaper = {
+type PagePaper = {
 	title: string;
 	authors: string[];
 	published: string;

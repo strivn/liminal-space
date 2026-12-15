@@ -5,7 +5,7 @@ import { stackTops } from "../comments.ts";
 
 const CARD_GAP = 8;
 
-export type PlacingNeeds = {
+type PlacingNeeds = {
 	views: () => Iterable<CommentView>;
 	articleOf: (view: CommentView) => HTMLElement;
 };

@@ -6,7 +6,7 @@ function isInside(box: DOMRect, x: number, y: number): boolean {
 }
 
 // Compares positions, not click target
-export function closeOnPressOutside(dialog: HTMLDialogElement): void {
+function closeOnPressOutside(dialog: HTMLDialogElement): void {
 	let pressedOutside = false;
 	document.addEventListener(
 		"pointerdown",
@@ -32,7 +32,7 @@ export function closeOnPressOutside(dialog: HTMLDialogElement): void {
 	});
 }
 
-export type KeyboardFit = { start: () => void; stop: () => void };
+type KeyboardFit = { start: () => void; stop: () => void };
 
 export function keyboardFit(sheet: HTMLElement): KeyboardFit {
 	function fit() {
@@ -60,7 +60,7 @@ export function keyboardFit(sheet: HTMLElement): KeyboardFit {
 	return { start: start, stop: stop };
 }
 
-export type Panel = {
+type Panel = {
 	dialog: HTMLDialogElement;
 	body: HTMLElement;
 	handle: HTMLElement;

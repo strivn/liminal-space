@@ -115,7 +115,7 @@ async function readSiteFile(path: string): Promise<unknown> {
 }
 
 // allDrawn settles once the newest month's days are all drawn
-export type Drawn = { allDrawn: Promise<void> };
+type Drawn = { allDrawn: Promise<void> };
 
 const ALL_DRAWN: Drawn = { allDrawn: Promise.resolve() };
 

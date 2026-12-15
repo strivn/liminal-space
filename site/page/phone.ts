@@ -56,7 +56,7 @@ export function searchInBarMenu(
 const HOLD_MS = 500;
 const CLOSE_DISTANCE = 100;
 
-export type PhoneParts = {
+type PhoneParts = {
 	main: HTMLElement;
 	bar: HTMLElement;
 	contents: HTMLDetailsElement;

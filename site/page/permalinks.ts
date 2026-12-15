@@ -3,7 +3,7 @@ import type { MonthLoader } from "./data.ts";
 import type { OlderDay } from "./older-day.ts";
 import type { PageModel } from "./page-model.ts";
 
-export type PermalinkDeps = {
+type PermalinkDeps = {
 	loadMonth: MonthLoader;
 	isShown: (id: string) => boolean;
 	showDay: (date: string) => void;
