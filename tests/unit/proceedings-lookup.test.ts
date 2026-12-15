@@ -351,3 +351,71 @@ test("a DOI with a . or .. path segment is refused before Crossref is asked", as
 	}
 	expect(requested).toEqual([]);
 });
+
+describe("buildProceedingsIndex and matchProceedings", () => {
+	test("preserves first-match order and lets an earlier fuzzy match beat a later exact match across aliases", () => {
+		const papers = [
+			{
+				title: "Small Transformers Don't Need LayerNorm at Inference Time",
+				url: "https://example.org/0",
+			},
+			{
+				title: "Exact Alias Target Paper Title",
+				url: "https://example.org/1",
+			},
+			{
+				title: "Exact Alias Target Paper Title",
+				url: "https://example.org/2",
+			},
+		];
+		const index = lookup.buildProceedingsIndex(papers);
+
+		// Earlier fuzzy match on second alias beats later exact match on first alias.
+		expect(
+			lookup.matchProceedings(
+				[
+					"Exact Alias Target Paper Title",
+					"Transformers Don't Need LayerNorm at Inference Time",
+				],
+				index,
+			)?.url,
+		).toBe("https://example.org/0");
+
+		// First exact match wins when multiple entries share a normalised title.
+		expect(
+			lookup.matchProceedings(["Exact Alias Target Paper Title"], index)?.url,
+		).toBe("https://example.org/1");
+	});
+
+	test("still finds a fuzzy match when the rarest query token is absent from the index", () => {
+		const papers = [
+			{
+				title:
+					"Gaze3P: Gaze-Based Prediction of User-Perceived Privacy in Practice",
+				url: "https://example.org/gaze",
+			},
+		];
+		const index = lookup.buildProceedingsIndex(papers);
+		// "missingtoken" is absent from byToken; remaining rarest tokens still find the match.
+		expect(
+			lookup.matchProceedings(
+				[
+					"Gaze3P: Gaze-Based Prediction of User-Perceived Privacy in Practice MissingToken",
+				],
+				index,
+			)?.url,
+		).toBe("https://example.org/gaze");
+	});
+
+	test("handles empty matchWords without false fuzzy matches", () => {
+		const papers = [
+			{ title: "Position:", url: "https://example.org/pos" },
+			{ title: "Vision:", url: "https://example.org/vis" },
+		];
+		const index = lookup.buildProceedingsIndex(papers);
+		expect(lookup.matchProceedings(["Position:"], index)?.url).toBe(
+			"https://example.org/pos",
+		);
+		expect(lookup.matchProceedings(["Opinion:"], index)).toBeUndefined();
+	});
+});

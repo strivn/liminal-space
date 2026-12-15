@@ -8,7 +8,11 @@ import {
 import type { Topic } from "../plan/interests.ts";
 import type { Pool } from "../plan/pool.ts";
 import { topicsOf } from "../plan/pool.ts";
-import { normaliseTitle, titlesMatch } from "../plan/title-match.ts";
+import {
+	matchWords,
+	normaliseTitle,
+	wordSetsMatch,
+} from "../plan/title-match.ts";
 import type { IndexPaper, ProceedingsPaper, ProceedingsSite } from "./sites.ts";
 import {
 	indexPapers,
@@ -99,6 +103,91 @@ async function readIndex(
 	return papers;
 }
 
+type IndexedEntry = {
+	paper: IndexPaper;
+	position: number;
+	normalisedTitle: string;
+	titleWords: Set<string>;
+};
+
+export type ProceedingsIndex = {
+	size: number;
+	exactByTitle: Map<string, IndexedEntry[]>;
+	byToken: Map<string, IndexedEntry[]>;
+};
+
+export function buildProceedingsIndex(papers: IndexPaper[]): ProceedingsIndex {
+	const exactByTitle = new Map<string, IndexedEntry[]>();
+	const byToken = new Map<string, IndexedEntry[]>();
+	for (const [position, paper] of papers.entries()) {
+		const normalisedTitle = normaliseTitle(paper.title);
+		const titleWords = matchWords(paper.title);
+		const entry: IndexedEntry = {
+			paper,
+			position,
+			normalisedTitle,
+			titleWords,
+		};
+		const exact = exactByTitle.get(normalisedTitle);
+		if (exact !== undefined) {
+			exact.push(entry);
+		} else {
+			exactByTitle.set(normalisedTitle, [entry]);
+		}
+		for (const token of titleWords) {
+			const bucket = byToken.get(token);
+			if (bucket !== undefined) {
+				bucket.push(entry);
+			} else {
+				byToken.set(token, [entry]);
+			}
+		}
+	}
+	return { size: papers.length, exactByTitle, byToken };
+}
+
+// Earliest matching entry across aliases.
+export function matchProceedings(
+	names: string[],
+	index: ProceedingsIndex,
+): IndexPaper | undefined {
+	let best: IndexedEntry | undefined;
+	for (const name of names) {
+		const exact = index.exactByTitle.get(normaliseTitle(name));
+		if (exact !== undefined) {
+			const first = exact[0];
+			if (
+				first !== undefined &&
+				(best === undefined || first.position < best.position)
+			) {
+				best = first;
+				if (best.position === 0) return best.paper;
+			}
+		}
+		const words = matchWords(name);
+		if (words.size === 0) continue;
+		const limit = Math.floor((2 * words.size) / 11) + 1;
+		const buckets = [...words]
+			.map((token) => index.byToken.get(token))
+			.sort((a, b) => (a?.length ?? 0) - (b?.length ?? 0))
+			.slice(0, limit);
+		for (const bucket of buckets) {
+			if (bucket === undefined) continue;
+			for (const entry of bucket) {
+				if (best !== undefined && entry.position >= best.position) {
+					break;
+				}
+				if (wordSetsMatch(words, entry.titleWords)) {
+					best = entry;
+					break;
+				}
+			}
+			if (best !== undefined && best.position === 0) return best.paper;
+		}
+	}
+	return best?.paper;
+}
+
 export async function lookUpProceedings(
 	read: ReadList[],
 	lookups: Record<string, Lookup>,
@@ -107,7 +196,7 @@ export async function lookUpProceedings(
 	run: Run,
 ): Promise<boolean> {
 	const visits: ProceedingsRun = { asked: false, pages: 0 };
-	const indexes = new Map<string, IndexPaper[] | null>();
+	const indexes = new Map<string, ProceedingsIndex | null>();
 	let changed = false;
 	for (const list of read) {
 		const site = proceedingsOf(list.venue, list.url);
@@ -124,10 +213,14 @@ export async function lookUpProceedings(
 		const siteKey = site.indexUrls.join(" ");
 		if (!indexes.has(siteKey)) {
 			// biome-ignore lint/performance/noAwaitInLoops: one conference site at a time, each request after a pause
-			indexes.set(siteKey, await readIndex(site, visits, run));
+			const papers = await readIndex(site, visits, run);
+			indexes.set(
+				siteKey,
+				papers === null ? null : buildProceedingsIndex(papers),
+			);
 		}
 		const index = indexes.get(siteKey);
-		if (index === undefined || index === null || index.length === 0) {
+		if (index === undefined || index === null || index.size === 0) {
 			continue;
 		}
 		for (const names of due) {
@@ -135,13 +228,7 @@ export async function lookUpProceedings(
 				break;
 			}
 			const key = normaliseTitle(names[0] || "");
-			const found = index.find((paper) =>
-				names.some(
-					(name) =>
-						normaliseTitle(name) === normaliseTitle(paper.title) ||
-						titlesMatch(name, paper.title),
-				),
-			);
+			const found = matchProceedings(names, index);
 			if (found === undefined) {
 				kept[key] = { paper: null, checked: today };
 				changed = true;
