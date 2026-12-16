@@ -60,6 +60,15 @@ export function keyboardFit(sheet: HTMLElement): KeyboardFit {
 	return { start: start, stop: stop };
 }
 
+export type PanelFit = { shift: number; narrow: number };
+
+export function panelFit(
+	column: { left: number; right: number },
+	panelLeft: number,
+): PanelFit {
+	throw new Error("not built");
+}
+
 export type Panel = {
 	dialog: HTMLDialogElement;
 	body: HTMLElement;

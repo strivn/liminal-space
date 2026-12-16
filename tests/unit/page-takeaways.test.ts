@@ -424,3 +424,11 @@ test("the takeaway editor draws typed text in the page text color rather than tr
 	expect(takeawayColor).toBe("var(--text)");
 	expect(takeawaySelection).toBe("var(--text)");
 });
+
+test.todo(
+	"the Takeaway button shows the filled look once its entry has a takeaway, stays a plain button without a pressed state, and loses the look when the last takeaway is deleted",
+);
+
+test.todo(
+	'the new takeaway form shows a visible label above each box, "Takeaway" and "Question (optional)", each linked to its box',
+);
