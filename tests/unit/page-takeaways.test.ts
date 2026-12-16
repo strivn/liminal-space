@@ -424,6 +424,24 @@ test("the takeaway editor draws typed text in the page text color rather than tr
 	expect(takeawaySelection).toBe("var(--text)");
 });
 
+test("the Takeaway button shows the filled look once its entry has a takeaway, stays a plain button without a pressed state, and loses the look when the last takeaway is deleted", async () => {
+	await ownerWith();
+	const filled = () => button().classList.contains("rail-button--filled");
+	expect(filled()).toBe(false);
+	button().click();
+	typed("Takeaway", "Monitorability is fragile");
+	save().click();
+	await settle();
+	expect(filled()).toBe(true);
+	expect(button().hasAttribute("aria-pressed")).toBe(false);
+	window.confirm = () => true;
+	[...panel().querySelectorAll<HTMLButtonElement>(".comment-action")]
+		.find((one) => one.textContent === "Delete")
+		?.click();
+	await settle();
+	expect(filled()).toBe(false);
+});
+
 test('the new takeaway form shows a visible label above each box, "Takeaway" and "Question (optional)", each linked to its box', async () => {
 	await ownerWith();
 	button().click();

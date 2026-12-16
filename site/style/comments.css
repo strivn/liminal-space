@@ -131,6 +131,11 @@
 	font: 600 10px / 12px var(--font-sans);
 	color: var(--text);
 }
+.rail-button--filled .takeaway-count {
+	padding: 0 3px;
+	border-radius: 999px;
+	background: var(--bg);
+}
 .comment ~ .comment,
 .comment-thread__toggle[aria-expanded="false"] {
 	margin-top: 12px;

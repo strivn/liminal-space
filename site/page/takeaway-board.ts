@@ -297,6 +297,7 @@ export function createTakeawayBoard(
 			let name = "Takeaway";
 			if (count > 0) name = `Takeaway (${count})`;
 			showRailIcon(takeaway, "takeaway", name);
+			takeaway.classList.toggle("rail-button--filled", count > 0);
 			if (count > 0)
 				takeaway.append(
 					el(
