@@ -76,7 +76,19 @@ function touch(target: Element, type: string, x: number, y: number) {
 }
 
 let isPhone = true;
+let reducedMotion = false;
 const phoneListeners: (() => void)[] = [];
+
+type Spring = {
+	element: Element;
+	keyframes: Keyframe[];
+	cancel: () => void;
+	land: () => void;
+};
+let springs: Spring[] = [];
+function springOf(element: Element): Spring | undefined {
+	return springs.find((spring) => spring.element === element);
+}
 function becomePhone(next: boolean) {
 	isPhone = next;
 	for (const listener of phoneListeners) listener();
@@ -84,9 +96,12 @@ function becomePhone(next: boolean) {
 
 beforeEach(() => {
 	isPhone = true;
+	reducedMotion = false;
 	phoneListeners.length = 0;
+	springs = [];
 	vi.stubGlobal("matchMedia", (query: string) => ({
 		get matches() {
+			if (query === "(prefers-reduced-motion: reduce)") return reducedMotion;
 			return isPhone && query === PHONE_QUERY;
 		},
 		media: query,
@@ -104,10 +119,25 @@ beforeEach(() => {
 		},
 	);
 	Element.prototype.setPointerCapture = () => {};
+	Element.prototype.animate = function (keyframes) {
+		let land = () => {};
+		const finished = new Promise<void>((resolve) => {
+			land = resolve;
+		});
+		const spring = {
+			element: this,
+			keyframes: keyframes as Keyframe[],
+			cancel: vi.fn(),
+			land: land,
+		};
+		springs.push(spring);
+		return { ...spring, finished: finished } as unknown as Animation;
+	};
 });
 
 afterEach(() => {
 	becomePhone(false);
+	vi.restoreAllMocks();
 	vi.useRealTimers();
 	vi.unstubAllGlobals();
 	document.body.replaceChildren();
@@ -116,6 +146,34 @@ afterEach(() => {
 
 function start(page: PhonePage) {
 	startPhoneGestures(page);
+}
+
+// Pins the paper as being read
+function pinPaper(page: PhonePage): HTMLElement {
+	const entry = page.main.querySelector("#paper") as HTMLElement;
+	entry.getBoundingClientRect = () =>
+		({
+			top: -100,
+			bottom: 3000,
+			left: 16,
+			right: 424,
+			height: 3100,
+		}) as DOMRect;
+	page.bar.style.top = "0px";
+	window.dispatchEvent(new Event("resize"));
+	return entry;
+}
+
+function pinnedCopy(selector: string): HTMLElement {
+	const copy = document.querySelector<HTMLElement>(selector);
+	if (copy === null) throw new Error(`no ${selector}`);
+	return copy;
+}
+
+async function landSprings() {
+	for (const spring of springs) spring.land();
+	await Promise.resolve();
+	await Promise.resolve();
 }
 
 describe("holding a rail button", () => {
@@ -228,45 +286,181 @@ describe("swiping an entry left", () => {
 		expect(clicks.abstract).not.toHaveBeenCalled();
 	});
 
-	test("during a swipe the entry follows the finger with the button's name behind it, and letting go puts it back", () => {
+	test("during a swipe the entry follows the finger with the button's name behind it, and letting go puts it back", async () => {
+		vi.useFakeTimers();
 		const page = phonePage();
 		start(page);
 		const entry = page.main.querySelector("#paper") as HTMLElement;
 		const body = entry.querySelector(".entry__body") as Element;
 		touch(body, "pointerdown", 300, 100);
 		touch(body, "pointermove", 220, 104);
+		vi.advanceTimersToNextFrame();
 		expect(entry.classList.contains("entry--swiping")).toBe(true);
-		expect(entry.style.getPropertyValue("--swipe-x")).toBe("-80px");
-		expect(entry.querySelector(".entry__swipe")?.textContent).toBe("Abstract");
+		expect(entry.style.translate).toBe("-80px");
+		expect(entry.nextElementSibling?.textContent).toBe("Abstract");
 		touch(body, "pointerup", 220, 104);
+		await landSprings();
 		expect(entry.classList.contains("entry--swiping")).toBe(false);
-		expect(entry.style.getPropertyValue("--swipe-x")).toBe("");
-		expect(entry.querySelector(".entry__swipe")).toBeNull();
+		expect(entry.style.translate).toBe("");
+		expect(page.main.querySelector(".entry__swipe")).toBeNull();
+	});
+
+	test("the entry moves to the finger's latest position once per frame, however many moves the frame holds", () => {
+		vi.useFakeTimers();
+		const page = phonePage();
+		start(page);
+		const entry = page.main.querySelector("#paper") as HTMLElement;
+		const body = entry.querySelector(".entry__body") as Element;
+		const frame = vi.spyOn(window, "requestAnimationFrame");
+		touch(body, "pointerdown", 300, 100);
+		touch(body, "pointermove", 280, 100);
+		touch(body, "pointermove", 250, 100);
+		touch(body, "pointermove", 210, 100);
+		expect(frame).toHaveBeenCalledTimes(1);
+		expect(entry.style.translate).toBe("");
+		vi.advanceTimersToNextFrame();
+		expect(entry.style.translate).toBe("-90px");
+		touch(body, "pointermove", 200, 100);
+		expect(frame).toHaveBeenCalledTimes(2);
+	});
+
+	test("the pinned title and the pinned row slide with the entry they belong to", () => {
+		vi.useFakeTimers();
+		const page = phonePage();
+		start(page);
+		const entry = pinPaper(page);
+		const body = entry.querySelector(".entry__body") as Element;
+		touch(body, "pointerdown", 300, 100);
+		touch(body, "pointermove", 180, 100);
+		vi.advanceTimersToNextFrame();
+		expect(pinnedCopy(".pinned-title").style.translate).toBe("-120px");
+		expect(pinnedCopy(".pinned-row").style.translate).toBe("-120px");
+	});
+
+	test("the pinned title and the pinned row stay put while a different entry is swiped", () => {
+		vi.useFakeTimers();
+		const page = phonePage();
+		page.main.insertAdjacentHTML(
+			"beforeend",
+			`<article class="entry" id="other">
+				<div class="entry__body">text</div>
+				<div class="entry__rail"><button type="button" data-depth="abstract" aria-pressed="false" aria-label="Abstract"></button></div>
+			</article>`,
+		);
+		start(page);
+		pinPaper(page);
+		const other = page.main.querySelector("#other") as HTMLElement;
+		const body = other.querySelector(".entry__body") as Element;
+		touch(body, "pointerdown", 300, 100);
+		touch(body, "pointermove", 180, 100);
+		vi.advanceTimersToNextFrame();
+		expect(other.style.translate).toBe("-120px");
+		expect(pinnedCopy(".pinned-title").style.translate).toBe("");
+		expect(pinnedCopy(".pinned-row").style.translate).toBe("");
+	});
+
+	test("the name behind the entry stays at the height the finger started", () => {
+		vi.useFakeTimers();
+		const page = phonePage();
+		start(page);
+		const entry = page.main.querySelector("#paper") as HTMLElement;
+		entry.getBoundingClientRect = () =>
+			({ top: 40, bottom: 640, left: 16, right: 424, height: 600 }) as DOMRect;
+		const body = entry.querySelector(".entry__body") as Element;
+		touch(body, "pointerdown", 300, 340);
+		touch(body, "pointermove", 220, 360);
+		const label = page.main.querySelector<HTMLElement>(".entry__swipe-label");
+		expect(label?.style.top).toBe("288px");
+		touch(body, "pointermove", 150, 400);
+		vi.advanceTimersToNextFrame();
+		expect(label?.style.top).toBe("288px");
+	});
+
+	test("the panel behind the entry covers the whole entry from the start and keeps its size for the whole swipe", () => {
+		vi.useFakeTimers();
+		const page = phonePage();
+		start(page);
+		const entry = page.main.querySelector("#paper") as HTMLElement;
+		entry.getBoundingClientRect = () =>
+			({ top: 40, bottom: 640, left: 16, right: 424, height: 600 }) as DOMRect;
+		const body = entry.querySelector(".entry__body") as Element;
+		touch(body, "pointerdown", 300, 340);
+		touch(body, "pointermove", 280, 340);
+		vi.advanceTimersToNextFrame();
+		const panel = entry.nextElementSibling as HTMLElement;
+		const size = panel.getAttribute("style");
+		expect(panel.style.top).toBe("40px");
+		expect(panel.style.height).toBe("600px");
+		expect(panel.style.width).toBe(`${document.documentElement.clientWidth}px`);
+		touch(body, "pointermove", 100, 360);
+		vi.advanceTimersToNextFrame();
+		expect(panel.getAttribute("style")).toBe(size);
 	});
 
 	test.todo(
-		"the entry moves to the finger's latest position once per frame, however many moves the frame holds",
-	);
-	test.todo(
-		"the pinned title and the pinned row slide with the entry they belong to",
-	);
-	test.todo(
-		"the pinned title and the pinned row stay put while a different entry is swiped",
-	);
-	test.todo("the name behind the entry stays at the height the finger started");
-	test.todo(
-		"the panel behind the entry covers the whole entry from the start and keeps its size for the whole swipe",
-	);
-	test.todo(
 		"the name behind the entry shows only once the swipe has uncovered all of it",
 	);
-	test.todo(
-		"letting go springs the entry, its pinned title and its pinned row back together, and the panel goes once they are back",
-	);
-	test.todo("with reduced motion, letting go puts the entry back at once");
-	test.todo(
-		"a new touch while the entry springs back puts it back at once and starts a new swipe",
-	);
+
+	test("letting go springs the entry, its pinned title and its pinned row back together, and the panel goes once they are back", async () => {
+		vi.useFakeTimers();
+		const page = phonePage();
+		start(page);
+		const entry = pinPaper(page);
+		const body = entry.querySelector(".entry__body") as Element;
+		touch(body, "pointerdown", 300, 100);
+		touch(body, "pointermove", 200, 100);
+		vi.advanceTimersToNextFrame();
+		touch(body, "pointerup", 200, 100);
+		for (const element of [
+			entry,
+			pinnedCopy(".pinned-title"),
+			pinnedCopy(".pinned-row"),
+		])
+			expect(springOf(element)?.keyframes).toEqual([
+				{ translate: "-100px 0" },
+				{ translate: "0 0" },
+			]);
+		expect(page.main.querySelector(".entry__swipe")).not.toBeNull();
+		await landSprings();
+		expect(page.main.querySelector(".entry__swipe")).toBeNull();
+		expect(entry.classList.contains("entry--swiping")).toBe(false);
+	});
+
+	test("with reduced motion, letting go puts the entry back at once", () => {
+		vi.useFakeTimers();
+		reducedMotion = true;
+		const page = phonePage();
+		start(page);
+		const entry = page.main.querySelector("#paper") as HTMLElement;
+		const body = entry.querySelector(".entry__body") as Element;
+		touch(body, "pointerdown", 300, 100);
+		touch(body, "pointermove", 200, 100);
+		vi.advanceTimersToNextFrame();
+		touch(body, "pointerup", 200, 100);
+		expect(springs).toHaveLength(0);
+		expect(entry.style.translate).toBe("");
+		expect(page.main.querySelector(".entry__swipe")).toBeNull();
+	});
+
+	test("a new touch while the entry springs back puts it back at once and starts a new swipe", () => {
+		vi.useFakeTimers();
+		const page = phonePage();
+		start(page);
+		const entry = page.main.querySelector("#paper") as HTMLElement;
+		const body = entry.querySelector(".entry__body") as Element;
+		touch(body, "pointerdown", 300, 100);
+		touch(body, "pointermove", 200, 100);
+		vi.advanceTimersToNextFrame();
+		touch(body, "pointerup", 200, 100);
+		const spring = springOf(entry);
+		touch(body, "pointerdown", 300, 100);
+		expect(spring?.cancel).toHaveBeenCalled();
+		expect(page.main.querySelector(".entry__swipe")).toBeNull();
+		touch(body, "pointermove", 250, 100);
+		vi.advanceTimersToNextFrame();
+		expect(entry.style.translate).toBe("-50px");
+		expect(page.main.querySelectorAll(".entry__swipe")).toHaveLength(1);
+	});
 
 	test("the name behind a read paper being swiped says Unread", () => {
 		const page = phonePage();
@@ -277,7 +471,7 @@ describe("swiping an entry left", () => {
 		const body = page.main.querySelector("#paper .entry__body") as Element;
 		touch(body, "pointerdown", 300, 100);
 		touch(body, "pointermove", 200, 100);
-		expect(page.main.querySelector("#paper .entry__swipe")?.textContent).toBe(
+		expect(page.main.querySelector("#paper + .entry__swipe")?.textContent).toBe(
 			"Unread",
 		);
 	});
@@ -287,13 +481,14 @@ describe("swiping an entry left", () => {
 		["a swipe right", "#paper", 120, 0],
 		["a swipe that is mostly vertical", "#paper", -80, 120],
 		["a swipe that is too short", "#paper", -40, 0],
-	])("%s marks nothing", (_name, entry, dx, dy) => {
+	])("%s marks nothing", async (_name, entry, dx, dy) => {
 		const page = phonePage();
 		start(page);
 		const clicks = toggles(page);
 		swipe(page.main.querySelector(`${entry} .entry__body`) as Element, dx, dy);
 		expect(clicks.abstract).not.toHaveBeenCalled();
 		expect(clicks.paper).not.toHaveBeenCalled();
+		await landSprings();
 		expect(page.main.querySelector(".entry--swiping")).toBeNull();
 	});
 
@@ -342,8 +537,8 @@ describe("swiping an entry left", () => {
 		expect(entry.classList.contains("entry--swiping")).toBe(true);
 		becomePhone(false);
 		expect(entry.classList.contains("entry--swiping")).toBe(false);
-		expect(entry.style.getPropertyValue("--swipe-x")).toBe("");
-		expect(entry.querySelector(".entry__swipe")).toBeNull();
+		expect(entry.style.translate).toBe("");
+		expect(page.main.querySelector(".entry__swipe")).toBeNull();
 	});
 });
 
