@@ -497,6 +497,14 @@ test("security: A paper page whose PDF link is not a web address gives the paper
 	assert.equal(pagePaper(html, "https://petsymposium.org/p.php")?.pdf, null);
 });
 
+test.todo(
+	"A COLM paper page's citation_pdf_url without a scheme is read as an address on the page's own host",
+);
+
+test.todo(
+	"security: A citation_pdf_url without a scheme that names another host is read as a path on the page's own site",
+);
+
 test("a proceedings page with a 200,000-character unclosed abstract block is read in under one second", async () => {
 	const { pagePaper }: typeof Proceedings = await import(SCRIPT.href);
 	const meta = '<meta name="citation_title" content="Fixture paper 1" />';

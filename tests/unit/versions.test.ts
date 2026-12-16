@@ -226,6 +226,10 @@ describe("the published version", () => {
 		);
 	});
 
+	test.todo(
+		"a citation_pdf_url without a scheme is read as an address on the page's own host",
+	);
+
 	test("a Crossref type of posted-content marks a DOI paper as a preprint", async () => {
 		await standIn({
 			"/works/10.1101/2026.01.01.123456": crossrefAnswer("crossref-ssrn.json", {

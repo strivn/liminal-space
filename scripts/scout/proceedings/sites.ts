@@ -167,6 +167,10 @@ export function ojsIssues(
 		.map((issue) => issue.url);
 }
 
+export function citationUrl(value: string, pageUrl: string): string | null {
+	throw new Error("not built");
+}
+
 export function metaTags(html: string) {
 	const tags: [string, string][] = [];
 	for (const tag of tagsNamed(html, ["meta"])) {

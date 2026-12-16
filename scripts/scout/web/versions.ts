@@ -59,7 +59,7 @@ export type Versions = {
 	preprint?: Preprint;
 };
 
-type VersionPage = {
+export type VersionPage = {
 	title: string | null;
 	authors: string[];
 	pdf: string | null;
@@ -142,7 +142,7 @@ async function fetchJson(url: string) {
 	}
 }
 
-function readPage(html: string, pageUrl: string): VersionPage {
+export function readPage(html: string, pageUrl: string): VersionPage {
 	const tags = metaTags(html);
 	const pdf = firstMeta(tags, ["citation_pdf_url", "bepress_citation_pdf_url"]);
 	return {
