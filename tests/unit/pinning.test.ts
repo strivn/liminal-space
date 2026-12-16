@@ -143,7 +143,7 @@ describe("the pinned title and row in the page", () => {
 			article.querySelector(".entry__rail") as HTMLElement
 		).getBoundingClientRect = box(2900, 2961);
 		pinning = new AbortController();
-		const row = pinReading({ main, bar }, pinning.signal);
+		const { row } = pinReading({ main, bar }, pinning.signal);
 		const first = watchers[0];
 		if (first === undefined) throw new Error("no observer was made");
 		return { row, article, cross: first };

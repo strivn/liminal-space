@@ -322,6 +322,87 @@ When(
 	},
 );
 
+Given(
+	/^today's (\d+)(?:st|nd|rd|th) paper has an abstract longer than the window$/,
+	({ world }, n: string) => {
+		const paper = nthPaper(world, world.today, Number(n));
+		paper.abstract = Array.from({ length: 40 }, () => FIRST_SENTENCE).join(" ");
+	},
+);
+
+When(
+	/^scrolls to the middle of today's (\d+)(?:st|nd|rd|th) paper's abstract$/,
+	async ({ world, browser }, n: string) => {
+		const page = await pageOf(world, browser, "owner");
+		const paper = nthPaper(world, world.today, Number(n));
+		await entryOf(page, paper)
+			.locator(".entry__body")
+			.evaluate((body) => {
+				const box = body.getBoundingClientRect();
+				window.scrollBy(0, box.top + box.height / 2 - window.innerHeight / 2);
+			});
+		await expect(page.locator(".pinned-title")).toHaveText(paper.title);
+		world.paper = paper;
+	},
+);
+
+When(
+	/^holds today's (\d+)(?:st|nd|rd|th) paper (\d+) px to the left$/,
+	async ({ world, browser }, n: string, distance: string) => {
+		const page = await pageOf(world, browser, "owner");
+		const paper = nthPaper(world, world.today, Number(n));
+		const body = entryOf(page, paper).locator(".entry__body");
+		const width = await page.evaluate(
+			() => document.documentElement.clientWidth,
+		);
+		const y = await page.evaluate(() => window.innerHeight / 2);
+		const right = width - 40;
+		await body.dispatchEvent("pointerdown", finger(right, y));
+		await body.dispatchEvent("pointermove", finger(right - 20, y));
+		await body.dispatchEvent(
+			"pointermove",
+			finger(right - Number(distance), y),
+		);
+		// Two frames paint the move
+		await page.evaluate(
+			() =>
+				new Promise((done) =>
+					requestAnimationFrame(() => requestAnimationFrame(done)),
+				),
+		);
+	},
+);
+
+Then(
+	/^the pinned title of today's (\d+)(?:st|nd|rd|th) paper is (\d+) px to the left too$/,
+	async ({ world, browser }, n: string, distance: string) => {
+		const page = await pageOf(world, browser, "owner");
+		const paper = nthPaper(world, world.today, Number(n));
+		const title = await page.locator(".pinned-title").boundingBox();
+		const entry = await entryOf(page, paper).boundingBox();
+		expect(title?.x).toBeCloseTo(-Number(distance), 0);
+		expect(entry?.x).toBeCloseTo(-Number(distance), 0);
+	},
+);
+
+Then(
+	/^"([^"]+)" shows whole behind the paper$/,
+	async ({ world, browser }, name: string) => {
+		const page = await pageOf(world, browser, "owner");
+		const label = page.locator(".entry__swipe-label");
+		await expect(label).toHaveText(name);
+		await expect(label).toBeVisible();
+		const box = await label.boundingBox();
+		const entry = await entryOf(page, currentPaper(world)).boundingBox();
+		const width = await page.evaluate(
+			() => document.documentElement.clientWidth,
+		);
+		if (box === null || entry === null) throw new Error("nothing to measure");
+		expect(box.x).toBeGreaterThanOrEqual(entry.x + entry.width);
+		expect(box.x + box.width).toBeLessThanOrEqual(width);
+	},
+);
+
 function finger(x: number, y: number) {
 	return {
 		pointerId: 7,

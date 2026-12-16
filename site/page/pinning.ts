@@ -52,6 +52,12 @@ const SLIDE_MS = 150;
 
 export type PinParts = { main: HTMLElement; bar: HTMLElement };
 
+export type PinnedCopies = {
+	title: HTMLElement;
+	row: HTMLElement;
+	entry: () => HTMLElement | null;
+};
+
 function measure(article: HTMLElement): PostBox {
 	const box = article.getBoundingClientRect();
 	const title = article.querySelector(".entry__title");
@@ -66,7 +72,7 @@ function measure(article: HTMLElement): PostBox {
 	};
 }
 
-export function pinReading(parts: PinParts, signal: AbortSignal): HTMLElement {
+export function pinReading(parts: PinParts, signal: AbortSignal): PinnedCopies {
 	const title = el("div", {
 		class: "pinned-title",
 		"aria-hidden": "true",
@@ -244,5 +250,5 @@ export function pinReading(parts: PinParts, signal: AbortSignal): HTMLElement {
 		title.remove();
 		row.remove();
 	});
-	return row;
+	return { title: title, row: row, entry: () => reading };
 }
