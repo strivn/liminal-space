@@ -554,3 +554,51 @@ Then(
 		expect.soft(height).toBeCloseTo(heightBefore.get(world) ?? 0, 0);
 	},
 );
+
+When(
+	/^the owner opens Takeaways on today's (\d+)(?:st|nd|rd|th) paper$/,
+	async ({ world, browser }, n: string) => {
+		const page = await pageOf(world, browser, "owner");
+		await entryOf(page, nthPaper(world, world.today, Number(n)))
+			.getByRole("button", { name: /^Takeaway/ })
+			.click();
+		await expect(page.locator("dialog.takeaway-panel")).toBeVisible();
+	},
+);
+
+When(
+	/^the owner opens Comments on today's (\d+)(?:st|nd|rd|th) paper$/,
+	async ({ world, browser }, n: string) => {
+		const page = await pageOf(world, browser, "owner");
+		await openCommentBox(page, nthPaper(world, world.today, Number(n)));
+	},
+);
+
+When("the owner closes the panel", async ({ world, browser }) => {
+	const page = await pageOf(world, browser, "owner");
+	await page.keyboard.press("Escape");
+	await expect(page.locator("dialog[open]")).toHaveCount(0);
+});
+
+Then(
+	/^every button beside today's (\d+)(?:st|nd|rd|th) paper shows left of the panel$/,
+	async ({ world, browser }, n: string) => {
+		const page = await pageOf(world, browser, "owner");
+		const panel = page.locator("dialog[open]");
+		const buttons = entryOf(page, nthPaper(world, world.today, Number(n)))
+			.locator(".entry__rail .rail-button")
+			.filter({ visible: true });
+		await expect(buttons.first()).toBeVisible();
+		const edges = async () => {
+			const panelLeft = (await panel.boundingBox())?.x ?? 0;
+			const rights = await buttons.evaluateAll((all) =>
+				all.map((one) => {
+					const box = one.getBoundingClientRect();
+					return { left: box.left, right: box.right };
+				}),
+			);
+			return rights.every((box) => box.left >= 0 && box.right <= panelLeft);
+		};
+		await expect.poll(edges).toBe(true);
+	},
+);
