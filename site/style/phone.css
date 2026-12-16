@@ -465,6 +465,7 @@
 	}
 	.entry__swipe {
 		position: absolute;
+		overflow: clip;
 		background: var(--pressed);
 		color: var(--on-pressed);
 		font: 600 16px / 1 var(--font-sans);
@@ -472,6 +473,7 @@
 	}
 	.entry__swipe-label {
 		position: absolute;
+		will-change: translate;
 		right: 24px;
 		display: flex;
 		align-items: center;

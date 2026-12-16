@@ -391,15 +391,38 @@ describe("swiping an entry left", () => {
 		const size = panel.getAttribute("style");
 		expect(panel.style.top).toBe("40px");
 		expect(panel.style.height).toBe("600px");
-		expect(panel.style.width).toBe(`${document.documentElement.clientWidth}px`);
+		expect(panel.style.width).toBe(`${window.innerWidth}px`);
 		touch(body, "pointermove", 100, 360);
 		vi.advanceTimersToNextFrame();
 		expect(panel.getAttribute("style")).toBe(size);
 	});
 
-	test.todo(
-		"the name behind the entry shows only once the swipe has uncovered all of it",
-	);
+	test("the name behind the entry rides the entry's moving edge until it reaches its place, then stays there", () => {
+		vi.useFakeTimers();
+		const page = phonePage();
+		start(page);
+		vi.stubGlobal("innerWidth", 440);
+		const measured = HTMLElement.prototype.getBoundingClientRect;
+		vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+			function (this: HTMLElement) {
+				if (this.classList.contains("entry__swipe-label"))
+					return { left: 314, right: 416 } as DOMRect;
+				return measured.call(this);
+			},
+		);
+		const body = page.main.querySelector("#paper .entry__body") as Element;
+		touch(body, "pointerdown", 400, 100);
+		const shiftAt = (x: number) => {
+			touch(body, "pointermove", x, 100);
+			vi.advanceTimersToNextFrame();
+			return page.main.querySelector<HTMLElement>(".entry__swipe-label")?.style
+				.translate;
+		};
+		expect(shiftAt(340)).toBe("78px");
+		expect(shiftAt(300)).toBe("38px");
+		expect(shiftAt(262)).toBe("0px");
+		expect(shiftAt(200)).toBe("0px");
+	});
 
 	test("letting go springs the entry, its pinned title and its pinned row back together, and the panel goes once they are back", async () => {
 		vi.useFakeTimers();

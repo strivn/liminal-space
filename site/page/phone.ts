@@ -304,12 +304,21 @@ type Swipe = {
 	entry: HTMLElement;
 	panel: HTMLElement;
 	moved: HTMLElement[];
+	label: HTMLElement | null;
+	labelLeft: number;
+	width: number;
 	dx: number;
 	frame: number | null;
 	springs: Animation[];
 };
 
 const SPRING_MS = 150;
+const LABEL_GAP = 12;
+
+// Keeps the label by the edge
+function labelShift(width: number, dx: number, labelLeft: number): number {
+	return Math.max(0, width + dx + LABEL_GAP - labelLeft);
+}
 
 function swipeToMarkRead(
 	main: HTMLElement,
@@ -328,6 +337,8 @@ function swipeToMarkRead(
 		moving.frame = null;
 		for (const element of moving.moved)
 			element.style.translate = `${moving.dx}px 0`;
+		if (moving.label !== null)
+			moving.label.style.translate = `${labelShift(moving.width, moving.dx, moving.labelLeft)}px 0`;
 	};
 	const moveTo = (moving: Swipe, dx: number) => {
 		moving.dx = dx;
@@ -442,7 +453,7 @@ function beginSwipe(
 	pinned: PinnedCopies,
 ): Swipe {
 	const box = entry.getBoundingClientRect();
-	const width = document.documentElement.clientWidth;
+	const width = window.innerWidth;
 	const panel = swipeUnder(entry);
 	panel.style.top = "0px";
 	panel.style.left = "0px";
@@ -452,9 +463,13 @@ function beginSwipe(
 	panel.style.left = `${-origin.left}px`;
 	panel.style.width = `${width}px`;
 	panel.style.height = `${box.height}px`;
-	const label = panel.firstElementChild;
-	if (label instanceof HTMLElement)
+	const label = panel.querySelector<HTMLElement>(".entry__swipe-label");
+	let labelLeft = 0;
+	if (label !== null) {
 		label.style.top = `${fingerY - box.top - 12}px`;
+		labelLeft = label.getBoundingClientRect().left;
+		label.style.translate = `${labelShift(width, 0, labelLeft)}px 0`;
+	}
 	entry.style.setProperty("--swipe-left", `${box.left}px`);
 	entry.style.setProperty("--swipe-right", `${width - box.right}px`);
 	entry.classList.add("entry--swiping");
@@ -464,6 +479,9 @@ function beginSwipe(
 		entry: entry,
 		panel: panel,
 		moved: moved,
+		label: label,
+		labelLeft: labelLeft,
+		width: width,
 		dx: 0,
 		frame: null,
 		springs: [],
