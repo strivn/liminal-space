@@ -21,6 +21,14 @@ Feature: Reading on a phone
     And the first sentence of its abstract shows highlighted
     And the paper shows the comment "Is this the main claim?" quoting the second sentence of its abstract
 
+  Scenario: Mid-swipe, a paper's pinned title slides with it and the button's name shows whole behind it
+    Given today's 2nd paper has an abstract longer than the window
+    When the owner opens their page
+    And scrolls to the middle of today's 2nd paper's abstract
+    And holds today's 2nd paper 150 px to the left
+    Then the pinned title of today's 2nd paper is 150 px to the left too
+    And "Abstract" shows whole behind the paper
+
   Scenario: A comment is written in a sheet at the bottom of the window
     When the owner types "Check the baseline." in a new comment on today's 2nd paper
     Then the comment box is in a sheet at the bottom of the window

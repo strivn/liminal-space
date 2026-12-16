@@ -1,6 +1,6 @@
 import { el, pageSelection, targetElement } from "./dom.ts";
 import { iconSvg } from "./icons.ts";
-import { pinReading } from "./pinning.ts";
+import { type PinnedCopies, pinReading } from "./pinning.ts";
 
 export const PHONE_QUERY = "(max-width: 599px) and (pointer: coarse)";
 
@@ -89,10 +89,10 @@ function attach(parts: PhoneParts): () => void {
 	const signal = controller.signal;
 	ringDayInView(parts, signal);
 	showViewsOnScrollUp(parts, signal);
-	const pinnedRow = pinReading(parts, signal);
+	const pinned = pinReading(parts, signal);
 	holdForNames(parts.main, signal);
-	holdForNames(pinnedRow, signal);
-	swipeToMarkRead(parts.main, signal);
+	holdForNames(pinned.row, signal);
+	swipeToMarkRead(parts.main, pinned, signal);
 	openTitlesOverPage(signal);
 	const grip = contentsGrip(parts, signal);
 	dragToClose(
@@ -300,28 +300,94 @@ function holdForNames(main: HTMLElement, signal: AbortSignal) {
 	);
 }
 
-function swipeToMarkRead(main: HTMLElement, signal: AbortSignal) {
+type Swipe = {
+	entry: HTMLElement;
+	panel: HTMLElement;
+	moved: HTMLElement[];
+	label: HTMLElement | null;
+	labelLeft: number;
+	width: number;
+	dx: number;
+	frame: number | null;
+	springs: Animation[];
+};
+
+const SPRING_MS = 150;
+const LABEL_GAP = 12;
+
+// Keeps the label by the edge
+function labelShift(width: number, dx: number, labelLeft: number): number {
+	return Math.max(0, width + dx + LABEL_GAP - labelLeft);
+}
+
+function swipeToMarkRead(
+	main: HTMLElement,
+	pinned: PinnedCopies,
+	signal: AbortSignal,
+) {
 	let start: {
 		pointer: number;
 		x: number;
 		y: number;
 		entry: HTMLElement;
 		selected: boolean;
-		under: HTMLElement | null;
-		top: number;
 	} | null = null;
-	const settle = () => {
-		if (start === null) return;
-		start.entry.classList.remove("entry--swiping");
-		start.entry.style.removeProperty("--swipe-x");
-		start.entry.style.removeProperty("--swipe-y");
-		if (start.under !== null) start.under.remove();
-		start = null;
+	let swipe: Swipe | null = null;
+	const paint = (moving: Swipe) => {
+		moving.frame = null;
+		for (const element of moving.moved)
+			element.style.translate = `${moving.dx}px 0`;
+		if (moving.label !== null)
+			moving.label.style.translate = `${labelShift(moving.width, moving.dx, moving.labelLeft)}px 0`;
+	};
+	const moveTo = (moving: Swipe, dx: number) => {
+		moving.dx = dx;
+		if (moving.frame === null)
+			moving.frame = requestAnimationFrame(() => paint(moving));
+	};
+	const finish = () => {
+		if (swipe === null) return;
+		if (swipe.frame !== null) cancelAnimationFrame(swipe.frame);
+		for (const spring of swipe.springs) spring.cancel();
+		for (const element of swipe.moved)
+			element.style.removeProperty("translate");
+		swipe.entry.classList.remove("entry--swiping");
+		swipe.entry.style.removeProperty("--swipe-left");
+		swipe.entry.style.removeProperty("--swipe-right");
+		swipe.panel.remove();
+		swipe = null;
+	};
+	const springBack = () => {
+		const back = swipe;
+		if (back === null) return;
+		if (back.frame !== null) cancelAnimationFrame(back.frame);
+		back.frame = null;
+		if (
+			back.dx === 0 ||
+			matchMedia("(prefers-reduced-motion: reduce)").matches
+		) {
+			finish();
+			return;
+		}
+		back.springs = back.moved.map((element) => {
+			element.style.removeProperty("translate");
+			return element.animate(
+				[{ translate: `${back.dx}px 0` }, { translate: "0 0" }],
+				{ duration: SPRING_MS, easing: "cubic-bezier(0.2, 0, 0.2, 1)" },
+			);
+		});
+		Promise.all(back.springs.map((spring) => spring.finished)).then(
+			() => {
+				if (swipe === back) finish();
+			},
+			() => {},
+		);
 	};
 	main.addEventListener(
 		"pointerdown",
 		(event) => {
-			settle();
+			finish();
+			start = null;
 			if (event.pointerType !== "touch") return;
 			const body = targetElement(event).closest(".entry__body");
 			const entry = targetElement(event).closest<HTMLElement>("article.entry");
@@ -333,8 +399,6 @@ function swipeToMarkRead(main: HTMLElement, signal: AbortSignal) {
 				y: event.clientY,
 				entry: entry,
 				selected: !pageSelection().isCollapsed,
-				under: null,
-				top: 0,
 			};
 		},
 		{ signal: signal },
@@ -345,21 +409,12 @@ function swipeToMarkRead(main: HTMLElement, signal: AbortSignal) {
 			if (start === null || start.pointer !== event.pointerId) return;
 			if (start.selected) return;
 			const dx = event.clientX - start.x;
-			if (dx >= 0 || Math.abs(event.clientY - start.y) > Math.abs(dx)) {
-				start.entry.style.setProperty("--swipe-x", "0px");
-				return;
+			const across = dx < 0 && Math.abs(event.clientY - start.y) <= -dx;
+			if (swipe === null) {
+				if (!across) return;
+				swipe = beginSwipe(start.entry, start.y, pinned);
 			}
-			if (start.under === null) {
-				start.top = start.entry.getBoundingClientRect().top;
-				start.under = swipeUnder(start.entry);
-				start.entry.append(start.under);
-				start.entry.classList.add("entry--swiping");
-			}
-			start.entry.style.setProperty("--swipe-x", `${dx}px`);
-			start.entry.style.setProperty(
-				"--swipe-y",
-				`${event.clientY - start.top}px`,
-			);
+			moveTo(swipe, across ? dx : 0);
 		},
 		{ signal: signal },
 	);
@@ -368,7 +423,8 @@ function swipeToMarkRead(main: HTMLElement, signal: AbortSignal) {
 		(event) => {
 			const begun = start;
 			if (begun === null || begun.pointer !== event.pointerId) return;
-			settle();
+			start = null;
+			springBack();
 			const selected = begun.selected || !pageSelection().isCollapsed;
 			if (
 				!isReadSwipe(event.clientX - begun.x, event.clientY - begun.y, selected)
@@ -379,8 +435,57 @@ function swipeToMarkRead(main: HTMLElement, signal: AbortSignal) {
 		},
 		{ signal: signal },
 	);
-	main.addEventListener("pointercancel", settle, { signal: signal });
-	signal.addEventListener("abort", settle);
+	main.addEventListener(
+		"pointercancel",
+		() => {
+			start = null;
+			springBack();
+		},
+		{ signal: signal },
+	);
+	signal.addEventListener("abort", finish);
+}
+
+// Panel and label, measured once
+function beginSwipe(
+	entry: HTMLElement,
+	fingerY: number,
+	pinned: PinnedCopies,
+): Swipe {
+	const box = entry.getBoundingClientRect();
+	const width = window.innerWidth;
+	const panel = swipeUnder(entry);
+	panel.style.top = "0px";
+	panel.style.left = "0px";
+	entry.after(panel);
+	const origin = panel.getBoundingClientRect();
+	panel.style.top = `${box.top - origin.top}px`;
+	panel.style.left = `${-origin.left}px`;
+	panel.style.width = `${width}px`;
+	panel.style.height = `${box.height}px`;
+	const label = panel.querySelector<HTMLElement>(".entry__swipe-label");
+	let labelLeft = 0;
+	if (label !== null) {
+		label.style.top = `${fingerY - box.top - 12}px`;
+		labelLeft = label.getBoundingClientRect().left;
+		label.style.translate = `${labelShift(width, 0, labelLeft)}px 0`;
+	}
+	entry.style.setProperty("--swipe-left", `${box.left}px`);
+	entry.style.setProperty("--swipe-right", `${width - box.right}px`);
+	entry.classList.add("entry--swiping");
+	const moved = [entry];
+	if (pinned.entry() === entry) moved.push(pinned.title, pinned.row);
+	return {
+		entry: entry,
+		panel: panel,
+		moved: moved,
+		label: label,
+		labelLeft: labelLeft,
+		width: width,
+		dx: 0,
+		frame: null,
+		springs: [],
+	};
 }
 
 function readToggleToPress(entry: HTMLElement): HTMLButtonElement | null {
@@ -394,15 +499,17 @@ function readToggleToPress(entry: HTMLElement): HTMLButtonElement | null {
 
 function swipeUnder(entry: HTMLElement): HTMLElement {
 	const under = el("div", { class: "entry__swipe", "aria-hidden": "true" });
+	const label = el("span", { class: "entry__swipe-label" });
+	under.append(label);
 	const toggle = readToggleToPress(entry);
 	if (toggle === null) return under;
 	if (toggle.getAttribute("aria-pressed") === "true") {
-		under.append(iconSvg("unread"), "Unread");
+		label.append(iconSvg("unread"), "Unread");
 		return under;
 	}
 	const icon = toggle.querySelector("svg");
-	if (icon !== null) under.append(icon.cloneNode(true));
-	under.append(toggle.getAttribute("aria-label") || "");
+	if (icon !== null) label.append(icon.cloneNode(true));
+	label.append(toggle.getAttribute("aria-label") || "");
 	return under;
 }
 

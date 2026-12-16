@@ -298,7 +298,7 @@
 	}
 	.pinned-title {
 		position: fixed;
-		will-change: transform;
+		will-change: transform, translate;
 		top: 0;
 		right: 0;
 		left: 0;
@@ -457,28 +457,28 @@
 
 	.entry--swiping {
 		position: relative;
-	}
-	.entry--swiping > :not(.entry__swipe) {
-		translate: var(--swipe-x) 0;
+		z-index: 1;
+		margin-inline: calc(-1 * var(--swipe-left)) calc(-1 * var(--swipe-right));
+		padding-inline: var(--swipe-left) var(--swipe-right);
+		background: var(--bg);
+		will-change: translate;
 	}
 	.entry__swipe {
 		position: absolute;
-		top: 0;
-		right: -16px;
-		bottom: 0;
-		width: calc(16px - var(--swipe-x));
-		box-sizing: border-box;
-		display: flex;
-		align-items: flex-start;
-		padding-top: calc(var(--swipe-y, 50%) - 12px);
-		justify-content: flex-end;
-		gap: 8px;
-		padding-right: 24px;
-		overflow: hidden;
-		white-space: nowrap;
+		overflow: clip;
 		background: var(--pressed);
 		color: var(--on-pressed);
 		font: 600 16px / 1 var(--font-sans);
+		pointer-events: none;
+	}
+	.entry__swipe-label {
+		position: absolute;
+		will-change: translate;
+		right: 24px;
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		white-space: nowrap;
 	}
 	.entry__swipe svg {
 		flex: none;
