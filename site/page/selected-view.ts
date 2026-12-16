@@ -10,9 +10,9 @@ import { linkAddresses, typeset } from "./typeset.ts";
 
 export type MarkedPaper = { entry: Entry; date: string; note: string };
 
-export type TopicLabel = { label: string; count: number };
+type TopicLabel = { label: string; count: number };
 
-export function topicOf(entry: Entry): string {
+function topicOf(entry: Entry): string {
 	const openalex = entry.openalex;
 	if (isJsonObject(openalex) && Array.isArray(openalex.topics)) {
 		const main: unknown = openalex.topics[0];
@@ -21,7 +21,7 @@ export function topicOf(entry: Entry): string {
 	return SELECTED_TEXT.noTopic;
 }
 
-export function topicLabels(papers: MarkedPaper[]): TopicLabel[] {
+function topicLabels(papers: MarkedPaper[]): TopicLabel[] {
 	const counts = new Map<string, number>();
 	for (const paper of papers) {
 		const topic = topicOf(paper.entry);
@@ -40,7 +40,7 @@ export function topicLabels(papers: MarkedPaper[]): TopicLabel[] {
 	);
 }
 
-export function newestMarkFirst(papers: MarkedPaper[]): MarkedPaper[] {
+function newestMarkFirst(papers: MarkedPaper[]): MarkedPaper[] {
 	return papers.slice().sort((a, b) => b.date.localeCompare(a.date));
 }
 
@@ -159,7 +159,7 @@ export function markKicker(article: HTMLElement): void {
 	else kicker.append(" · ", link);
 }
 
-export type SelectedView = { draw: (papers: MarkedPaper[]) => void };
+type SelectedView = { draw: (papers: MarkedPaper[]) => void };
 
 export function createSelectedView(
 	root: HTMLElement,

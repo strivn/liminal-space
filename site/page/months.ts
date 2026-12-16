@@ -47,7 +47,7 @@ export type MonthsDeps = {
 	filterDay: (pair: OlderDay) => void;
 };
 
-export type Months = {
+type Months = {
 	drawDays: (main: HTMLElement, days: Day[], laterDays: IndexDay[]) => void;
 	fillMonth: (month: string, monthLines: unknown[], asked?: OlderDay) => void;
 	drawLater: (days: Day[]) => Promise<void>;

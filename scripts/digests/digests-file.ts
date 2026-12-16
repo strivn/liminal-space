@@ -62,7 +62,7 @@ export function appendDigestLine(
 	appendFileSync(file, `${lineBreak}${digestLine(date, entries)}\n`);
 }
 
-export type DigestIds = { arxiv: Set<string>; other: Set<string> };
+type DigestIds = { arxiv: Set<string>; other: Set<string> };
 
 // Escaped quotes can't fake keys
 export function idsInText(text: string): DigestIds {

@@ -255,7 +255,7 @@ function entryOf(item: Item, source: Source): JsonObject {
 	return entry;
 }
 
-export function undescribed(entries: JsonObject[]): string[] {
+function undescribed(entries: JsonObject[]): string[] {
 	return entries
 		.filter((entry) => entry.description === undefined)
 		.map((entry) => String(entry.url));

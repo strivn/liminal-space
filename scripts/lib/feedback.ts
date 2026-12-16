@@ -5,20 +5,20 @@ import type { Feedback } from "../../shared/owner-protocol.ts";
 import { cacheFolder } from "./cli.ts";
 
 export const FEEDBACK_DAYS = 30;
-export const FEEDBACK_LIMIT = 10;
+const FEEDBACK_LIMIT = 10;
 
-export type FeedbackPaper = {
+type FeedbackPaper = {
 	id: string;
 	title: string;
 	abstract: string;
 	date: string;
 };
-export type Interest = "acceptable" | "strong interest";
+type Interest = "acceptable" | "strong interest";
 const INTEREST_OF: Record<Exclude<Feedback, "dislike">, Interest> = {
 	ok: "acceptable",
 	like: "strong interest",
 };
-export type LikedPaper = FeedbackPaper & { interest: Interest };
+type LikedPaper = FeedbackPaper & { interest: Interest };
 export type FeedbackFile = {
 	liked: LikedPaper[];
 	disliked: FeedbackPaper[];

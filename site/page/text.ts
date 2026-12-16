@@ -80,7 +80,7 @@ export const MATH_DELIMITERS: MathDelimiter[] = [
 	{ left: "\\[", right: "\\]", display: true },
 ];
 
-export type Literal = { literal: string };
+type Literal = { literal: string };
 
 export function literalPieces(text: string): (string | Literal)[] {
 	const pieces: (string | Literal)[] = [];
@@ -133,7 +133,7 @@ export function escapePercent(math: string): string {
 	return math.replace(/(?<!\\)%/g, "\\%");
 }
 
-export type ProseElement = {
+type ProseElement = {
 	tag: "i" | "em" | "strong" | "code" | "span";
 	class?: string;
 	children: ProseNode[];

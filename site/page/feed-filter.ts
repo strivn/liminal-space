@@ -3,7 +3,7 @@ import { el } from "./dom.ts";
 import { hrefId, type OlderDay, olderDayIds } from "./older-day.ts";
 import type { Day } from "./types.ts";
 
-export type FilterLayout = {
+type FilterLayout = {
 	main: HTMLElement;
 	newest: Day;
 	newestSection: HTMLElement;

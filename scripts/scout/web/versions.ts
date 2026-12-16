@@ -46,14 +46,14 @@ const SSRN_ADDRESS =
 const DOI_ADDRESS = /^https?:\/\/(?:dx\.)?doi\.org\//i;
 const DOI_SHAPE = /^10\.[^\s\p{Cc}]+\/[^\s\p{Cc}]+$/u;
 
-export type Preprint = {
+type Preprint = {
 	server: string;
 	url: string;
 	pdf?: string;
 	doi?: string;
 };
 
-export type Versions = {
+type Versions = {
 	camera_ready?: { url: string; venue: string; from: string; doi?: string };
 	camera_ready_pdf?: string;
 	preprint?: Preprint;

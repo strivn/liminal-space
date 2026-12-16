@@ -13,11 +13,11 @@ export const FIELD_CLASS: Record<Field, string> = {
 	description: "entry__description",
 };
 
-export function isWord(piece: StudyPiece): piece is StudyWord {
+function isWord(piece: StudyPiece): piece is StudyWord {
 	return "syllables" in piece;
 }
 
-export function fieldText(article: Element, field: Field): string {
+function fieldText(article: Element, field: Field): string {
 	return article.querySelector(`.${FIELD_CLASS[field]}`)?.textContent ?? "";
 }
 
