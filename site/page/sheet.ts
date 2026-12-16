@@ -62,11 +62,30 @@ export function keyboardFit(sheet: HTMLElement): KeyboardFit {
 
 export type PanelFit = { shift: number; narrow: number };
 
+const PANEL_GAP = 16;
+
 export function panelFit(
 	column: { left: number; right: number },
 	panelLeft: number,
 ): PanelFit {
-	throw new Error("not built");
+	const overlap = Math.max(0, column.right + PANEL_GAP - panelLeft);
+	const shift = Math.min(overlap, Math.max(0, column.left - PANEL_GAP));
+	return { shift: shift, narrow: overlap - shift };
+}
+
+function fitBesidePanel(dialog: HTMLDialogElement) {
+	const root = document.documentElement.style;
+	root.removeProperty("--panel-shift");
+	root.removeProperty("--panel-narrow");
+	if (!dialog.open || dialog.classList.contains("comment-panel--sheet")) return;
+	const column = document.querySelector("main:not([hidden])");
+	if (column === null) return;
+	const fit = panelFit(
+		column.getBoundingClientRect(),
+		dialog.getBoundingClientRect().left,
+	);
+	root.setProperty("--panel-shift", `${fit.shift}px`);
+	root.setProperty("--panel-narrow", `${fit.narrow}px`);
 }
 
 export type Panel = {
@@ -113,10 +132,13 @@ export function createPanel(options: {
 		),
 	);
 	const keyboard = keyboardFit(dialog);
+	const refit = () => fitBesidePanel(dialog);
 	closeButton.addEventListener("click", () => dialog.close());
 	closeOnPressOutside(dialog);
 	dialog.addEventListener("close", () => {
 		keyboard.stop();
+		window.removeEventListener("resize", refit);
+		fitBesidePanel(dialog);
 		body.replaceChildren();
 		options.onClose();
 	});
@@ -125,6 +147,8 @@ export function createPanel(options: {
 		if (dialog.open) return;
 		if (asSheet) keyboard.start();
 		dialog.showModal();
+		fitBesidePanel(dialog);
+		window.addEventListener("resize", refit);
 	}
 	return {
 		dialog: dialog,
