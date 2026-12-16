@@ -167,6 +167,14 @@ export function ojsIssues(
 		.map((issue) => issue.url);
 }
 
+export function citationUrl(value: string, pageUrl: string): string | null {
+	const page = URL.parse(pageUrl);
+	const onOwnHost = page !== null && value.startsWith(`${page.host}/`);
+	return (
+		URL.parse(onOwnHost ? `https://${value}` : value, pageUrl)?.href ?? null
+	);
+}
+
 export function metaTags(html: string) {
 	const tags: [string, string][] = [];
 	for (const tag of tagsNamed(html, ["meta"])) {
@@ -243,7 +251,7 @@ export function pagePaper(html: string, pageUrl: string): PagePaper | null {
 	}
 	let pdf = firstMeta(tags, ["citation_pdf_url"]);
 	if (pdf !== null) {
-		pdf = absolute(pdf, pageUrl);
+		pdf = citationUrl(pdf, pageUrl);
 		// Skip javascript: and data: URLs
 		if (!isHttpUrl(pdf)) {
 			pdf = null;

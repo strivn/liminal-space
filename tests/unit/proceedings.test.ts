@@ -497,6 +497,33 @@ test("security: A paper page whose PDF link is not a web address gives the paper
 	assert.equal(pagePaper(html, "https://petsymposium.org/p.php")?.pdf, null);
 });
 
+test("A COLM paper page's citation_pdf_url without a scheme is read as an address on the page's own host", async () => {
+	const { pagePaper }: typeof Proceedings = await import(SCRIPT.href);
+	const paper = pagePaper(
+		page("colm-paper.html"),
+		"https://proceedings.colm.cc/paper_files/paper/2026/hash/0123456789abcdef0123456789abcdef-Abstract-Conference.html",
+	);
+	assert.equal(
+		paper?.pdf,
+		"https://proceedings.colm.cc/paper_files/paper/2026/file/0123456789abcdef0123456789abcdef-Paper-Conference.pdf",
+	);
+});
+
+test("security: A citation_pdf_url without a scheme that names another host is read as a path on the page's own site", async () => {
+	const { pagePaper }: typeof Proceedings = await import(SCRIPT.href);
+	const html = page("colm-paper.html").replace(
+		'content="proceedings.colm.cc/',
+		'content="attacker.example/',
+	);
+	assert.equal(
+		pagePaper(
+			html,
+			"https://proceedings.colm.cc/paper_files/paper/2026/hash/0123456789abcdef0123456789abcdef-Abstract-Conference.html",
+		)?.pdf,
+		"https://proceedings.colm.cc/paper_files/paper/2026/hash/attacker.example/paper_files/paper/2026/file/0123456789abcdef0123456789abcdef-Paper-Conference.pdf",
+	);
+});
+
 test("a proceedings page with a 200,000-character unclosed abstract block is read in under one second", async () => {
 	const { pagePaper }: typeof Proceedings = await import(SCRIPT.href);
 	const meta = '<meta name="citation_title" content="Fixture paper 1" />';
