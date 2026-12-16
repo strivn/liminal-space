@@ -1,10 +1,17 @@
 import { execFile } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+	existsSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterAll, expect, test } from "vitest";
 import { isJsonObject } from "../../shared/narrow.ts";
+import { MAX_STUDY_BYTES } from "../../shared/study-protocol.ts";
 import { closeServers, serve } from "./local-server.ts";
 
 const SCRIPT = new URL("../../scripts/deploy/sync.ts", import.meta.url);
@@ -75,35 +82,53 @@ const linesOf = (studies: unknown[]) =>
 
 type Sent = { id: string; secret: string; study: { id: string } };
 
-async function studySite(refuse: string[] = []) {
+async function studySite(refuse: string[] = [], delayMs = 0) {
 	const sent: Sent[] = [];
+	let inFlight = 0;
+	const stats = { peakInFlight: 0, firstRequestAt: 0, lastResponseAt: 0 };
 	const url = await serve((incoming, out) => {
 		const chunks: Buffer[] = [];
 		incoming.on("data", (chunk: Buffer) => chunks.push(chunk));
 		incoming.on("end", () => {
+			if (stats.firstRequestAt === 0) {
+				stats.firstRequestAt = performance.now();
+			}
+			inFlight += 1;
+			if (inFlight > stats.peakInFlight) {
+				stats.peakInFlight = inFlight;
+			}
 			const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
 			sent.push({
 				id: String(incoming.headers["cf-access-client-id"]),
 				secret: String(incoming.headers["cf-access-client-secret"]),
 				study: body.study,
 			});
-			out.writeHead(200, { "content-type": "application/json" });
-			if (refuse.includes(body.study.id)) {
-				out.end(
-					JSON.stringify({
-						id: body.study.id,
-						outcome: "refused",
-						problems: [
-							"the pieces of title do not join into the entry's title",
-						],
-					}),
-				);
-				return;
+			const respond = () => {
+				inFlight -= 1;
+				stats.lastResponseAt = performance.now();
+				out.writeHead(200, { "content-type": "application/json" });
+				if (refuse.includes(body.study.id)) {
+					out.end(
+						JSON.stringify({
+							id: body.study.id,
+							outcome: "refused",
+							problems: [
+								"the pieces of title do not join into the entry's title",
+							],
+						}),
+					);
+					return;
+				}
+				out.end(JSON.stringify({ id: body.study.id, outcome: "stored" }));
+			};
+			if (delayMs > 0) {
+				setTimeout(respond, delayMs);
+			} else {
+				respond();
 			}
-			out.end(JSON.stringify({ id: body.study.id, outcome: "stored" }));
 		});
 	});
-	return { url: url, sent: sent };
+	return { url: url, sent: sent, stats: stats };
 }
 
 test("push-study sends only the studies that changed since the last pull-study", async () => {
@@ -143,19 +168,77 @@ test("a refused study is reported with its problems, and the other studies are s
 	const result = await sync(dir, ["push-study", file], {
 		LIMINAL_URL: site.url,
 	});
-	expect(site.sent.map((one) => one.study.id)).toEqual([
+	expect(site.sent.map((one) => one.study.id).sort()).toEqual([
 		"url:a",
 		"url:b",
 		"url:c",
 	]);
 	expect(result.code).toBe(1);
-	expect(result.stdout).toContain(
-		"refused url:b: the pieces of title do not join into the entry's title",
+	expect(result.stdout).toBe(
+		"stored url:a\n" +
+			"refused url:b: the pieces of title do not join into the entry's title\n" +
+			"stored url:c\n" +
+			"stored 2, refused 1\n",
 	);
-	expect(result.stdout).toContain("stored 2, refused 1");
 	const next = await sync(dir, ["push-study", file], { LIMINAL_URL: site.url });
 	expect(next.code).toBe(1);
 	expect(site.sent).toHaveLength(6);
+});
+
+test("push-study uploads studies in bounded batches of at most 8, logs in input order, and beats sequential latency", async () => {
+	const dir = folderFor();
+	const all = Array.from({ length: 12 }, (_, k) =>
+		study(`url:${String(k).padStart(2, "0")}`),
+	);
+	const file = join(dir, "study.jsonl");
+	writeFileSync(file, linesOf(all));
+	const delayMs = 80;
+	const site = await studySite([], delayMs);
+
+	const result = await sync(dir, ["push-study", file], {
+		LIMINAL_URL: site.url,
+	});
+	const serverSpanMs = site.stats.lastResponseAt - site.stats.firstRequestAt;
+
+	expect(result.code).toBe(0);
+	expect(site.sent.map((one) => one.study.id).sort()).toEqual(
+		all.map((one) => one.id),
+	);
+	expect(result.stdout).toBe(
+		`${all.map((one) => `stored ${one.id}`).join("\n")}\nstored 12, refused 0\n`,
+	);
+	expect(readFileSync(join(dir, "study.pulled.jsonl"), "utf8")).toBe(
+		linesOf(all),
+	);
+	expect(site.stats.peakInFlight).toBeGreaterThan(1);
+	expect(site.stats.peakInFlight).toBeLessThanOrEqual(8);
+	// Sequential 12 uploads * 80ms = 960ms; batched = 2 waves * 80ms
+	expect(serverSpanMs).toBeLessThan(550);
+});
+
+test("push-study refuses an oversized study before sending while still uploading other studies", async () => {
+	const dir = folderFor();
+	const oversized = study("url:big", "x".repeat(MAX_STUDY_BYTES));
+	const all = [study("url:first"), oversized, study("url:last")];
+	const file = join(dir, "study.jsonl");
+	writeFileSync(file, linesOf(all));
+	const site = await studySite();
+
+	const result = await sync(dir, ["push-study", file], {
+		LIMINAL_URL: site.url,
+	});
+	expect(result.code).toBe(1);
+	expect(site.sent.map((one) => one.study.id).sort()).toEqual([
+		"url:first",
+		"url:last",
+	]);
+	expect(result.stdout).toBe(
+		"stored url:first\n" +
+			`refused url:big: the study is larger than ${MAX_STUDY_BYTES} bytes\n` +
+			"stored url:last\n" +
+			"stored 2, refused 1\n",
+	);
+	expect(existsSync(join(dir, "study.pulled.jsonl"))).toBe(false);
 });
 
 async function studyDatabase(studies: { id: string }[]) {
