@@ -764,11 +764,24 @@ const NEAR_TITLES: [string, string, boolean][] = [
 
 for (const [listed, arxiv, same] of NEAR_TITLES) {
 	test(`The list title "${listed}" and the arXiv title "${arxiv}" name the same paper: ${same}`, async () => {
-		const { titlesMatch }: typeof TitleMatch = await import(TITLE_MATCH.href);
+		const { matchWords, titlesMatch, wordSetsMatch }: typeof TitleMatch =
+			await import(TITLE_MATCH.href);
 		assert.equal(titlesMatch(listed, arxiv), same);
 		assert.equal(titlesMatch(arxiv, listed), same);
+		assert.equal(wordSetsMatch(matchWords(listed), matchWords(arxiv)), same);
+		assert.equal(wordSetsMatch(matchWords(arxiv), matchWords(listed)), same);
 	});
 }
+
+test("wordSetsMatch returns false when either word set is empty", async () => {
+	const { matchWords, titlesMatch, wordSetsMatch }: typeof TitleMatch =
+		await import(TITLE_MATCH.href);
+	assert.equal(wordSetsMatch(new Set(), new Set()), false);
+	assert.equal(wordSetsMatch(new Set(), new Set(["privacy"])), false);
+	assert.equal(wordSetsMatch(new Set(["privacy"]), new Set()), false);
+	assert.equal(matchWords("Position:").size, 0);
+	assert.equal(titlesMatch("Position:", "Vision:"), false);
+});
 
 test("A title search by words asks arXiv for the four longest words of four letters or more, longest first", async () => {
 	const { wordsQuery }: typeof TitleMatch = await import(TITLE_MATCH.href);

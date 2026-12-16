@@ -4,6 +4,7 @@ import { afterAll, afterEach, describe, expect, test } from "vitest";
 import { sourceLimit } from "../../scripts/lib/http.ts";
 import { proceedingsLines } from "../../scripts/scout/plan/interests.ts";
 import {
+	buildPublishedIndex,
 	matchPublished,
 	readProceedings,
 } from "../../scripts/scout/proceedings/camera-ready.ts";
@@ -345,6 +346,196 @@ test("Two papers with the same title but different first authors do not match", 
 			LISTED,
 		),
 	).toBeNull();
+});
+
+test("BibTeX parsing handles nested braces, quoted fields, accents, and collapsed whitespace", () => {
+	const bib = `@InProceedings{nested-2026,
+  title = {A {Deep {Neural}} Study of {M{\\"u}ller}
+    and {Ili{\\'c}} Networks},
+  author = {M{\\"u}ller, Hans and Garc{\\'i}a, Mar{\\'i}a and \\~nunez, Jos{\\'e}},
+  url = "https://proceedings.mlr.press/v306/nested26a.html",
+  doi = {10.1000/nested.2026}
+}
+`;
+	expect(
+		readProceedings(
+			"pmlr-bib",
+			bib,
+			"https://proceedings.mlr.press/v306/x.bib",
+		),
+	).toEqual([
+		{
+			title: "A Deep Neural Study of Muller and Ilic Networks",
+			authors: ["Hans Muller", "Maria Garcia", "Jose nunez"],
+			url: "https://proceedings.mlr.press/v306/nested26a.html",
+			doi: "10.1000/nested.2026",
+		},
+	]);
+});
+
+test("Indexed matching preserves first-match order, exact-before-fuzzy priority, and author edge cases", () => {
+	const entries = [
+		{
+			title: "Small Transformers Don't Need LayerNorm at Inference Time",
+			authors: ["Luca Baroni", "Galvin Khara"],
+			url: "https://proceedings.iclr.cc/fuzzy-first.html",
+		},
+		{
+			title: "Transformers Don't Need LayerNorm at Inference Time",
+			authors: ["Luca Baroni", "Other Author"],
+			url: "https://proceedings.iclr.cc/exact-second.html",
+		},
+		{
+			title: "Transformers Don't Need LayerNorm at Inference Time",
+			authors: ["Luca Baroni", "Galvin Khara"],
+			url: "https://proceedings.iclr.cc/exact-third.html",
+		},
+		{
+			title:
+				"Adaptive Routing in Large Sparse Mixture of Experts Language Models",
+			authors: ["Ada Lovelace", "Grace Hopper"],
+			url: "https://proceedings.iclr.cc/sparse-first.html",
+		},
+		{
+			title:
+				"Adaptive Routing in Large Sparse Mixture of Experts Language Architectures",
+			authors: ["Ada Lovelace", "Grace Hopper"],
+			url: "https://proceedings.iclr.cc/sparse-second.html",
+		},
+		{
+			title: "Position:",
+			authors: ["Ada Lovelace"],
+			url: "https://proceedings.iclr.cc/empty-words.html",
+		},
+	];
+	const index = buildPublishedIndex(entries);
+
+	// Exact match beats earlier fuzzy match, and first exact match wins.
+	expect(
+		matchPublished(
+			{
+				title: "Transformers Don't Need LayerNorm at Inference Time",
+				authors: ["Luca Baroni", "Galvin Khara"],
+			},
+			index,
+		)?.url,
+	).toBe("https://proceedings.iclr.cc/exact-second.html");
+
+	// First fuzzy match wins in original array order.
+	expect(
+		matchPublished(
+			{
+				title:
+					"Adaptive Routing in Large Sparse Mixture of Experts Language Systems",
+				authors: ["Ada Lovelace", "Grace Hopper"],
+			},
+			index,
+		)?.url,
+	).toBe("https://proceedings.iclr.cc/sparse-first.html");
+
+	// Empty or non-letter authors never match; non-letter second author blocks fuzzy only.
+	expect(
+		matchPublished(
+			{
+				title: "Transformers Don't Need LayerNorm at Inference Time",
+				authors: [],
+			},
+			index,
+		),
+	).toBeNull();
+	expect(
+		matchPublished(
+			{
+				title: "Transformers Don't Need LayerNorm at Inference Time",
+				authors: ["12345"],
+			},
+			index,
+		),
+	).toBeNull();
+	expect(
+		matchPublished(
+			{
+				title: "Transformers Don't Need LayerNorm at Inference Time",
+				authors: ["Luca Baroni", "12345"],
+			},
+			index,
+		)?.url,
+	).toBe("https://proceedings.iclr.cc/exact-second.html");
+	expect(
+		matchPublished(
+			{
+				title:
+					"Adaptive Routing in Large Sparse Mixture of Experts Language Systems",
+				authors: ["Ada Lovelace", "12345"],
+			},
+			index,
+		),
+	).toBeNull();
+
+	// Empty matchWords never fuzzy-matches.
+	expect(
+		matchPublished({ title: "Vision:", authors: ["Ada Lovelace"] }, index),
+	).toBeNull();
+});
+
+test("Parsing and matching 3,000 synthetic BibTeX entries against 200 targets stays fast and accurate", () => {
+	const count = 3000;
+	const targetCount = 200;
+	const blocks: string[] = [];
+	for (let i = 0; i < count; i += 1) {
+		blocks.push(`@InProceedings{pmlr-v306-author${i}a,
+  title = {Scaling {Neural} Representation Learning for Structured Benchmarks Part ${i} with {Adaptive} Routing},
+  author = {Smith${i}, Alice and Jones${i % 150}, Bob and M{\\"u}ller${i % 75}, Clara},
+  url = {https://proceedings.mlr.press/v306/author${i}a.html},
+  doi = {10.1000/v306.${i}}
+}`);
+	}
+	const bib = blocks.join("\n");
+	const start = performance.now();
+	const papers = readProceedings(
+		"pmlr-bib",
+		bib,
+		"https://proceedings.mlr.press/v306/x.bib",
+	);
+	const index = buildPublishedIndex(papers);
+	let matched = 0;
+	for (let j = 0; j < targetCount; j += 1) {
+		if (j % 3 === 0) {
+			const expected = papers[(j * 13) % count];
+			if (expected === undefined) throw new Error("missing synthetic paper");
+			const found = matchPublished(
+				{ title: expected.title, authors: expected.authors },
+				index,
+			);
+			expect(found?.url).toBe(expected.url);
+			matched += 1;
+		} else if (j % 3 === 1) {
+			const expected = papers[(j * 11) % count];
+			if (expected === undefined) throw new Error("missing synthetic paper");
+			const found = matchPublished(
+				{
+					title: expected.title.replace("Part ", "Section "),
+					authors: expected.authors,
+				},
+				index,
+			);
+			expect(found?.url).toBe(expected.url);
+			matched += 1;
+		} else {
+			const found = matchPublished(
+				{
+					title: `Unrelated Synthetic Paper Title Number ${j} Without Match`,
+					authors: [`Nobody${j} Missing`, `Other${j} Author`],
+				},
+				index,
+			);
+			expect(found).toBeNull();
+		}
+	}
+	const elapsedMs = performance.now() - start;
+	expect(papers).toHaveLength(count);
+	expect(matched).toBe(134);
+	expect(elapsedMs).toBeLessThan(2000);
 });
 test("Only papers whose venue names the proceedings' conference and year are matched against them", async () => {
 	const { written } = await fill(
