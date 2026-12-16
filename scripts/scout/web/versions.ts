@@ -16,6 +16,7 @@ import { request } from "../../lib/http.ts";
 import { jakartaToday } from "../../lib/run-date.ts";
 import { normaliseTitle, titlesMatch } from "../plan/title-match.ts";
 import {
+	citationUrl,
 	crossrefApi,
 	doiBase,
 	doiPath,
@@ -155,7 +156,7 @@ export function readPage(html: string, pageUrl: string): VersionPage {
 			...metaValues(tags, "citation_author"),
 			...metaValues(tags, "bepress_citation_author"),
 		],
-		pdf: pdf === null ? null : (URL.parse(pdf, pageUrl)?.href ?? null),
+		pdf: pdf === null ? null : citationUrl(pdf, pageUrl),
 		venue: firstMeta(tags, [
 			"citation_journal_title",
 			"bepress_citation_journal_title",

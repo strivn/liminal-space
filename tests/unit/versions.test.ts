@@ -9,7 +9,7 @@ import {
 	test,
 	vi,
 } from "vitest";
-import { findVersions } from "../../scripts/scout/web/versions.ts";
+import { findVersions, readPage } from "../../scripts/scout/web/versions.ts";
 import type { JsonObject } from "../../shared/narrow.ts";
 import {
 	type Access,
@@ -226,9 +226,20 @@ describe("the published version", () => {
 		);
 	});
 
-	test.todo(
-		"a citation_pdf_url without a scheme is read as an address on the page's own host",
-	);
+	test("a citation_pdf_url without a scheme is read as an address on the page's own host", () => {
+		const page = readFileSync(
+			new URL("../fixtures/proceedings/colm-paper.html", import.meta.url),
+			"utf8",
+		);
+		expect(
+			readPage(
+				page,
+				"https://proceedings.colm.cc/paper_files/paper/2026/hash/0123456789abcdef0123456789abcdef-Abstract-Conference.html",
+			).pdf,
+		).toBe(
+			"https://proceedings.colm.cc/paper_files/paper/2026/file/0123456789abcdef0123456789abcdef-Paper-Conference.pdf",
+		);
+	});
 
 	test("a Crossref type of posted-content marks a DOI paper as a preprint", async () => {
 		await standIn({
