@@ -244,6 +244,30 @@ describe("swiping an entry left", () => {
 		expect(entry.querySelector(".entry__swipe")).toBeNull();
 	});
 
+	test.todo(
+		"the entry moves to the finger's latest position once per frame, however many moves the frame holds",
+	);
+	test.todo(
+		"the pinned title and the pinned row slide with the entry they belong to",
+	);
+	test.todo(
+		"the pinned title and the pinned row stay put while a different entry is swiped",
+	);
+	test.todo("the name behind the entry stays at the height the finger started");
+	test.todo(
+		"the panel behind the entry covers the whole entry from the start and keeps its size for the whole swipe",
+	);
+	test.todo(
+		"the name behind the entry shows only once the swipe has uncovered all of it",
+	);
+	test.todo(
+		"letting go springs the entry, its pinned title and its pinned row back together, and the panel goes once they are back",
+	);
+	test.todo("with reduced motion, letting go puts the entry back at once");
+	test.todo(
+		"a new touch while the entry springs back puts it back at once and starts a new swipe",
+	);
+
 	test("the name behind a read paper being swiped says Unread", () => {
 		const page = phonePage();
 		start(page);
