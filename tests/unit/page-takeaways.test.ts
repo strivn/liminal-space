@@ -90,11 +90,12 @@ const cards = () =>
 		meta: card.querySelector(".takeaway-card__meta")?.textContent,
 		warning: card.querySelector(".takeaway-card__warning")?.textContent,
 	}));
+const labelOf = (box: HTMLTextAreaElement) => box.labels?.[0]?.textContent;
 const typed = (label: string, value: string) => {
-	const box = panel().querySelector<HTMLTextAreaElement>(
-		`textarea[aria-label="${label}"]`,
+	const box = [...panel().querySelectorAll("textarea")].find(
+		(one) => labelOf(one) === label,
 	);
-	if (box === null) throw new Error(`no ${label} box`);
+	if (box === undefined) throw new Error(`no ${label} box`);
 	box.value = value;
 	box.dispatchEvent(new Event("input", { bubbles: true }));
 };
@@ -168,11 +169,9 @@ test("Takeaway on an entry without takeaways opens an empty takeaway box in focu
 	await ownerWith();
 	button().click();
 	const boxes = [...panel().querySelectorAll("textarea")];
-	expect(
-		boxes.map((box) => [box.getAttribute("aria-label"), box.value]),
-	).toEqual([
+	expect(boxes.map((box) => [labelOf(box), box.value])).toEqual([
 		["Takeaway", ""],
-		["Question", ""],
+		["Question (optional)", ""],
 	]);
 	expect(document.activeElement).toBe(boxes[0]);
 });
@@ -181,7 +180,7 @@ test('a takeaway added with its question shows a card marked "on the page", rais
 	const site = await ownerWith();
 	button().click();
 	typed("Takeaway", "Monitorability is fragile");
-	typed("Question", "Why might CoT monitoring stop working?");
+	typed("Question (optional)", "Why might CoT monitoring stop working?");
 	save().click();
 	await settle();
 	expect(cards()).toEqual([
@@ -220,7 +219,7 @@ test("a takeaway of only spaces can't be saved, and Save is disabled until it ho
 	const site = await ownerWith();
 	button().click();
 	typed("Takeaway", "   ");
-	typed("Question", "Why?");
+	typed("Question (optional)", "Why?");
 	expect(save().disabled).toBe(true);
 	panel()
 		.querySelector("form")
@@ -425,10 +424,21 @@ test("the takeaway editor draws typed text in the page text color rather than tr
 	expect(takeawaySelection).toBe("var(--text)");
 });
 
-test.todo(
-	"the Takeaway button shows the filled look once its entry has a takeaway, stays a plain button without a pressed state, and loses the look when the last takeaway is deleted",
-);
-
-test.todo(
-	'the new takeaway form shows a visible label above each box, "Takeaway" and "Question (optional)", each linked to its box',
-);
+test('the new takeaway form shows a visible label above each box, "Takeaway" and "Question (optional)", each linked to its box', async () => {
+	await ownerWith();
+	button().click();
+	const form = panel().querySelector("form");
+	const order = [...(form?.children || [])]
+		.filter((child) => child.matches("label, textarea"))
+		.map((child) => child.textContent || child.tagName);
+	expect(order).toEqual([
+		"Takeaway",
+		"TEXTAREA",
+		"Question (optional)",
+		"TEXTAREA",
+	]);
+	for (const box of panel().querySelectorAll("textarea")) {
+		expect(box.labels).toHaveLength(1);
+		expect(box.hasAttribute("aria-label")).toBe(false);
+	}
+});
