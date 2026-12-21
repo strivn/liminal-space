@@ -600,3 +600,12 @@ test("a paper with a DOI whose Crossref record names no container title is store
 	assert.equal(entry?.venue, undefined);
 	assert.equal(entry?.venue_source, undefined);
 });
+
+test("a paper with a DOI whose Crossref abstract is over the limit only in markup is stored with the cleaned abstract", async () => {
+	const words = "<jats:italic>word</jats:italic> ".repeat(500);
+	const entry = await appendedWithDoi({
+		abstract: `<jats:p>${words}</jats:p>`,
+	});
+
+	assert.equal(entry?.abstract, "word ".repeat(500).trim());
+});
