@@ -227,3 +227,37 @@ test("A control character escaped in a title is removed, and the line passes the
 		rmSync(folder, { recursive: true, force: true });
 	}
 });
+
+test("Tags around prices are stripped, since prices are not TeX", () => {
+	assert.equal(
+		cleanText("Price <b>$5</b> or <b>$7</b>", "markup"),
+		"Price $5 or $7",
+	);
+	assert.equal(
+		cleanText("<p>Pay $5.</p><p>Or pay $7.</p>", "markup"),
+		"Pay $5. Or pay $7.",
+	);
+});
+
+test("Script and style elements are dropped with their content", () => {
+	const text = "A<script>alert(1)</script> B<style>p { color: red }</style> C";
+	assert.equal(cleanText(text, "markup"), "A B C");
+});
+
+test("Zero-width spaces and word joiners are removed", () => {
+	assert.equal(
+		cleanText("zero\u200bwidth\u2060join", "plain"),
+		"zerowidthjoin",
+	);
+});
+
+test("200 KB of unclosed elements is cleaned in well under a second", () => {
+	for (const unit of ["<script>", "<jats:title>", "<jats:alternatives>"]) {
+		const text = `${unit}x `.repeat(200_000 / (unit.length + 2));
+		const started = performance.now();
+		const cleaned = cleanText(text, "markup");
+		const elapsed = performance.now() - started;
+		assert.ok(elapsed < 250, `${unit} took ${elapsed} ms`);
+		assert.equal(cleaned, "x ".repeat(200_000 / (unit.length + 2)).trim());
+	}
+});

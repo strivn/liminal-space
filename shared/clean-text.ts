@@ -22,7 +22,8 @@ const INLINE_ELEMENTS = new Set(
 		"code col colgroup data datalist del dfn em embed font head i iframe img",
 		"input ins kbd label legend link map mark menu meta meter nobr noscript",
 		"object optgroup option output picture progress q rp rt ruby s samp",
-		"select slot small source span strike strong sub sup template textarea",
+		"script select slot small source span strike strong style sub sup template",
+		"textarea",
 		"time title track tt u var video wbr",
 		"math mi mn mo ms mtext mspace mrow mfrac msqrt mroot mstyle mpadded",
 		"mphantom msub msup msubsup munder mover munderover mtable mtr mtd",
@@ -37,21 +38,67 @@ const OPTIONAL_FIELDS = ["description", "abstract", "comment"];
 const ATTRIBUTES = String.raw`(?:\s+[A-Za-z_:][-\w:.]*=(?:"[^"<>]*"|'[^'<>]*'))*\s*`;
 const NAME = String.raw`[A-Za-z][\w.-]*(?::[A-Za-z][\w.-]*)?`;
 
-function element(name: string) {
-	return new RegExp(
-		String.raw`<${name}${ATTRIBUTES}>([\s\S]*?)</${name}\s*>`,
-		"gi",
-	);
+type Element = { start: number; end: number; inside: string };
+
+function opening(names: string) {
+	return new RegExp(`<(${names})${ATTRIBUTES}>`, "gi");
 }
 
-const DROPPED = element("(?:jats:title|script|style)");
-const ALTERNATIVES = element("jats:alternatives");
-const TEX_MATH = element("jats:tex-math");
+// indexOf keeps this linear
+function* elements(text: string, open: RegExp): Generator<Element> {
+	const lower = text.toLowerCase();
+	const unclosed = new Set<string>();
+	open.lastIndex = 0;
+	let match = open.exec(text);
+	while (match !== null) {
+		const name = (match[1] ?? "").toLowerCase();
+		const after = open.lastIndex;
+		const close = unclosed.has(name) ? -1 : lower.indexOf(`</${name}`, after);
+		const end = close === -1 ? -1 : lower.indexOf(">", close);
+		if (end === -1) {
+			unclosed.add(name);
+		} else {
+			yield {
+				start: match.index,
+				end: end + 1,
+				inside: text.slice(after, close),
+			};
+			open.lastIndex = end + 1;
+		}
+		match = open.exec(text);
+	}
+}
+
+function replaceElements(
+	text: string,
+	open: RegExp,
+	replace: (inside: string) => string | null,
+) {
+	let result = "";
+	let from = 0;
+	for (const found of elements(text, open)) {
+		const replacement = replace(found.inside);
+		if (replacement !== null) {
+			result += text.slice(from, found.start) + replacement;
+			from = found.end;
+		}
+	}
+	return result + text.slice(from);
+}
+
+const DROPPED = opening("jats:title|script|style");
+const ALTERNATIVES = opening("jats:alternatives");
+const TEX_MATH = opening("jats:tex-math");
 const TAG = new RegExp(`</?(${NAME})${ATTRIBUTES}/?>`, "g");
 const TEX_DOCUMENT = /\\begin\{document\}([\s\S]*?)\\end\{document\}/;
-// Odd parts are TeX
-const TEX = /(\$\$[^$]+\$\$|\$[^$]+\$)/;
+const TEX = /\$\$[^$]+\$\$|\$[^$]+\$/g;
 const ZERO_WIDTH = /[\u200b\u2060]/g;
+
+// Prices are not TeX
+function isMath(span: string) {
+	const inside = span.replace(/^\$+/, "");
+	return !/^\d/.test(inside) || /[\\^_{]/.test(inside);
+}
 
 function texOf(math: string) {
 	const tex = (TEX_DOCUMENT.exec(math)?.[1] ?? math).trim();
@@ -63,12 +110,12 @@ function texOf(math: string) {
 
 // TeX over MathML
 function withTexFormulas(text: string) {
-	return text.replace(ALTERNATIVES, (whole, inside: string) => {
-		const math = [...inside.matchAll(TEX_MATH)][0];
-		if (math === undefined) {
-			return whole;
+	return replaceElements(text, ALTERNATIVES, (inside) => {
+		const math = elements(inside, TEX_MATH).next();
+		if (math.done) {
+			return null;
 		}
-		return texOf(math[1] ?? "");
+		return texOf(math.value.inside);
 	});
 }
 
@@ -83,16 +130,26 @@ function tagReplacement(tag: string, name: string) {
 	return tag;
 }
 
+function stripped(text: string) {
+	return replaceElements(text, DROPPED, () => " ").replace(TAG, tagReplacement);
+}
+
 function withoutTags(text: string) {
-	return withTexFormulas(text)
-		.split(TEX)
-		.map((part, index) => {
-			if (index % 2 === 1) {
-				return part;
-			}
-			return part.replace(DROPPED, " ").replace(TAG, tagReplacement);
-		})
-		.join("");
+	const formulas = withTexFormulas(text);
+	let result = "";
+	let from = 0;
+	TEX.lastIndex = 0;
+	let match = TEX.exec(formulas);
+	while (match !== null) {
+		if (isMath(match[0])) {
+			result += stripped(formulas.slice(from, match.index)) + match[0];
+			from = TEX.lastIndex;
+		} else {
+			TEX.lastIndex = match.index + 1;
+		}
+		match = TEX.exec(formulas);
+	}
+	return result + stripped(formulas.slice(from));
 }
 
 export function cleanText(text: string, kind: TextKind): string {
