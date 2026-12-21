@@ -148,6 +148,62 @@ test("An arXiv abstract's comparisons and tag names stay unchanged", () => {
 test("Comparisons that look like tags stay unchanged", () => {
 	assert.equal(cleanText("n<k and k>m", "markup"), "n<k and k>m");
 	assert.equal(cleanText("x <i and j> y", "markup"), "x <i and j> y");
+	assert.equal(
+		cleanText("significant (p<0.05)", "markup"),
+		"significant (p<0.05)",
+	);
+});
+
+test("A lone MathML formula keeps its text", () => {
+	const text =
+		"<jats:inline-formula><mml:math><mml:mi>x</mml:mi><mml:mo>=</mml:mo>" +
+		"<mml:mn>1</mml:mn></mml:math></jats:inline-formula> holds";
+	assert.equal(cleanText(text, "markup"), "x=1 holds");
+});
+
+test("A JATS reference keeps its number", () => {
+	const text = 'See <jats:xref ref-type="bibr" rid="b1">1</jats:xref>.';
+	assert.equal(cleanText(text, "markup"), "See 1.");
+});
+
+test("JATS named content keeps its text", () => {
+	const text =
+		'In <jats:named-content content-type="genus">Homo</jats:named-content> sapiens';
+	assert.equal(cleanText(text, "markup"), "In Homo sapiens");
+});
+
+test("A JATS address keeps its text", () => {
+	const text = "Data at <jats:uri>https://example.org/d</jats:uri>.";
+	assert.equal(cleanText(text, "markup"), "Data at https://example.org/d.");
+});
+
+test("Publisher HTML sections, headings, spans and links become text", () => {
+	const text =
+		'<div><h2>Background</h2><p>Text <span class="x">here</span> and ' +
+		'<a href="https://example.org">link</a>.</p></div>';
+	assert.equal(cleanText(text, "markup"), "Background Text here and link.");
+});
+
+test("Older HTML tags become text", () => {
+	const text =
+		"<font color=\"red\">Red</font>, <small>small</small> and <abbr title='t'>AI</abbr>";
+	assert.equal(cleanText(text, "markup"), "Red, small and AI");
+});
+
+test("A formula given as both TeX and MathML keeps only the TeX", () => {
+	const tex =
+		"\\documentclass[12pt]{minimal}\\usepackage{amsmath}" +
+		"\\begin{document}$$x^{2}$$\\end{document}";
+	const text =
+		"Let <jats:inline-formula><jats:alternatives>" +
+		`<jats:tex-math id="m1">${tex}</jats:tex-math>` +
+		"<mml:math><mml:msup><mml:mi>x</mml:mi><mml:mn>2</mml:mn></mml:msup>" +
+		"</mml:math></jats:alternatives></jats:inline-formula> grow.";
+	assert.equal(cleanText(text, "markup"), "Let $$x^{2}$$ grow.");
+	const bare =
+		"<jats:alternatives><jats:tex-math>x_1 &lt; y</jats:tex-math>" +
+		"<mml:math><mml:mi>x</mml:mi></mml:math></jats:alternatives>";
+	assert.equal(cleanText(bare, "markup"), "$x_1 < y$");
 });
 
 test("A control character escaped in a title is removed, and the line passes the check", () => {
