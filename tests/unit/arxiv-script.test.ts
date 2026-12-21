@@ -714,3 +714,22 @@ describe("a command line the program refuses", () => {
 		]);
 	});
 });
+
+test("a preview prints a title escaped twice with its characters", async () => {
+	const stand = await standIn({
+		made: {
+			"2607.00001": {
+				entry: (xml) =>
+					xml.replace(
+						/<title>[\s\S]*?<\/title>/,
+						"<title>Gains &amp;amp; losses</title>",
+					),
+			},
+		},
+	});
+	const result = await arxiv(["2607.00001"], stand);
+	expect(result.code, result.stderr).toBe(0);
+	expect(lineOf(result.stdout.trimEnd()).entries[0]?.title).toBe(
+		"Gains & losses",
+	);
+});
