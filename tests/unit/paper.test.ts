@@ -591,7 +591,7 @@ test("a paper with a DOI is stored with Crossref's abstract and venue, whatever 
 test("a paper with a DOI whose Crossref record has no abstract is stored without one", async () => {
 	const entry = await appendedWithDoi({});
 
-	assert.equal(entry?.abstract, "");
+	assert.equal(entry?.abstract, undefined);
 });
 
 test("a paper with a DOI whose Crossref record names no container title is stored without a venue", async () => {

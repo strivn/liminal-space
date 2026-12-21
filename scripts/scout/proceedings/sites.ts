@@ -386,11 +386,7 @@ export function crossrefEntry(
 	}
 	entry.url = `${CONSTANTS.doiBase}/${doi}`;
 	if (typeof record.abstract === "string") {
-		const abstract = htmlText(
-			record.abstract
-				.replace(/<jats:title>[\s\S]*?<\/jats:title>/g, "")
-				.replace(/&lt;br\s*\/?&gt;/gi, " "),
-		);
+		const abstract = record.abstract.replace(/\s+/g, " ").trim();
 		if (abstract !== "") {
 			entry.abstract = abstract;
 		}
