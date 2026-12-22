@@ -1,6 +1,7 @@
 import { el } from "./dom.ts";
 import {
 	escapePercent,
+	isTexPiece,
 	linkPieces,
 	literalPieces,
 	MATH_DELIMITERS,
@@ -18,6 +19,7 @@ type MathOptions = {
 	macros: Record<string, string>;
 	maxSize: number;
 	maxExpand: number;
+	errorCallback: (message: string, error: Error) => void;
 };
 declare const renderMathInElement:
 	| ((element: HTMLElement, options: MathOptions) => void)
@@ -31,12 +33,14 @@ const MAX_EXPAND = 1000;
 
 export function typeset(node: HTMLElement): void {
 	texLinks(node);
-	for (const text of textNodesOutside(node, ".katex, code")) {
-		if (/\\(?:textit|emph|textbf|texttt|textsc)\s*\{/.test(text.data))
-			text.replaceWith(proseFragment(text.data));
+	for (const text of textNodesOutside(node, ".katex, code, .text-link")) {
+		if (!/[\\{~`]|--/.test(text.data)) continue;
+		const nodes = proseNodes(text.data, 0);
+		if (nodes.length === 1 && nodes[0] === text.data) continue;
+		text.replaceWith(...nodes.map(proseDom));
 	}
 	for (const text of textNodesOutside(node, ".katex, code")) {
-		if (!/\\[$%&#_]/.test(text.data)) continue;
+		if (!/\\[$%&#_]|\$/.test(text.data)) continue;
 		text.replaceWith(
 			...literalPieces(text.data).map((piece) =>
 				typeof piece === "string"
@@ -53,8 +57,12 @@ export function typeset(node: HTMLElement): void {
 			macros: { ...AUTHOR_MACROS },
 			maxSize: MAX_SIZE_EM,
 			maxExpand: MAX_EXPAND,
+			errorCallback: leaveAsWritten,
 		});
 }
+
+// Unparsed math stays as source
+function leaveAsWritten(): void {}
 
 function texLinks(element: HTMLElement) {
 	for (const node of textNodesOutside(element, ".katex, code")) {
@@ -69,15 +77,15 @@ function texLinks(element: HTMLElement) {
 	}
 }
 
-function proseFragment(text: string): DocumentFragment {
-	const fragment = document.createDocumentFragment();
-	fragment.append(...proseNodes(text, 0).map(proseDom));
-	return fragment;
-}
-
 function proseDom(node: ProseNode): Node | string {
 	if (typeof node === "string") return node;
-	const attrs = node.class === undefined ? null : { class: node.class };
+	if (isTexPiece(node)) return el("span", { "data-tex": node.tex }, node.shown);
+	const attrs: Record<string, string> = {};
+	if (node.class !== undefined) attrs.class = node.class;
+	if (node.tex !== undefined) {
+		attrs["data-tex-open"] = node.tex.open;
+		attrs["data-tex-close"] = node.tex.close;
+	}
 	return el(node.tag, attrs, ...node.children.map(proseDom));
 }
 

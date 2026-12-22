@@ -3,6 +3,8 @@ import { readFileSync } from "node:fs";
 import { test } from "vitest";
 import { idsInText } from "../../scripts/digests/digests-file.ts";
 import type * as Proceedings from "../../scripts/scout/proceedings/sites.ts";
+import { cleanEntry } from "../../shared/clean-text.ts";
+import { isJsonObject } from "../../shared/narrow.ts";
 
 const SCRIPT = new URL(
 	"../../scripts/scout/proceedings/sites.ts",
@@ -349,7 +351,8 @@ const RECORD = {
 
 test("A Crossref record becomes a paper entry with its DOI page, journal and day", async () => {
 	const { crossrefEntry }: typeof Proceedings = await import(SCRIPT.href);
-	assert.deepEqual(crossrefEntry(RECORD, "10.1038/s41586-026-01234-5"), {
+	const entry = crossrefEntry(RECORD, "10.1038/s41586-026-01234-5");
+	assert.deepEqual(cleanEntry(entry), {
 		id: "doi:10.1038/s41586-026-01234-5",
 		type: "paper",
 		title: "Bone-derived proteins slow ageing in mice",
@@ -363,14 +366,17 @@ test("A Crossref record becomes a paper entry with its DOI page, journal and day
 
 test("A Crossref abstract's escaped line breaks become spaces, not text", async () => {
 	const { crossrefEntry }: typeof Proceedings = await import(SCRIPT.href);
-	const entry = crossrefEntry(
-		Object.assign({}, RECORD, {
-			abstract:
-				"<jats:p>Kafka saw it.&lt;br&gt;&lt;br&gt;In this Essay, we argue. &lt;BR /&gt;Done.</jats:p>",
-		}),
-		"10.1038/s41586-026-01234-5",
+	const entry = cleanEntry(
+		crossrefEntry(
+			Object.assign({}, RECORD, {
+				abstract:
+					"<jats:p>Kafka saw it.&lt;br&gt;&lt;br&gt;In this Essay, we argue. &lt;BR /&gt;Done.</jats:p>",
+			}),
+			"10.1038/s41586-026-01234-5",
+		),
 	);
-	assert.equal(entry?.abstract, "Kafka saw it. In this Essay, we argue. Done.");
+	assert.ok(isJsonObject(entry));
+	assert.equal(entry.abstract, "Kafka saw it. In this Essay, we argue. Done.");
 });
 
 test("A Crossref author named only as a group keeps that name, and a record without an abstract gives none", async () => {
