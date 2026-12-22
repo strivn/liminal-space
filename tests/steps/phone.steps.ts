@@ -255,16 +255,17 @@ When(
 		}
 		await closeBarMenu(page);
 		const oldest = daysBefore(world.today, world.days.size - 1);
-		const row = page.locator(`#digests details.day[data-date="${oldest}"]`);
-		// Older days draw while scrolling
+		// Scroll again until all drawn
 		await expect
-			.poll(async () => {
-				await page.evaluate(() =>
-					window.scrollTo(0, document.documentElement.scrollHeight),
-				);
-				return row.count();
-			})
-			.toBe(1);
+			.poll(() =>
+				page.evaluate((date) => {
+					window.scrollTo(0, document.documentElement.scrollHeight);
+					return document.querySelectorAll(
+						`#digests details.day[data-date="${date}"] article.entry`,
+					).length;
+				}, oldest),
+			)
+			.toBe(world.days.get(oldest)?.length);
 	},
 );
 
