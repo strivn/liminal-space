@@ -101,7 +101,8 @@ pnpm exec bddgen && pnpm exec playwright test --grep "<scenario name>"
   only tests import from it.
 - `shared/`: the files the scripts, the Worker and the page all import, which import nothing from `scripts/`,
   `site/` or `worker/` (`tests/unit/layout.test.ts` checks it): `narrow.ts`, `entry-checks.ts` (what a digest line and
-  an entry may hold), `openalex.ts` (a paper's OpenAlex topics and what a stored one may hold), `entry-groups.ts`,
+  an entry may hold), `clean-text.ts` (turns a source's entities and markup into plain text as an entry is appended),
+  `openalex.ts` (a paper's OpenAlex topics and what a stored one may hold), `entry-groups.ts`,
   `entry-markdown.ts`, `arxiv-id.ts`, `local-address.ts`, `site-data-shape.ts`
   and the Worker request shapes and limits in `owner-protocol.ts`, `push-protocol.ts`, `log-protocol.ts`,
   `connector-protocol.ts` and `notify-protocol.ts`.

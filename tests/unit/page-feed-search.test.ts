@@ -364,6 +364,21 @@ test("the any time choice loads every month once and shows every day, and a mont
 	);
 });
 
+test("the any time choice opens every day, this month's too, and going back to this month folds them", async () => {
+	const site = siteOf([
+		{ date: TODAY, entries: papers(2) },
+		{ date: THREE_DAYS_AGO, entries: papers(2, "2610") },
+		{ date: "2026-08-20", entries: papers(2, "2608") },
+	]);
+	await owner(site);
+	const open = () => [day(THREE_DAYS_AGO)?.open, day("2026-08-20")?.open];
+	expect(open()).toEqual([false, false]);
+	pick("time", "any time");
+	expect(open()).toEqual([true, true]);
+	pick("time", "this month");
+	expect(open()).toEqual([false, false]);
+});
+
 test("an older month picked in the time blank is loaded and its days are shown", async () => {
 	const site = siteOf([
 		{ date: TODAY, entries: papers(2) },

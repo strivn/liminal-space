@@ -34,7 +34,7 @@ Feature: Reading on a phone
     Then the comment box is in a sheet at the bottom of the window
 
   Scenario: Reading a long month on the phone: read buttons first, the views back on scrolling up, Search in the bar's menu, and a closed PDF returns to its paper
-    Given the 19 days before today have 15 papers each
+    Given the 29 days before today have 15 papers each
     And 2 of today's papers are read to the Abstract
     When the owner opens their page
     Then today's papers show, and the row of buttons under today's 1st paper starts with Abstract and Paper
@@ -48,7 +48,7 @@ Feature: Reading on a phone
     When the owner opens the bar's menu and picks "abstract read" in Search
     Then Papers shows those 2 papers only
     When the owner picks "any time" and "read or not" in the bar's menu and scrolls to the end of Papers
-    Then the oldest of the 20 days shows, with its 15 papers
+    Then the oldest of the 30 days shows, with its 15 papers
 
   Scenario: Searching every month on the phone: a tap shows at once, every paper tagged To read shows, and a day picked in Contents comes to the top
     Given the 120 days before today have 15 papers each

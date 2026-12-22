@@ -4,7 +4,7 @@ export type ModelWord = {
 	meaning: string;
 };
 
-export type Cut = { text: string; word: ModelWord | null };
+type Cut = { text: string; word: ModelWord | null };
 
 const MAX_CUT_CHARACTERS = 6;
 const HAN = /\p{Script=Han}/u;

@@ -3,7 +3,7 @@ import { el } from "./dom.ts";
 import { hrefId, type OlderDay, olderDayIds } from "./older-day.ts";
 import type { Day } from "./types.ts";
 
-export type FilterLayout = {
+type FilterLayout = {
 	main: HTMLElement;
 	newest: Day;
 	newestSection: HTMLElement;
@@ -17,7 +17,7 @@ export function createFeedFilter(layout: FilterLayout, reset: () => void) {
 	let openBefore: boolean[] | null = null;
 	let emptyNote: HTMLElement | null = null;
 	let shownNow: ReadonlySet<string> = new Set();
-	let narrowedNow = false;
+	let opensDaysNow = false;
 	const newestMonth = layout.newest.date.slice(0, 7);
 
 	function restoreOpen() {
@@ -81,9 +81,9 @@ export function createFeedFilter(layout: FilterLayout, reset: () => void) {
 		const next = new Set<HTMLElement>();
 		if (emptyNote !== null) emptyNote.remove();
 		emptyNote = null;
-		if (narrowedNow && openBefore === null)
+		if (opensDaysNow && openBefore === null)
 			openBefore = layout.older.map((pair) => pair.details.open);
-		if (!narrowedNow) restoreOpen();
+		if (!opensDaysNow) restoreOpen();
 
 		hideUnshown(layout.main, layout.contents, next);
 		let anyShown = layout.newest.entries.some((entry) =>
@@ -99,10 +99,10 @@ export function createFeedFilter(layout: FilterLayout, reset: () => void) {
 				anyShown = true;
 				// The newest month draws itself
 				const waiting = pair.ids !== null && pair.month !== newestMonth;
-				if ((narrowedNow || waiting) && !pair.details.open)
+				if ((opensDaysNow || waiting) && !pair.details.open)
 					pair.details.open = true;
 			} else {
-				if (narrowedNow && pair.details.open) pair.details.open = false;
+				if (opensDaysNow && pair.details.open) pair.details.open = false;
 				hide(pair.details, next);
 				hide(pair.row, next);
 			}
@@ -133,9 +133,9 @@ export function createFeedFilter(layout: FilterLayout, reset: () => void) {
 		layout.onFilter();
 	}
 
-	function show(shown: ReadonlySet<string>, narrowed: boolean) {
+	function show(shown: ReadonlySet<string>, opensDays: boolean) {
 		shownNow = shown;
-		narrowedNow = narrowed;
+		opensDaysNow = opensDays;
 		apply();
 	}
 

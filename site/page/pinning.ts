@@ -50,7 +50,7 @@ export function slidesIn(
 const BAND_ABOVE = 10_000_000;
 const SLIDE_MS = 150;
 
-export type PinParts = { main: HTMLElement; bar: HTMLElement };
+type PinParts = { main: HTMLElement; bar: HTMLElement };
 
 export type PinnedCopies = {
 	title: HTMLElement;

@@ -115,7 +115,7 @@ async function readSiteFile(path: string): Promise<unknown> {
 }
 
 // allDrawn settles once the newest month's days are all drawn
-export type Drawn = { allDrawn: Promise<void> };
+type Drawn = { allDrawn: Promise<void> };
 
 const ALL_DRAWN: Drawn = { allDrawn: Promise.resolve() };
 
@@ -522,14 +522,14 @@ function render(
 						...notesOfThreads(board.threadsOf(id)),
 					}),
 		loadMonths: loadMonths,
-		onChange: (shown, narrowed, subjects) => {
+		onChange: (shown, opensDays, subjects) => {
 			shownNow = shown;
 			const same =
 				subjects.length === subjectsNow.length &&
 				subjects.every((subject, at) => subject === subjectsNow[at]);
 			subjectsNow = subjects;
 			if (!same) showSubjects(main, subjects);
-			feedFilter.show(shown, narrowed);
+			feedFilter.show(shown, opensDays);
 		},
 	});
 

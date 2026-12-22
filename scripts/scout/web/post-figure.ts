@@ -21,7 +21,7 @@ const MAX_PAGE_BYTES = 4 * 1024 * 1024;
 const POST_TYPES: unknown[] = ["news", "article", "report"];
 const FURNITURE = ["header", "nav", "footer", "aside"];
 
-export type FigureCandidate = { src: string; alt: string; caption: string };
+type FigureCandidate = { src: string; alt: string; caption: string };
 
 type Span = {
 	start: number;

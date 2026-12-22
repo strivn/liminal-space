@@ -1,4 +1,5 @@
 import { decodeHTML } from "entities";
+import { cleanText } from "../../../shared/clean-text.ts";
 import { isHttpUrl } from "../../../shared/entry-checks.ts";
 import { isJsonObject } from "../../../shared/narrow.ts";
 import CONSTANTS from "../../lib/constants.json" with { type: "json" };
@@ -17,7 +18,7 @@ export function doiBase(): string {
 	return process.env.DOI_BASE || CONSTANTS.doiBase;
 }
 
-export type IndexFormat = "popets" | "anthology" | "ojs";
+type IndexFormat = "popets" | "anthology" | "ojs";
 
 export type ProceedingsSite = {
 	source: string;
@@ -29,7 +30,7 @@ export type ProceedingsSite = {
 
 export type IndexPaper = { title: string; url: string };
 
-export type PagePaper = {
+type PagePaper = {
 	title: string;
 	authors: string[];
 	published: string;
@@ -386,11 +387,7 @@ export function crossrefEntry(
 	}
 	entry.url = `${CONSTANTS.doiBase}/${doi}`;
 	if (typeof record.abstract === "string") {
-		const abstract = htmlText(
-			record.abstract
-				.replace(/<jats:title>[\s\S]*?<\/jats:title>/g, "")
-				.replace(/&lt;br\s*\/?&gt;/gi, " "),
-		);
+		const abstract = cleanText(record.abstract, "markup");
 		if (abstract !== "") {
 			entry.abstract = abstract;
 		}

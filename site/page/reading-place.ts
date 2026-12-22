@@ -1,4 +1,4 @@
-export type ReadingPlace = { entryId: string; offset: number; savedAt: number };
+type ReadingPlace = { entryId: string; offset: number; savedAt: number };
 
 export const PLACE_MAX_AGE_MS = 30 * 60 * 1000;
 
@@ -21,7 +21,7 @@ export function placeScrollTop(
 	return Math.max(0, entryTop + scrollY + place.offset - barBottom);
 }
 
-export function restoresPlace(
+function restoresPlace(
 	navigationType: string,
 	keepsPlace: boolean,
 	hasPermalink: boolean,

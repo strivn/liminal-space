@@ -26,7 +26,7 @@ const FETCH_TIMEOUT_MS = 90_000;
 // Crossref's anonymous limit: 1/s.
 const CROSSREF_GAP_MS = Number(process.env.CROSSREF_GAP_MS ?? 1100);
 
-export type ProceedingsFormat =
+type ProceedingsFormat =
 	| "pmlr-bib"
 	| "anthology-bib"
 	| "proceedings-listing"
@@ -34,14 +34,14 @@ export type ProceedingsFormat =
 	| "oai-pmh"
 	| "crossref";
 
-export type PublishedPaper = {
+type PublishedPaper = {
 	title: string;
 	authors: string[];
 	url: string;
 	doi?: string;
 };
 
-export function formatOf(fileUrl: string): ProceedingsFormat | null {
+function formatOf(fileUrl: string): ProceedingsFormat | null {
 	const address = URL.parse(fileUrl);
 	if (address === null) return null;
 	const host = address.host;

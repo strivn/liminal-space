@@ -1,4 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
+import { cleanEntry } from "../../shared/clean-text.ts";
 import {
 	ADDED_TYPES,
 	type DigestLine,
@@ -331,7 +332,7 @@ function add(file: string, itemsFile: string, day: string, adHoc: boolean) {
 	const addedNow = new Set<string>();
 	let refused = false;
 	for (let k = 0; k < items.length; k++) {
-		const item: unknown = items[k];
+		const item = cleanEntry(items[k]);
 		const problems = entryProblems(item, "add");
 		if (problems.length > 0) {
 			console.error(

@@ -132,8 +132,9 @@ function matchesMarks(
 	return !wanted.adHoc || marks.adHoc;
 }
 
-export function isNarrowed(sentence: Sentence): boolean {
+function opensDays(sentence: Sentence): boolean {
 	return (
+		sentence.time === "any" ||
 		sentence.kind !== "all" ||
 		sentence.subjects.length > 0 ||
 		sentence.venue !== "" ||
@@ -151,7 +152,7 @@ export type SearchDeps = {
 	loadMonths: (months: string[], wanted: ReadonlySet<string>) => Promise<void>;
 	onChange: (
 		shown: Set<string>,
-		narrowed: boolean,
+		opensDays: boolean,
 		subjects: readonly string[],
 	) => void;
 };
@@ -519,7 +520,7 @@ export function createSearch(
 		drawSentence();
 		drawTally(shown.size);
 		drawPanel();
-		deps.onChange(shown, isNarrowed(sentence), sentence.subjects);
+		deps.onChange(shown, opensDays(sentence), sentence.subjects);
 		const wanted = sentence.marks.adHoc
 			? showing({ ...sentence, marks: { ...sentence.marks, adHoc: false } })
 			: shown;
@@ -538,7 +539,7 @@ export function createSearch(
 				marksMemo = new Map();
 				deps.onChange(
 					showing(sentence),
-					isNarrowed(sentence),
+					opensDays(sentence),
 					sentence.subjects,
 				);
 				redrawCounts();
@@ -634,7 +635,7 @@ export function createSearch(
 	return { focusOn, reset, showDay, refresh, rescope };
 }
 
-export type EntryNotes = { commented: boolean; highlighted: boolean };
+type EntryNotes = { commented: boolean; highlighted: boolean };
 
 export function notesOfThreads(threads: Thread[]): EntryNotes {
 	return {

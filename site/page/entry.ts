@@ -575,7 +575,7 @@ export function hideCaptionOnEscape(heatmap: HTMLElement | null): void {
 	});
 }
 
-export function stripSquare(
+function stripSquare(
 	date: string,
 	entries: { id: string; type: string }[],
 	state: ReadState,
