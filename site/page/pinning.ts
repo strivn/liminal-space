@@ -91,7 +91,7 @@ export function pinReading(parts: PinParts, signal: AbortSignal): PinnedCopies {
 	let titleHeight = 0;
 	let rowHeight = 0;
 	let focused: HTMLElement | null = null;
-	let offset = Number.NaN;
+	let place = Number.NaN;
 	let shown: string | null = null;
 	let following: MutationObserver | null = null;
 
@@ -141,10 +141,10 @@ export function pinReading(parts: PinParts, signal: AbortSignal): PinnedCopies {
 		const post = measure(focused);
 		const onScreen = post.titleBottom > line;
 		if (title.hidden !== onScreen) title.hidden = onScreen;
-		const pushed = pinnedTitleOffset(post.bottom, line, titleHeight);
-		if (pushed !== offset) {
-			offset = pushed;
-			title.style.transform = `translateY(${line + pushed}px)`;
+		const next = line + pinnedTitleOffset(post.bottom, line, titleHeight);
+		if (next !== place) {
+			place = next;
+			title.style.transform = `translateY(${place}px)`;
 		}
 		const rail = focused.querySelector(".entry__rail");
 		if (
@@ -161,7 +161,7 @@ export function pinReading(parts: PinParts, signal: AbortSignal): PinnedCopies {
 		const next = index === null ? null : (found[index] ?? null);
 		if (next !== focused) {
 			focused = next;
-			offset = Number.NaN;
+			place = Number.NaN;
 			fillTitle();
 			if (focused === null) hideRow();
 		}
@@ -241,18 +241,22 @@ export function pinReading(parts: PinParts, signal: AbortSignal): PinnedCopies {
 	);
 
 	window.addEventListener("scroll", follow, { passive: true, signal: signal });
-	window.addEventListener(
-		"resize",
-		() => {
-			unwatch();
-			observers = watch();
-			choose();
-		},
-		{ signal: signal },
-	);
+	const remeasure = () => {
+		unwatch();
+		observers = watch();
+		choose();
+	};
+	window.addEventListener("resize", remeasure, { signal: signal });
+	// The views move the bar
+	const barMoves = new MutationObserver(remeasure);
+	barMoves.observe(document.documentElement, {
+		attributes: true,
+		attributeFilter: ["class"],
+	});
 	signal.addEventListener("abort", () => {
 		unwatch();
 		arrivals.disconnect();
+		barMoves.disconnect();
 		following?.disconnect();
 		title.remove();
 		row.remove();
