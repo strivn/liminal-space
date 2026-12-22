@@ -360,11 +360,7 @@ function onOrAfter(published: string, cutoff: string) {
 }
 
 type Verdict =
-	| "in digests"
-	| "passed over"
-	| "field unknown"
-	| "AI paper"
-	| "story's paper";
+	"in digests" | "passed over" | "field unknown" | "AI paper" | "story's paper";
 
 export function paperVerdict(
 	inDigests: boolean,
