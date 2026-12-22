@@ -522,14 +522,14 @@ function render(
 						...notesOfThreads(board.threadsOf(id)),
 					}),
 		loadMonths: loadMonths,
-		onChange: (shown, narrowed, subjects) => {
+		onChange: (shown, opensDays, subjects) => {
 			shownNow = shown;
 			const same =
 				subjects.length === subjectsNow.length &&
 				subjects.every((subject, at) => subject === subjectsNow[at]);
 			subjectsNow = subjects;
 			if (!same) showSubjects(main, subjects);
-			feedFilter.show(shown, narrowed);
+			feedFilter.show(shown, opensDays);
 		},
 	});
 
