@@ -5,7 +5,7 @@ import {
 	pinnedRow,
 	pinnedTitleOffset,
 	pinReading,
-	postBeingRead,
+	postInFocus,
 	slidesIn,
 } from "../../site/page/pinning.ts";
 
@@ -22,28 +22,23 @@ function post(key: string, top: number, height: number): PostBox {
 	};
 }
 
-describe("the post being read", () => {
-	test("no post is being read before any title reaches the bar", () => {
-		// Title bottom 160, bar 100
+describe("the post in focus", () => {
+	test("the topmost post on screen is in focus before its title reaches the bar", () => {
 		const posts = [post("a", 120, 500), post("b", 640, 500)];
-		expect(postBeingRead(posts, BAR)).toBeNull();
+		expect(postInFocus(posts, BAR)).toBe(0);
 	});
 
-	test("the post whose title went under the bar is being read", () => {
-		const posts = [post("a", 30, 500), post("b", 550, 500)];
-		expect(postBeingRead(posts, BAR)).toBe(0);
+	test("a post stays in focus until its end passes the bar, and then the next one is", () => {
+		const posts = [post("a", -399, 500), post("b", 121, 500)];
+		expect(postInFocus(posts, BAR)).toBe(0);
+		const later = [post("a", -400, 500), post("b", 120, 500)];
+		expect(postInFocus(later, BAR)).toBe(1);
 	});
 
-	test("a post whose end passed the bar is no longer being read", () => {
-		// Title far above the bar
-		expect(postBeingRead([post("a", -400, 500)], BAR)).toBeNull();
-		expect(postBeingRead([post("a", -500, 500)], BAR)).toBeNull();
-		expect(postBeingRead([post("a", -399, 500)], BAR)).toBe(0);
-	});
-
-	test("in the gap between two posts, no post is being read", () => {
-		const posts = [post("a", -400, 480), post("b", 100, 500)];
-		expect(postBeingRead(posts, BAR)).toBeNull();
+	test("a hidden post is never in focus", () => {
+		const hidden = { key: "a", titleBottom: 0, top: 0, bottom: 0, rowTop: 0 };
+		expect(postInFocus([hidden, post("b", 200, 500)], BAR)).toBe(1);
+		expect(postInFocus([hidden], BAR)).toBeNull();
 	});
 
 	test("the pinned title is pushed up by its post's end", () => {
@@ -73,6 +68,14 @@ describe("the pinned button row", () => {
 		const long = post("a", 0, 3000);
 		expect(pinnedRow(long, SPOT, SCREEN, ROW)).toBe(false);
 		expect(pinnedRow(long, 300, SCREEN, ROW)).toBe(false);
+	});
+
+	test("the row pins once the post's title shows above it", () => {
+		// Title ends 40px below top
+		const showing = post("a", SPOT - 40, 3000);
+		expect(pinnedRow(showing, showing.rowTop, SCREEN, ROW)).toBe(true);
+		const below = post("a", SPOT - 39, 3000);
+		expect(pinnedRow(below, below.rowTop, SCREEN, ROW)).toBe(false);
 	});
 
 	test("a short post pins no row", () => {
@@ -194,7 +197,7 @@ describe("the pinned title and row in the page", () => {
 		);
 	});
 
-	test("nothing pins before a title has gone under the bar, and stopping the pinning removes the pinned title and row", () => {
+	test("the buttons pin while the title is still on screen, the title only once it is under the bar, and stopping removes both", () => {
 		const { row, article, cross } = longPost();
 		(
 			article.querySelector(".entry__title") as HTMLElement
@@ -203,7 +206,7 @@ describe("the pinned title and row in the page", () => {
 		expect(document.querySelector<HTMLElement>(".pinned-title")?.hidden).toBe(
 			true,
 		);
-		expect(row.hidden).toBe(true);
+		expect(row.hidden).toBe(false);
 		pinning?.abort();
 		expect(document.querySelector(".pinned-title")).toBeNull();
 		expect(document.querySelector(".pinned-row")).toBeNull();
