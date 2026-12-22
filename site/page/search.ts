@@ -132,8 +132,9 @@ function matchesMarks(
 	return !wanted.adHoc || marks.adHoc;
 }
 
-export function isNarrowed(sentence: Sentence): boolean {
+function opensDays(sentence: Sentence): boolean {
 	return (
+		sentence.time === "any" ||
 		sentence.kind !== "all" ||
 		sentence.subjects.length > 0 ||
 		sentence.venue !== "" ||
@@ -148,10 +149,10 @@ export function isNarrowed(sentence: Sentence): boolean {
 export type SearchDeps = {
 	entries: () => SearchEntry[];
 	marksOf: ((id: string) => EntryMarks) | null;
-	loadMonths: (months: string[]) => Promise<void>;
+	loadMonths: (months: string[], wanted: ReadonlySet<string>) => Promise<void>;
 	onChange: (
 		shown: Set<string>,
-		narrowed: boolean,
+		opensDays: boolean,
 		subjects: readonly string[],
 	) => void;
 };
@@ -241,6 +242,12 @@ export function createSearch(
 	const live = el("p", { class: "visually-hidden", "aria-live": "polite" });
 	const sentenceLine = el("p", { class: "search__sentence" });
 	const tally = el("p", { class: "search__tally" });
+	// Shown while older months load
+	const looking = el(
+		"p",
+		{ class: "search__looking", role: "status", hidden: "" },
+		"Still looking through older months…",
+	);
 	const backdrop = el("div", { class: "search__backdrop", hidden: "" });
 	const panel = el("div", {
 		class: "search__choices",
@@ -254,14 +261,24 @@ export function createSearch(
 		sentenceLine,
 		tally,
 		live,
+		looking,
 		backdrop,
 		panel,
 	);
 
 	const isPhone = () => window.matchMedia(PHONE_QUERY).matches;
 	const isWide = () => window.matchMedia(WIDE_QUERY).matches;
-	const marksFor = (id: string) =>
-		deps.marksOf === null ? null : deps.marksOf(id);
+	// Marks per change, cached
+	let marksMemo = new Map<string, EntryMarks>();
+	function marksFor(id: string): EntryMarks | null {
+		if (deps.marksOf === null) return null;
+		let marks = marksMemo.get(id);
+		if (marks === undefined) {
+			marks = deps.marksOf(id);
+			marksMemo.set(id, marks);
+		}
+		return marks;
+	}
 
 	function showing(of: Sentence): Set<string> {
 		const ids = new Set<string>();
@@ -324,8 +341,7 @@ export function createSearch(
 	const sameAsStart = () =>
 		JSON.stringify(sentence) === JSON.stringify(startingSentence(today));
 
-	function drawTally() {
-		const shown = showing(sentence).size;
+	function drawTally(shown = showing(sentence).size) {
 		const parts: (Node | string)[] = [
 			el(
 				"span",
@@ -461,6 +477,7 @@ export function createSearch(
 	}
 
 	function toggle(id: Blank | null) {
+		marksMemo = new Map();
 		const was = open;
 		open = open === id ? null : id;
 		typed = "";
@@ -496,13 +513,14 @@ export function createSearch(
 	}
 
 	function apply() {
+		marksMemo = new Map();
 		version += 1;
 		const mine = version;
-		drawSentence();
-		drawTally();
-		drawPanel();
 		const shown = showing(sentence);
-		deps.onChange(shown, isNarrowed(sentence), sentence.subjects);
+		drawSentence();
+		drawTally(shown.size);
+		drawPanel();
+		deps.onChange(shown, opensDays(sentence), sentence.subjects);
 		const wanted = sentence.marks.adHoc
 			? showing({ ...sentence, marks: { ...sentence.marks, adHoc: false } })
 			: shown;
@@ -512,17 +530,24 @@ export function createSearch(
 				.filter((entry) => wanted.has(entry.id))
 				.map((entry) => entry.date.slice(0, 7)),
 		);
-		deps.loadMonths([...months]).then(
+		looking.hidden = ![...months].some((month) => month !== today.slice(0, 7));
+		deps.loadMonths([...months], wanted).then(
 			() => {
-				if (mine !== version || !sentence.marks.adHoc) return;
+				if (mine !== version) return;
+				looking.hidden = true;
+				if (!sentence.marks.adHoc) return;
+				marksMemo = new Map();
 				deps.onChange(
 					showing(sentence),
-					isNarrowed(sentence),
+					opensDays(sentence),
 					sentence.subjects,
 				);
-				refresh();
+				redrawCounts();
 			},
-			(error) => console.error("Months not loaded:", error),
+			(error) => {
+				if (mine === version) looking.hidden = true;
+				console.error("Months not loaded:", error);
+			},
 		);
 	}
 
@@ -549,6 +574,11 @@ export function createSearch(
 	}
 
 	function refresh() {
+		marksMemo = new Map();
+		redrawCounts();
+	}
+
+	function redrawCounts() {
 		drawTally();
 		if (open !== null) drawPanel();
 	}
@@ -605,7 +635,7 @@ export function createSearch(
 	return { focusOn, reset, showDay, refresh, rescope };
 }
 
-export type EntryNotes = { commented: boolean; highlighted: boolean };
+type EntryNotes = { commented: boolean; highlighted: boolean };
 
 export function notesOfThreads(threads: Thread[]): EntryNotes {
 	return {

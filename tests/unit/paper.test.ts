@@ -591,7 +591,7 @@ test("a paper with a DOI is stored with Crossref's abstract and venue, whatever 
 test("a paper with a DOI whose Crossref record has no abstract is stored without one", async () => {
 	const entry = await appendedWithDoi({});
 
-	assert.equal(entry?.abstract, "");
+	assert.equal(entry?.abstract, undefined);
 });
 
 test("a paper with a DOI whose Crossref record names no container title is stored without a venue", async () => {
@@ -599,4 +599,13 @@ test("a paper with a DOI whose Crossref record names no container title is store
 
 	assert.equal(entry?.venue, undefined);
 	assert.equal(entry?.venue_source, undefined);
+});
+
+test("a paper with a DOI whose Crossref abstract is over the limit only in markup is stored with the cleaned abstract", async () => {
+	const words = "<jats:italic>word</jats:italic> ".repeat(500);
+	const entry = await appendedWithDoi({
+		abstract: `<jats:p>${words}</jats:p>`,
+	});
+
+	assert.equal(entry?.abstract, "word ".repeat(500).trim());
 });

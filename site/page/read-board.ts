@@ -4,7 +4,7 @@ import { type Sender, sendOrRollBack } from "./owner.ts";
 import { copyReadState, toggleRead } from "./state.ts";
 import type { ReadState } from "./types.ts";
 
-export type ReadBoard = {
+type ReadBoard = {
 	press: (id: string, depth: Depth) => void;
 	replace: (fresh: ReadState) => void;
 };

@@ -8,16 +8,13 @@ export type PostBox = {
 	rowTop: number;
 };
 
-export function postBeingRead(
+// Topmost post on screen
+export function postInFocus(
 	posts: PostBox[],
 	barBottom: number,
 ): number | null {
-	let reading: number | null = null;
-	for (const [index, post] of posts.entries()) {
-		if (post.titleBottom <= barBottom && post.bottom > barBottom)
-			reading = index;
-	}
-	return reading;
+	const index = posts.findIndex((post) => post.bottom > barBottom);
+	return index === -1 ? null : index;
 }
 
 export function pinnedTitleOffset(
@@ -34,7 +31,8 @@ export function pinnedRow(
 	viewportHeight: number,
 	rowHeight: number,
 ): boolean {
-	return post !== null && rowTop > viewportHeight - rowHeight;
+	const spot = viewportHeight - rowHeight;
+	return post !== null && post.titleBottom <= spot && rowTop > spot;
 }
 
 export function slidesIn(
@@ -50,7 +48,13 @@ export function slidesIn(
 const BAND_ABOVE = 10_000_000;
 const SLIDE_MS = 150;
 
-export type PinParts = { main: HTMLElement; bar: HTMLElement };
+type PinParts = { main: HTMLElement; bar: HTMLElement };
+
+export type PinnedCopies = {
+	title: HTMLElement;
+	row: HTMLElement;
+	entry: () => HTMLElement | null;
+};
 
 function measure(article: HTMLElement): PostBox {
 	const box = article.getBoundingClientRect();
@@ -66,7 +70,7 @@ function measure(article: HTMLElement): PostBox {
 	};
 }
 
-export function pinReading(parts: PinParts, signal: AbortSignal): HTMLElement {
+export function pinReading(parts: PinParts, signal: AbortSignal): PinnedCopies {
 	const title = el("div", {
 		class: "pinned-title",
 		"aria-hidden": "true",
@@ -86,8 +90,8 @@ export function pinReading(parts: PinParts, signal: AbortSignal): HTMLElement {
 	let line = 0;
 	let titleHeight = 0;
 	let rowHeight = 0;
-	let reading: HTMLElement | null = null;
-	let offset = Number.NaN;
+	let focused: HTMLElement | null = null;
+	let place = Number.NaN;
 	let shown: string | null = null;
 	let following: MutationObserver | null = null;
 
@@ -133,14 +137,16 @@ export function pinReading(parts: PinParts, signal: AbortSignal): HTMLElement {
 	};
 
 	const follow = () => {
-		if (reading === null) return;
-		const post = measure(reading);
-		const pushed = pinnedTitleOffset(post.bottom, line, titleHeight);
-		if (pushed !== offset) {
-			offset = pushed;
-			title.style.transform = `translateY(${line + pushed}px)`;
+		if (focused === null) return;
+		const post = measure(focused);
+		const onScreen = post.titleBottom > line;
+		if (title.hidden !== onScreen) title.hidden = onScreen;
+		const next = line + pinnedTitleOffset(post.bottom, line, titleHeight);
+		if (next !== place) {
+			place = next;
+			title.style.transform = `translateY(${place}px)`;
 		}
-		const rail = reading.querySelector(".entry__rail");
+		const rail = focused.querySelector(".entry__rail");
 		if (
 			rail !== null &&
 			pinnedRow(post, post.rowTop, window.innerHeight, rowHeight)
@@ -151,21 +157,21 @@ export function pinReading(parts: PinParts, signal: AbortSignal): HTMLElement {
 
 	const choose = () => {
 		const found = articles();
-		const index = postBeingRead(found.map(measure), line);
+		const index = postInFocus(found.map(measure), line);
 		const next = index === null ? null : (found[index] ?? null);
-		if (next !== reading) {
-			reading = next;
-			offset = Number.NaN;
-			showTitle();
-			if (reading === null) hideRow();
+		if (next !== focused) {
+			focused = next;
+			place = Number.NaN;
+			fillTitle();
+			if (focused === null) hideRow();
 		}
 		follow();
 	};
 
-	const showTitle = () => {
-		title.hidden = reading === null;
-		if (reading === null) return;
-		const source = reading.querySelector(".entry__title");
+	const fillTitle = () => {
+		title.hidden = focused === null;
+		if (focused === null) return;
+		const source = focused.querySelector(".entry__title");
 		if (source === null) return;
 		text.replaceChildren(
 			...Array.from(source.childNodes, (node) => node.cloneNode(true)),
@@ -173,17 +179,24 @@ export function pinReading(parts: PinParts, signal: AbortSignal): HTMLElement {
 		titleHeight = title.offsetHeight;
 	};
 
+	const observe = (bottom: number) => {
+		const observer = new IntersectionObserver(choose, {
+			rootMargin: `${BAND_ABOVE}px 0px ${-bottom}px 0px`,
+			threshold: [0, 1],
+		});
+		for (const target of tracked) observer.observe(target);
+		return observer;
+	};
+	// Crossings at bar and row
 	const watch = () => {
 		line =
 			Number.parseFloat(getComputedStyle(parts.bar).top) +
 			parts.bar.offsetHeight;
 		rowHeight = Number.parseFloat(getComputedStyle(row).height);
-		const observer = new IntersectionObserver(choose, {
-			rootMargin: `${BAND_ABOVE}px 0px ${line - window.innerHeight}px 0px`,
-			threshold: [0, 1],
-		});
-		for (const target of tracked) observer.observe(target);
-		return observer;
+		return [observe(window.innerHeight - line), observe(rowHeight)];
+	};
+	const unwatch = () => {
+		for (const observer of observers) observer.disconnect();
 	};
 	const track = (article: HTMLElement) => {
 		tracked.add(article);
@@ -191,7 +204,7 @@ export function pinReading(parts: PinParts, signal: AbortSignal): HTMLElement {
 		if (heading !== null) tracked.add(heading);
 	};
 	for (const article of articles()) track(article);
-	let observer = watch();
+	let observers = watch();
 
 	const arrivals = new MutationObserver((records) => {
 		let added = false;
@@ -209,8 +222,8 @@ export function pinReading(parts: PinParts, signal: AbortSignal): HTMLElement {
 			}
 		}
 		if (!added) return;
-		observer.disconnect();
-		observer = watch();
+		unwatch();
+		observers = watch();
 	});
 	arrivals.observe(parts.main, { childList: true, subtree: true });
 
@@ -218,9 +231,9 @@ export function pinReading(parts: PinParts, signal: AbortSignal): HTMLElement {
 		"click",
 		(event) => {
 			const pressed = targetElement(event).closest("button");
-			if (pressed === null || reading === null) return;
+			if (pressed === null || focused === null) return;
 			const index = Array.from(row.querySelectorAll("button")).indexOf(pressed);
-			reading
+			focused
 				.querySelectorAll<HTMLElement>(".entry__rail button")
 				[index]?.click();
 		},
@@ -228,21 +241,25 @@ export function pinReading(parts: PinParts, signal: AbortSignal): HTMLElement {
 	);
 
 	window.addEventListener("scroll", follow, { passive: true, signal: signal });
-	window.addEventListener(
-		"resize",
-		() => {
-			observer.disconnect();
-			observer = watch();
-			choose();
-		},
-		{ signal: signal },
-	);
+	const remeasure = () => {
+		unwatch();
+		observers = watch();
+		choose();
+	};
+	window.addEventListener("resize", remeasure, { signal: signal });
+	// The views move the bar
+	const barMoves = new MutationObserver(remeasure);
+	barMoves.observe(document.documentElement, {
+		attributes: true,
+		attributeFilter: ["class"],
+	});
 	signal.addEventListener("abort", () => {
-		observer.disconnect();
+		unwatch();
 		arrivals.disconnect();
+		barMoves.disconnect();
 		following?.disconnect();
 		title.remove();
 		row.remove();
 	});
-	return row;
+	return { title: title, row: row, entry: () => focused };
 }

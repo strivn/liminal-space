@@ -5,7 +5,7 @@ const TOKEN_ENV = "CLAUDE_CODE_OAUTH_TOKEN";
 const PASSED_ENV = ["HOME", "PATH", "USER", "TMPDIR", "LANG", TOKEN_ENV];
 const CALL_TIMEOUT_MS = 300_000;
 
-export type ModelAnswer = {
+type ModelAnswer = {
 	output: unknown;
 	ms: number;
 	inputTokens: number;
@@ -19,7 +19,7 @@ type Usage = {
 	cache_read_input_tokens?: number | null;
 };
 
-export function studyOptions(
+function studyOptions(
 	scratch: string,
 	env: Record<string, string | undefined>,
 	schema: Record<string, unknown>,

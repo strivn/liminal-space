@@ -447,7 +447,7 @@ export function hasAcceptanceHint(paper: Paper): boolean {
 	return venueNote(paper) !== null;
 }
 
-export type TopicWeight = { key: string; name: string; weight: number };
+type TopicWeight = { key: string; name: string; weight: number };
 export type Weights = { topics: TopicWeight[]; none: number };
 
 export function topicWeights(markdown: string): Weights | null {

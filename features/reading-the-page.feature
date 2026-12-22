@@ -90,6 +90,16 @@ Feature: Reading the page
     Then the page has no bar with the last 7 days
 
   @owner
+  Scenario: Takeaways and comments open beside a paper's buttons, not over them
+    Given the window is 1280px wide
+    When the owner opens their page
+    And the owner opens Takeaways on today's 1st paper
+    Then every button beside today's 1st paper shows left of the panel
+    When the owner closes the panel
+    And the owner opens Comments on today's 1st paper
+    Then every button beside today's 1st paper shows left of the panel
+
+  @owner
   Scenario: A paper the owner selects shows with their note on the public page's Selected
     When the owner opens their page
     And selects today's 2nd paper

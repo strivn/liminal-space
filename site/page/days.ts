@@ -79,7 +79,7 @@ export function itemCount(n: number) {
 	return n + (n === 1 ? " item" : " items");
 }
 
-export type HeaderDay = { day: string; warning: string | null };
+type HeaderDay = { day: string; warning: string | null };
 export function headerDay(days: Day[], today: string): HeaderDay | null {
 	const newest = days[0];
 	if (newest === undefined) return null;
@@ -97,7 +97,7 @@ function papersReadText(read: number, total: number): string {
 	return `${read} of ${plural(total, "paper")} read`;
 }
 
-export type PaperProgress = { read: number; total: number; text: string };
+type PaperProgress = { read: number; total: number; text: string };
 export function paperProgress(
 	entries: Entry[],
 	state: ReadState,
@@ -150,7 +150,7 @@ export function heatmapDays(today: string): string[] {
 	return days;
 }
 
-export function plural(n: number, word: string) {
+function plural(n: number, word: string) {
 	if (n === 1) return `${n} ${word}`;
 	return `${n} ${word}s`;
 }

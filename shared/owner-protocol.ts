@@ -22,7 +22,7 @@ export type Takeaway = {
 	source: TakeawaySource;
 };
 export type TakeawaySource = "claude.ai" | "ChatGPT" | "page";
-export type Thread = {
+type Thread = {
 	id: string;
 	field: "title" | "abstract" | null;
 	passage: string | null;
@@ -95,7 +95,6 @@ export type ThreadPlace = {
 };
 export type CommentAuthor = "owner" | "claude";
 
-export type AskRequest = { entryId: string; threadId: string };
 export type AskRefusal = "notSetUp" | "budget" | "failed";
 
 export const ASK_MESSAGES: Record<AskRefusal | "answering", string> = {

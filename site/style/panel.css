@@ -70,6 +70,12 @@
 html:has(:is(dialog.comment-panel, dialog.takeaway-panel)[open]) {
 	overflow: hidden;
 }
+html:has(dialog.comment-panel[open]:not(.comment-panel--sheet)) .page {
+	translate: calc(-1 * var(--panel-shift, 0px)) 0;
+}
+html:has(dialog.comment-panel[open]:not(.comment-panel--sheet)) main {
+	padding-right: var(--panel-narrow, 0px);
+}
 main:focus-visible,
 .comment-panel:focus-visible,
 .comment-panel__inner:focus-visible {

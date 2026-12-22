@@ -32,7 +32,7 @@ export function waitingPapers(
 	return waiting.slice(0, SHELF_SIZE);
 }
 
-export function shelfNode(
+function shelfNode(
 	papers: ShelfPaper[],
 	open: boolean,
 	onToggle: () => void,
@@ -63,7 +63,7 @@ export function shelfNode(
 	return el("aside", { class: "shelf" }, toggle, body);
 }
 
-export type ShelfDeps = {
+type ShelfDeps = {
 	laterDays: IndexDay[];
 	readState: ReadState;
 	loadMonth: MonthLoader;

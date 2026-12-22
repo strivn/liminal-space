@@ -9,6 +9,7 @@ import {
 import { dirname } from "node:path";
 import { type ParseArgsOptionsConfig, parseArgs } from "node:util";
 import { isArxivId, normalizeId } from "../../../shared/arxiv-id.ts";
+import { cleanEntry } from "../../../shared/clean-text.ts";
 import { errorCode } from "../../../shared/narrow.ts";
 import {
 	appendDigestLine,
@@ -504,7 +505,7 @@ function writeEntries(options: Options, day: string, entries: Paper[]) {
 		}
 		console.log(`appended ${papersCount(entries.length)} to ${options.file}`);
 	} else {
-		process.stdout.write(`${digestLine(day, entries)}\n`);
+		process.stdout.write(`${digestLine(day, entries.map(cleanEntry))}\n`);
 	}
 }
 
