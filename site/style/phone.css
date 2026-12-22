@@ -356,9 +356,6 @@
 	.entry__body {
 		touch-action: pan-y pinch-zoom;
 	}
-	.entry__subject {
-		padding: 9px 0;
-	}
 	.entry__rail {
 		position: static;
 		flex-direction: row;

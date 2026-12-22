@@ -274,11 +274,17 @@ Then(
 		const page = await pageOf(world, browser, "owner");
 		expect(world.days.size, "days with papers").toBe(Number(days));
 		const oldest = daysBefore(world.today, Number(days) - 1);
-		const papers = page.locator(
-			`#digests details.day[data-date="${oldest}"] article.entry:visible`,
-		);
-		await expect.soft(papers).toHaveCount(Number(count));
-		await expect.soft(papers.last()).toBeInViewport();
+		const day = page.locator(`#digests details.day[data-date="${oldest}"]`);
+		const row = day.locator("summary");
+		await expect.soft(row).toContainText(`· ${count} items`);
+		// Newest month's days stay folded
+		if (await day.evaluate((details) => (details as HTMLDetailsElement).open)) {
+			const papers = day.locator("article.entry:visible");
+			await expect.soft(papers).toHaveCount(Number(count));
+			await expect.soft(papers.last()).toBeInViewport();
+		} else {
+			await expect.soft(row).toBeInViewport();
+		}
 	},
 );
 

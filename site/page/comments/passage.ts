@@ -46,6 +46,17 @@ export function fieldText(field: Element): FieldText {
 			if (node instanceof Text) {
 				found.pieces.push({ node: node, start: found.text.length });
 				found.text += node.data;
+			} else if (node instanceof Element && node.hasAttribute("data-tex")) {
+				const start = found.text.length;
+				found.text += node.getAttribute("data-tex");
+				found.formulas.push({ node, start, end: found.text.length });
+			} else if (
+				node instanceof Element &&
+				node.hasAttribute("data-tex-open")
+			) {
+				found.text += node.getAttribute("data-tex-open");
+				visit(node);
+				found.text += node.getAttribute("data-tex-close") ?? "";
 			} else if (node instanceof Element && node.matches(".katex")) {
 				const quote = node.closest(".katex-display") ? "$$" : "$";
 				const start = found.text.length;

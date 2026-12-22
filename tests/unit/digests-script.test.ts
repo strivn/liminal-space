@@ -511,3 +511,14 @@ describe("commands that write nothing", () => {
 		expect(result.stdout).toContain("papers today: 2\n");
 	});
 });
+
+test("add checks an item's text as it will be stored, after markup is cleaned", async () => {
+	const title = "<b>Word</b> ".repeat(60);
+	const file = fileWith("digests.js", OLD_LINE);
+	const items = fileWith("items.json", [news(1, { title: title })]);
+	const result = await digests(["add", file, items]);
+	expect(result.code, result.stderr).toBe(0);
+	expect(addedLines(file)[0]?.entries[0]?.title).toBe(
+		"Word ".repeat(60).trim(),
+	);
+});

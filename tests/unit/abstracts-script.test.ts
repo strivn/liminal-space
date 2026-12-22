@@ -420,3 +420,58 @@ describe("abstracts from the publisher, the preprint, then Semantic Scholar", ()
 		expect(ran.stdout).toContain("Semantic Scholar gave the abstract");
 	});
 });
+
+describe("abstract text as stored", () => {
+	test("A publisher abstract escaped twice is stored without its markup", async () => {
+		const page = fixture("publisher-full.html").replace(
+			"control group &amp; reported",
+			"control group &amp;lt;i&amp;gt;reported&amp;lt;/i&amp;gt;",
+		);
+		const publisher = await publisherSite({ "/article": page });
+		const s2 = await semanticScholar({});
+		const ran = await fill(
+			[
+				digestText(TODAY, [
+					paper("doi:10.1000/article", { url: `${publisher.base}/article` }),
+				]),
+			],
+			s2.base,
+		);
+		expect(ran.code).toBe(0);
+		expect(entriesOfLine(ran.after[0] as string)[0]?.abstract).toContain(
+			"the control group reported fewer falls",
+		);
+	});
+
+	test("An arXiv preprint abstract keeps its comparisons and tag names", async () => {
+		const publisher = await publisherSite({
+			"/article": fixture("publisher-bare.html"),
+		});
+		const record = fixture(`../oai-${ARXIV_ID}-arXiv.xml`).replace(
+			/<abstract>[\s\S]*?<\/abstract>/,
+			String.raw`<abstract>For $0&lt;b \leq 1$ the &lt;b&gt; tag stays.</abstract>`,
+		);
+		const arxiv = await arxivSite({ [ARXIV_ID]: record });
+		const s2 = await semanticScholar({});
+		const ran = await fill(
+			[
+				digestText(TODAY, [
+					paper("doi:10.1000/article", {
+						url: `${publisher.base}/article`,
+						preprint: {
+							server: "arXiv",
+							url: `https://arxiv.org/abs/${ARXIV_ID}v2`,
+						},
+					}),
+				]),
+			],
+			s2.base,
+			KEY,
+			{ ARXIV_OAI: arxiv.base },
+		);
+		expect(ran.code).toBe(0);
+		expect(entriesOfLine(ran.after[0] as string)[0]?.abstract).toBe(
+			String.raw`For $0<b \leq 1$ the <b> tag stays.`,
+		);
+	});
+});

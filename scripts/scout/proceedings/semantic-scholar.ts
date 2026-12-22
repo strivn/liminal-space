@@ -1,10 +1,7 @@
 // Semantic Scholar abstract by DOI
 import { setTimeout as sleep } from "node:timers/promises";
-import {
-	cutAtWord,
-	FIELD_CAPS,
-	withoutControlCharacters,
-} from "../../../shared/entry-checks.ts";
+import { cleanText } from "../../../shared/clean-text.ts";
+import { cutAtWord, FIELD_CAPS } from "../../../shared/entry-checks.ts";
 import { isJsonObject } from "../../../shared/narrow.ts";
 import { request } from "../../lib/http.ts";
 import { doiPath } from "./sites.ts";
@@ -61,9 +58,7 @@ export async function semanticScholarAbstract(
 	if (!isJsonObject(answer) || typeof answer.abstract !== "string") {
 		return { missing: "no abstract" };
 	}
-	const abstract = withoutControlCharacters(answer.abstract)
-		.replace(/\s+/g, " ")
-		.trim();
+	const abstract = cleanText(answer.abstract, "markup");
 	if (abstract === "") {
 		return { missing: "no abstract" };
 	}
