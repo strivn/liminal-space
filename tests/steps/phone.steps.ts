@@ -255,16 +255,17 @@ When(
 		}
 		await closeBarMenu(page);
 		const oldest = daysBefore(world.today, world.days.size - 1);
-		const row = page.locator(`#digests details.day[data-date="${oldest}"]`);
-		// Older days draw while scrolling
+		// Scroll again until all drawn
 		await expect
-			.poll(async () => {
-				await page.evaluate(() =>
-					window.scrollTo(0, document.documentElement.scrollHeight),
-				);
-				return row.count();
-			})
-			.toBe(1);
+			.poll(() =>
+				page.evaluate((date) => {
+					window.scrollTo(0, document.documentElement.scrollHeight);
+					return document.querySelectorAll(
+						`#digests details.day[data-date="${date}"] article.entry`,
+					).length;
+				}, oldest),
+			)
+			.toBe(world.days.get(oldest)?.length);
 	},
 );
 
@@ -274,17 +275,11 @@ Then(
 		const page = await pageOf(world, browser, "owner");
 		expect(world.days.size, "days with papers").toBe(Number(days));
 		const oldest = daysBefore(world.today, Number(days) - 1);
-		const day = page.locator(`#digests details.day[data-date="${oldest}"]`);
-		const row = day.locator("summary");
-		await expect.soft(row).toContainText(`· ${count} items`);
-		// Newest month's days stay folded
-		if (await day.evaluate((details) => (details as HTMLDetailsElement).open)) {
-			const papers = day.locator("article.entry:visible");
-			await expect.soft(papers).toHaveCount(Number(count));
-			await expect.soft(papers.last()).toBeInViewport();
-		} else {
-			await expect.soft(row).toBeInViewport();
-		}
+		const papers = page.locator(
+			`#digests details.day[data-date="${oldest}"] article.entry:visible`,
+		);
+		await expect.soft(papers).toHaveCount(Number(count));
+		await expect.soft(papers.last()).toBeInViewport();
 	},
 );
 
