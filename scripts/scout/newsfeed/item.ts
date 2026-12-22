@@ -67,7 +67,7 @@ export function rawText(value: unknown): string {
 
 export function markupToText(text: string): string {
 	const withoutMarkup = stripTags(text, " ");
-	return decodeHTML(decodeHTML(withoutMarkup)).replace(/\s+/g, " ").trim();
+	return decodeHTML(withoutMarkup).replace(/\s+/g, " ").trim();
 }
 
 export function plainText(value: unknown): string {

@@ -1,4 +1,5 @@
 import { decodeHTML } from "entities";
+import { cleanText } from "../../../shared/clean-text.ts";
 import { isHttpUrl } from "../../../shared/entry-checks.ts";
 import { isJsonObject } from "../../../shared/narrow.ts";
 import CONSTANTS from "../../lib/constants.json" with { type: "json" };
@@ -386,11 +387,7 @@ export function crossrefEntry(
 	}
 	entry.url = `${CONSTANTS.doiBase}/${doi}`;
 	if (typeof record.abstract === "string") {
-		const abstract = htmlText(
-			record.abstract
-				.replace(/<jats:title>[\s\S]*?<\/jats:title>/g, "")
-				.replace(/&lt;br\s*\/?&gt;/gi, " "),
-		);
+		const abstract = cleanText(record.abstract, "markup");
 		if (abstract !== "") {
 			entry.abstract = abstract;
 		}

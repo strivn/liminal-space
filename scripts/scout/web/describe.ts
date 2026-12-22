@@ -8,11 +8,11 @@ import {
 import { request as httpsRequest } from "node:https";
 import { isIP } from "node:net";
 import type { Readable } from "node:stream";
-import { decodeHTML, decodeHTMLAttribute } from "entities";
+import { decodeHTMLAttribute } from "entities";
+import { cleanText } from "../../../shared/clean-text.ts";
 import {
 	cutAtWord,
 	isUsableDescription,
-	withoutControlCharacters,
 } from "../../../shared/entry-checks.ts";
 import { isJsonObject, type JsonObject } from "../../../shared/narrow.ts";
 import {
@@ -101,24 +101,8 @@ function decodePage(bytes: Buffer, contentType: string) {
 	return decoder.decode(bytes);
 }
 
-const REFERENCE = /&(#\d+|#x[0-9a-f]+|[a-z][a-z0-9]*);/gi;
-
-const MARKUP_CHARACTERS = ["<", ">", "&"];
-
-// Some publishers escape twice
-function decodeTwiceEscaped(reference: string) {
-	const character = decodeHTML(reference);
-	if (MARKUP_CHARACTERS.includes(character)) {
-		return reference;
-	}
-	return character;
-}
-
 function plainText(value: string) {
-	const decoded = decodeHTMLAttribute(value)
-		.replace(REFERENCE, decodeTwiceEscaped)
-		.replace(/\s+/g, " ");
-	return withoutControlCharacters(decoded).replace(/\s+/g, " ").trim();
+	return cleanText(decodeHTMLAttribute(value), "markup");
 }
 
 export function pageDescriptions(html: string): string[] {

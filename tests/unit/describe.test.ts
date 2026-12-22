@@ -153,20 +153,20 @@ test("The basic named entities and decimal and hex character references are deco
 	}
 });
 
-test("Entities are decoded once, not twice", async () => {
+test("Text escaped twice shows its characters, and the markup it spells is dropped", async () => {
 	const html = page(
-		'<meta property="og:description" content="Write &amp;lt;p&amp;gt; and &amp;amp;">',
+		'<meta property="og:description" content="Write &amp;lt;p&amp;gt;it and &amp;amp;">',
 	);
-	assert.equal(await firstDescription(html), "Write &lt;p&gt; and &amp;");
+	assert.equal(await firstDescription(html), "Write it and &");
 });
 
-test("Text escaped twice is decoded again, except references for <, > and &", async () => {
+test("References escaped twice, for <, > and & too, become their characters", async () => {
 	const html = page(
-		'<meta property="og:description" content="Indonesia&amp;#39;s and Indonesia&amp;rsquo;s &amp;quot;AI&amp;quot; plan &amp;#38; &amp;#60;b&amp;#62;">',
+		'<meta property="og:description" content="Indonesia&amp;#39;s and Indonesia&amp;rsquo;s &amp;quot;AI&amp;quot; plan &amp;#38; 2 &amp;#60; 3">',
 	);
 	assert.equal(
 		await firstDescription(html),
-		'Indonesia\'s and Indonesia’s "AI" plan &#38; &#60;b&#62;',
+		'Indonesia\'s and Indonesia’s "AI" plan & 2 < 3',
 	);
 });
 
