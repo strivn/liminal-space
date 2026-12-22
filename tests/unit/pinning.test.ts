@@ -149,7 +149,7 @@ describe("the pinned title and row in the page", () => {
 		const { row } = pinReading({ main, bar }, pinning.signal);
 		const first = watchers[0];
 		if (first === undefined) throw new Error("no observer was made");
-		return { row, article, cross: first };
+		return { row, article, bar, cross: first };
 	}
 
 	test("the title and buttons of the post being read pin, and Tab and screen readers skip the pinned copies", () => {
@@ -210,5 +210,28 @@ describe("the pinned title and row in the page", () => {
 		pinning?.abort();
 		expect(document.querySelector(".pinned-title")).toBeNull();
 		expect(document.querySelector(".pinned-row")).toBeNull();
+	});
+
+	const titlePlace = () =>
+		document.querySelector<HTMLElement>(".pinned-title")?.style.transform;
+
+	test("the pinned title follows the bar when the views show above it and when they go", async () => {
+		const { bar, cross } = longPost();
+		cross();
+		expect(titlePlace()).toBe("translateY(0px)");
+		bar.style.top = "44px";
+		document.documentElement.classList.add("views-above");
+		await vi.waitFor(() => expect(titlePlace()).toBe("translateY(44px)"));
+		bar.style.top = "0px";
+		document.documentElement.classList.remove("views-above");
+		await vi.waitFor(() => expect(titlePlace()).toBe("translateY(0px)"));
+	});
+
+	test("the pinned title follows the bar when the screen's size changes", () => {
+		const { bar, cross } = longPost();
+		cross();
+		bar.style.top = "44px";
+		window.dispatchEvent(new Event("resize"));
+		expect(titlePlace()).toBe("translateY(44px)");
 	});
 });
