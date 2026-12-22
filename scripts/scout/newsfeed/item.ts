@@ -52,7 +52,7 @@ export function list(value: unknown): unknown[] {
 	return [value];
 }
 
-export function rawText(value: unknown): string {
+function rawText(value: unknown): string {
 	if (typeof value === "string") {
 		return value;
 	}

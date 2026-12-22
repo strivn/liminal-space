@@ -80,7 +80,7 @@ export const MATH_DELIMITERS: MathDelimiter[] = [
 	{ left: "\\[", right: "\\]", display: true },
 ];
 
-export type Literal = { literal: string };
+type Literal = { literal: string };
 
 export function literalPieces(text: string): (string | Literal)[] {
 	const pieces: (string | Literal)[] = [];
@@ -165,14 +165,14 @@ export function escapePercent(math: string): string {
 }
 
 // tex: source around the children
-export type ProseElement = {
+type ProseElement = {
 	tag: "i" | "em" | "strong" | "code" | "span" | "u" | "sub" | "sup";
 	class?: string;
 	tex?: { open: string; close: string };
 	children: ProseNode[];
 };
 // Shown text for its TeX
-export type TexPiece = { tex: string; shown: string };
+type TexPiece = { tex: string; shown: string };
 export type ProseNode = string | ProseElement | TexPiece;
 
 type ElementKind = Omit<ProseElement, "children" | "tex">;

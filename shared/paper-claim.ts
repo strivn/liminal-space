@@ -92,7 +92,7 @@ function publishedProblems(value: unknown): string[] {
 	return problems;
 }
 
-export function paperClaimProblems(value: unknown): string[] {
+function paperClaimProblems(value: unknown): string[] {
 	if (!isJsonObject(value)) {
 		return ["a paper must be an object"];
 	}

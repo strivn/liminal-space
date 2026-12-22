@@ -2,7 +2,7 @@ import { decodeHTMLStrict } from "entities";
 import { withoutControlCharacters } from "./entry-checks.ts";
 import { isJsonObject, type JsonObject } from "./narrow.ts";
 
-export type TextKind = "markup" | "plain";
+type TextKind = "markup" | "plain";
 
 const MAX_ROUNDS = 5;
 const BLOCK_ELEMENTS = new Set(

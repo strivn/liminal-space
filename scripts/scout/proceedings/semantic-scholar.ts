@@ -13,7 +13,7 @@ const SEMANTIC_SCHOLAR_API =
 const RETRIES = 3;
 const RETRY_MS = Number(process.env.SEMANTIC_SCHOLAR_RETRY_MS || 5000);
 
-export type AbstractAnswer =
+type AbstractAnswer =
 	| { abstract: string }
 	| { missing: "no key" | "not found" | "no abstract" }
 	| { problem: string };

@@ -4,11 +4,11 @@ import { CLAUDE_MENTION } from "../../shared/owner-protocol.ts";
 import { el } from "./dom.ts";
 import { textNodesOutside } from "./typeset.ts";
 
-export const MENTIONS = ["@Claude"] as const;
+const MENTIONS = ["@Claude"] as const;
 
 const WORD_AT_CARET = /(?<![^\s])@[^\s@]*$/u;
 
-export function wordAtCaret(
+function wordAtCaret(
 	text: string,
 	caret: number,
 ): { word: string; start: number } | null {
@@ -17,7 +17,7 @@ export function wordAtCaret(
 	return { word: found[0], start: found.index };
 }
 
-export function mentionFor(word: string): string | null {
+function mentionFor(word: string): string | null {
 	const typed = word.toLowerCase();
 	for (const mention of MENTIONS) {
 		if (mention.length > word.length && mention.toLowerCase().startsWith(typed))

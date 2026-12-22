@@ -70,7 +70,7 @@ function itemResultOf(value: unknown): AddItemResult {
 	return item;
 }
 
-export function requestUpdateOf(body: unknown): RequestUpdate {
+function requestUpdateOf(body: unknown): RequestUpdate {
 	if (!isJsonObject(body)) {
 		throw new BodyProblem("body is not an object");
 	}

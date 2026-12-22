@@ -65,7 +65,7 @@ export type Story = { date: string; title: string; url: string };
 
 type StoryPapers = { story: Story; ids: string[] };
 
-export type PaperFacts = { field: string | null; published: string | null };
+type PaperFacts = { field: string | null; published: string | null };
 
 type TextAnswer = { body: string } | { problem: string };
 
@@ -359,7 +359,7 @@ function onOrAfter(published: string, cutoff: string) {
 	return published >= cutoff.slice(0, published.length);
 }
 
-export type Verdict =
+type Verdict =
 	| "in digests"
 	| "passed over"
 	| "field unknown"

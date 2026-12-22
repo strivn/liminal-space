@@ -53,8 +53,8 @@ function lacksAbstract(entry: unknown): entry is JsonObject {
 	);
 }
 
-export const ABSTRACT_DAYS = 7;
-export type AbstractSource = "publisher" | "arXiv" | "Semantic Scholar";
+const ABSTRACT_DAYS = 7;
+type AbstractSource = "publisher" | "arXiv" | "Semantic Scholar";
 
 function metaText(html: string, key: string): string | null {
 	const end = html.search(/<\/head\b|<body\b/i);
@@ -186,7 +186,7 @@ async function fromSemanticScholar(entry: JsonObject): Promise<string | null> {
 	return null;
 }
 
-export async function abstractFor(
+async function abstractFor(
 	entry: JsonObject,
 ): Promise<{ abstract: string; source: AbstractSource } | null> {
 	const publisher = await fromPublisher(entry);

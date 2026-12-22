@@ -9,7 +9,7 @@ export type StudyWord = {
 	inDictionary: boolean;
 	pinyinChecked: boolean;
 };
-export type StudyGap = { text: string };
+type StudyGap = { text: string };
 export type StudyPiece = StudyWord | StudyGap;
 export type Study = {
 	id: string;
@@ -19,7 +19,6 @@ export type Study = {
 
 export const MAX_STUDY_BYTES = 200_000;
 export const MAX_MEANING_CHARS = 80;
-export type StudyPush = { study: Study };
 
 export type StudyAnswer =
 	| { id: string; outcome: "stored" }

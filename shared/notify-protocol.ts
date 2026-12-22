@@ -1,6 +1,6 @@
 import { isJsonObject } from "./narrow.ts";
 
-export type NotifyKind = "midday" | "night";
+type NotifyKind = "midday" | "night";
 export type NotifyPayload = { kind: NotifyKind; line: string; badge: number };
 export type ReplyPayload = { kind: "reply"; line: string; entryId: string };
 export const NOTIFY_TITLE = "Liminal Space";

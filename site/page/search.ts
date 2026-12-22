@@ -132,7 +132,7 @@ function matchesMarks(
 	return !wanted.adHoc || marks.adHoc;
 }
 
-export function opensDays(sentence: Sentence): boolean {
+function opensDays(sentence: Sentence): boolean {
 	return (
 		sentence.time === "any" ||
 		sentence.kind !== "all" ||
@@ -635,7 +635,7 @@ export function createSearch(
 	return { focusOn, reset, showDay, refresh, rescope };
 }
 
-export type EntryNotes = { commented: boolean; highlighted: boolean };
+type EntryNotes = { commented: boolean; highlighted: boolean };
 
 export function notesOfThreads(threads: Thread[]): EntryNotes {
 	return {

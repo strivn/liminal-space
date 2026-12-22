@@ -169,9 +169,9 @@ const STAGING_HEADERS = SELF_SCRIPTS(
 const LOCAL_HEADERS = SELF_SCRIPTS(HEADERS);
 const COMMIT_ID = /^[0-9a-f]{7,40}$/;
 
-export type StagingBuild = { commit: string };
+type StagingBuild = { commit: string };
 
-export class BuildFailure extends Error {}
+class BuildFailure extends Error {}
 
 function contentHash(text: string) {
 	return createHash("sha256").update(text, "utf8").digest("hex").slice(0, 12);
@@ -329,7 +329,7 @@ export function digestFiles(
 	return files;
 }
 
-export function selectedFile(rows: unknown): SelectedFile {
+function selectedFile(rows: unknown): SelectedFile {
 	const unreadable = new BuildFailure(
 		"the marked papers must be a list of {entry, date, note}",
 	);
@@ -701,7 +701,7 @@ export function studyFiles(studyText: string): Map<string, string> {
 	return files;
 }
 
-export function build(
+function build(
 	digestsFile: string,
 	outputFolder: string,
 	staging: StagingBuild | null = null,
