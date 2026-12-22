@@ -7,6 +7,7 @@ import {
 	kindPanel,
 	type PanelContext,
 	readPanel,
+	recountChoices,
 	subjectPanel,
 	timePanel,
 	timeWord,
@@ -225,6 +226,24 @@ function readPhrase(marks: Sentence["marks"]): string {
 	return parts.length > 0 ? parts.join(" and ") : "read or not";
 }
 
+type BlankButton = { button: HTMLButtonElement; words: Text };
+
+function blankButton(id: Blank, press: (id: Blank) => void): BlankButton {
+	const words = new Text();
+	const button = el(
+		"button",
+		{
+			type: "button",
+			class: "search__blank",
+			"data-blank": id,
+			"aria-controls": "search-choices",
+		},
+		words,
+	);
+	button.addEventListener("click", () => press(id));
+	return { button: button, words: words };
+}
+
 export function createSearch(
 	root: HTMLElement,
 	today: string,
@@ -240,8 +259,43 @@ export function createSearch(
 	let spoken: ReturnType<typeof setTimeout> | undefined;
 
 	const live = el("p", { class: "visually-hidden", "aria-live": "polite" });
-	const sentenceLine = el("p", { class: "search__sentence" });
-	const tally = el("p", { class: "search__tally" });
+	// Redraws keep these buttons
+	const blanks: Record<Blank, BlankButton> = {
+		kind: blankButton("kind", toggle),
+		subject: blankButton("subject", toggle),
+		venue: blankButton("venue", toggle),
+		time: blankButton("time", toggle),
+		read: blankButton("read", toggle),
+	};
+	const placed = (id: Blank, after = "") =>
+		el("span", { class: "search__nowrap" }, blanks[id].button, after);
+	const sentenceLine = el(
+		"p",
+		{ class: "search__sentence" },
+		"Show me ",
+		placed("kind"),
+		" about ",
+		placed("subject"),
+		" from ",
+		placed("venue", ","),
+		" ",
+		placed("time", owner ? "," : "."),
+		...(owner ? [" ", placed("read", ".")] : []),
+	);
+	const shownCount = new Text();
+	const totalCount = new Text();
+	const listCount = new Text();
+	const tally = el(
+		"p",
+		{ class: "search__tally" },
+		el("span", null, el("b", null, shownCount), totalCount),
+	);
+	const resetButton = el(
+		"button",
+		{ type: "button", class: "search__reset" },
+		"Reset",
+	);
+	resetButton.addEventListener("click", reset);
 	// Shown while older months load
 	const looking = el(
 		"p",
@@ -292,49 +346,28 @@ export function createSearch(
 		return showing({ ...sentence, ...change }).size;
 	}
 
-	function blank(id: Blank, text: string, set: boolean, after = "") {
-		const button = el(
-			"button",
-			{
-				type: "button",
-				class: set ? "search__blank search__blank--set" : "search__blank",
-				"data-blank": id,
-				"aria-label": `${BLANK_NAMES[id]}: ${text}`,
-				"aria-expanded": String(open === id),
-				"aria-controls": "search-choices",
-			},
-			text,
-		);
-		button.addEventListener("click", () => toggle(id));
-		return el("span", { class: "search__nowrap" }, button, after);
+	function drawBlank(id: Blank, text: string, set: boolean) {
+		const { button, words } = blanks[id];
+		words.data = text;
+		button.classList.toggle("search__blank--set", set);
+		button.setAttribute("aria-label", `${BLANK_NAMES[id]}: ${text}`);
+		button.setAttribute("aria-expanded", String(open === id));
 	}
 
 	function drawSentence() {
 		const marks = sentence.marks;
-		sentenceLine.replaceChildren(
-			"Show me ",
-			blank("kind", KIND_WORDS[sentence.kind], sentence.kind !== "all"),
-			" about ",
-			blank("subject", subjectPhrase(sentence), sentence.subjects.length > 0),
-			" from ",
-			blank("venue", venuePhrase(sentence.venue), sentence.venue !== "", ","),
-			" ",
-			blank("time", timeWord(sentence.time, today), true, owner ? "," : "."),
-			...(owner
-				? [
-						" ",
-						blank(
-							"read",
-							readPhrase(marks),
-							marks.read !== null ||
-								marks.tags.length > 0 ||
-								marks.commented ||
-								marks.highlighted ||
-								marks.adHoc,
-							".",
-						),
-					]
-				: []),
+		drawBlank("kind", KIND_WORDS[sentence.kind], sentence.kind !== "all");
+		drawBlank("subject", subjectPhrase(sentence), sentence.subjects.length > 0);
+		drawBlank("venue", venuePhrase(sentence.venue), sentence.venue !== "");
+		drawBlank("time", timeWord(sentence.time, today), true);
+		drawBlank(
+			"read",
+			readPhrase(marks),
+			marks.read !== null ||
+				marks.tags.length > 0 ||
+				marks.commented ||
+				marks.highlighted ||
+				marks.adHoc,
 		);
 	}
 
@@ -342,24 +375,10 @@ export function createSearch(
 		JSON.stringify(sentence) === JSON.stringify(startingSentence(today));
 
 	function drawTally(shown = showing(sentence).size) {
-		const parts: (Node | string)[] = [
-			el(
-				"span",
-				null,
-				el("b", null, String(shown)),
-				` of ${deps.entries().length} entries`,
-			),
-		];
-		if (!sameAsStart()) {
-			const resetButton = el(
-				"button",
-				{ type: "button", class: "search__reset" },
-				"Reset",
-			);
-			resetButton.addEventListener("click", reset);
-			parts.push(resetButton);
-		}
-		tally.replaceChildren(...parts);
+		shownCount.data = String(shown);
+		totalCount.data = ` of ${deps.entries().length} entries`;
+		if (sameAsStart()) resetButton.remove();
+		else if (!resetButton.isConnected) tally.append(resetButton);
 		clearTimeout(spoken);
 		spoken = setTimeout(() => {
 			live.textContent = `${shown} ${shown === 1 ? "entry" : "entries"}`;
@@ -403,14 +422,12 @@ export function createSearch(
 			panel.replaceChildren();
 			return;
 		}
-		const named = root.querySelector(`[data-blank="${open}"]`);
 		const title = el("p", {
 			class: "search__choices-title",
 			id: "search-choices-title",
 		});
 		title.append(`${PANEL_TITLES[open]} `);
-		if (open !== "read" && named !== null)
-			title.append(el("b", null, named.textContent ?? ""));
+		if (open !== "read") title.append(el("b", null, blanks[open].words.data));
 		const done = el(
 			"button",
 			{ type: "button", class: "search__done" },
@@ -424,11 +441,12 @@ export function createSearch(
 			el(
 				"span",
 				{ class: "search__count" },
-				el("b", null, String(countWith({}))),
+				el("b", null, listCount),
 				" entries",
 			),
 			done,
 		);
+		listCount.data = String(countWith({}));
 		panel.replaceChildren(head, ...panelBody(open));
 		panel.setAttribute("aria-labelledby", "search-choices-title");
 		if (isPhone()) {
@@ -488,9 +506,7 @@ export function createSearch(
 	}
 
 	function focusBlank(id: Blank) {
-		root
-			.querySelector<HTMLElement>(`[data-blank="${id}"]`)
-			?.focus({ preventScroll: true });
+		blanks[id].button.focus({ preventScroll: true });
 	}
 
 	function type(text: string) {
@@ -580,7 +596,10 @@ export function createSearch(
 
 	function redrawCounts() {
 		drawTally();
-		if (open !== null) drawPanel();
+		if (open === null) return;
+		listCount.data = String(countWith({}));
+		recountChoices(panel);
+		place();
 	}
 
 	function rescope() {

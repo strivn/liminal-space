@@ -86,15 +86,25 @@ type WordOptions = {
 	always?: boolean;
 };
 
+// How each choice updates its count
+const recounts = new WeakMap<Element, () => void>();
+
+export function recountChoices(panel: HTMLElement): void {
+	for (const choice of panel.querySelectorAll("[data-key]"))
+		recounts.get(choice)?.();
+}
+
 function word(
 	label: string,
-	count: number,
+	count: () => number,
 	pressed: boolean,
 	press: () => void,
 	options: WordOptions,
 ) {
 	const id = `search-count-${++wordCount}`;
 	const cut = label.lastIndexOf(" ");
+	const number = new Text();
+	const spoken = new Text();
 	const button = el(
 		"button",
 		{
@@ -112,13 +122,9 @@ function word(
 			"span",
 			{ class: "search__nowrap" },
 			label.slice(cut + 1),
-			el("sup", { "aria-hidden": "true" }, String(count)),
+			el("sup", { "aria-hidden": "true" }, number),
 		),
-		el(
-			"span",
-			{ id: id, class: "visually-hidden" },
-			`${count} ${count === 1 ? "entry" : "entries"}`,
-		),
+		el("span", { id: id, class: "visually-hidden" }, spoken),
 	);
 	if (options.single) {
 		button.setAttribute("role", "radio");
@@ -127,7 +133,14 @@ function word(
 	} else {
 		button.setAttribute("aria-pressed", String(pressed));
 	}
-	if (count === 0 && !pressed && !options.always) button.disabled = true;
+	const recount = () => {
+		const found = count();
+		number.data = String(found);
+		spoken.data = `${found} ${found === 1 ? "entry" : "entries"}`;
+		button.disabled = found === 0 && !pressed && !options.always;
+	};
+	recount();
+	recounts.set(button, recount);
 	button.addEventListener("click", press);
 	return button;
 }
@@ -172,7 +185,7 @@ export function kindPanel(ctx: PanelContext): Node[] {
 			...KINDS.map((kind) =>
 				word(
 					kind.word,
-					ctx.count({ kind: kind.id }),
+					() => ctx.count({ kind: kind.id }),
 					ctx.sentence.kind === kind.id,
 					() => ctx.pick({ kind: kind.id }, true),
 					{ key: `kind:${kind.id}`, single: true },
@@ -195,7 +208,7 @@ export function timePanel(ctx: PanelContext): Node[] {
 			...choices.map((time) =>
 				word(
 					timeWord(time, ctx.today),
-					ctx.count({ time: time }),
+					() => ctx.count({ time: time }),
 					ctx.sentence.time === time,
 					() => ctx.pick({ time: time }, true),
 					{
@@ -233,7 +246,7 @@ export function venuePanel(ctx: PanelContext): Node[] {
 			null,
 			word(
 				conference,
-				ctx.count({ venue: conference }),
+				() => ctx.count({ venue: conference }),
 				venue === conference,
 				pick(conference),
 				{ key: `venue:${conference}`, single: true },
@@ -250,7 +263,7 @@ export function venuePanel(ctx: PanelContext): Node[] {
 						const key = `${conference}|${track}`;
 						return word(
 							trackWord(track),
-							ctx.count({ venue: key }),
+							() => ctx.count({ venue: key }),
 							venue === key,
 							pick(key),
 							{ key: `venue:${key}`, single: true, name: label },
@@ -264,11 +277,17 @@ export function venuePanel(ctx: PanelContext): Node[] {
 	return [
 		radioGroup(
 			"Venue",
-			word("any venue", ctx.count({ venue: "" }), venue === "", pick(""), {
-				key: "venue:",
-				single: true,
-				quiet: true,
-			}),
+			word(
+				"any venue",
+				() => ctx.count({ venue: "" }),
+				venue === "",
+				pick(""),
+				{
+					key: "venue:",
+					single: true,
+					quiet: true,
+				},
+			),
 			conferences.length > 0 ? groupLabel("Conferences") : null,
 			...rows,
 		),
@@ -290,7 +309,7 @@ export function readPanel(ctx: PanelContext): Node[] {
 			"Read",
 			word(
 				"read or not",
-				ctx.count(patch({ read: null })),
+				() => ctx.count(patch({ read: null })),
 				marks.read === null,
 				() => ctx.pick(patch({ read: null }), false),
 				{ key: "read:", single: true, quiet: true },
@@ -298,7 +317,7 @@ export function readPanel(ctx: PanelContext): Node[] {
 			...READS.map((read) =>
 				word(
 					read.word,
-					ctx.count(patch({ read: read.id })),
+					() => ctx.count(patch({ read: read.id })),
 					marks.read === read.id,
 					() => ctx.pick(patch({ read: read.id }), false),
 					{ key: `read:${read.id}`, single: true, icon: read.icon },
@@ -312,11 +331,12 @@ export function readPanel(ctx: PanelContext): Node[] {
 			...TAGS.map((tag) =>
 				word(
 					tag.name,
-					ctx.count(
-						marks.tags.includes(tag.name)
-							? {}
-							: patch({ tags: toggled(tag.name) }),
-					),
+					() =>
+						ctx.count(
+							marks.tags.includes(tag.name)
+								? {}
+								: patch({ tags: toggled(tag.name) }),
+						),
 					marks.tags.includes(tag.name),
 					() => ctx.pick(patch({ tags: toggled(tag.name) }), false),
 					{ key: `tag:${tag.name}`, icon: tag.icon },
@@ -330,7 +350,7 @@ export function readPanel(ctx: PanelContext): Node[] {
 			...NOTES.map((note) =>
 				word(
 					note.word,
-					ctx.count(marks[note.id] ? {} : patch({ [note.id]: true })),
+					() => ctx.count(marks[note.id] ? {} : patch({ [note.id]: true })),
 					marks[note.id],
 					() => ctx.pick(patch({ [note.id]: !marks[note.id] }), false),
 					{ key: `note:${note.id}`, icon: note.icon },
@@ -343,7 +363,7 @@ export function readPanel(ctx: PanelContext): Node[] {
 			{ class: "search__words", role: "group", "aria-label": "Added" },
 			word(
 				"ad hoc",
-				ctx.count(marks.adHoc ? {} : patch({ adHoc: true })),
+				() => ctx.count(marks.adHoc ? {} : patch({ adHoc: true })),
 				marks.adHoc,
 				() => ctx.pick(patch({ adHoc: !marks.adHoc }), false),
 				{ key: "adhoc", icon: "adhoc", always: true },
@@ -384,7 +404,7 @@ export function subjectPanel(ctx: PanelContext): {
 			: [...subjects, key];
 		return word(
 			label,
-			ctx.count({ subjects: next }),
+			() => ctx.count({ subjects: next }),
 			on,
 			() => ctx.pick({ subjects: next }, false),
 			{ key: `subject:${key}`, quiet: quiet },
@@ -472,7 +492,7 @@ export function subjectPanel(ctx: PanelContext): {
 		const nodes: Node[] = [
 			word(
 				"any subject",
-				ctx.count({ subjects: [] }),
+				() => ctx.count({ subjects: [] }),
 				subjects.length === 0,
 				() => ctx.pick({ subjects: [] }, false),
 				{ key: "subject:", quiet: true },

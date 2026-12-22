@@ -599,6 +599,100 @@ test("marks are computed once per entry per change", () => {
 	expect(countOf("To read")).toBe("2");
 	expect(mostPerEntry()).toBe(1);
 });
+// A replaced button loses its press
+function pressAcross(find: () => HTMLElement, redraw: () => void) {
+	const pressed = find();
+	redraw();
+	if (find() === pressed) pressed.click();
+}
+
+test("a choice, Done, Reset or a blank pressed before a redraw and released after it still works", () => {
+	const page = mount(ENTRIES, {
+		phone: true,
+		marks: { a: { ...unmarked, tags: ["To read"] } },
+	});
+	const redraw = () => page.search.refresh();
+	const inPanel = (selector: string) => () => {
+		const found = page.panel().querySelector<HTMLElement>(selector);
+		if (found === null) throw new Error(`no ${selector}`);
+		return found;
+	};
+
+	pressAcross(() => blank("time"), redraw);
+	expect(page.panel().hidden).toBe(false);
+	pressAcross(() => word("any time"), redraw);
+	expect(blank("time").textContent).toBe("any time");
+	expect(page.panel().hidden).toBe(true);
+
+	blank("read").click();
+	pressAcross(() => word("To read"), redraw);
+	expect(word("To read").getAttribute("aria-pressed")).toBe("true");
+	word("To read").click();
+	pressAcross(inPanel(".search__done"), redraw);
+	expect(page.panel().hidden).toBe(true);
+
+	pick("subject", "Ethics of AI");
+	pick("subject", "Adversarial Robustness");
+	pressAcross(inPanel(".search__join button:last-of-type"), redraw);
+	expect(blank("subject").textContent).toBe(
+		"Ethics of AI and Adversarial Robustness",
+	);
+
+	pressAcross(() => {
+		const button = reset();
+		if (button === null) throw new Error("no Reset");
+		return button;
+	}, redraw);
+	expect(blank("time").textContent).toBe("this month");
+	expect(reset()).toBeNull();
+});
+
+test("a blank pressed while a followed link moves Search to another month still opens", () => {
+	const page = mount(ENTRIES);
+	pressAcross(
+		() => blank("time"),
+		() => page.search.showDay("2026-10-30"),
+	);
+	expect(blank("time").textContent).toBe("in October");
+	expect(blank("time").getAttribute("aria-expanded")).toBe("true");
+});
+
+test("a redraw updates the open list's counts and which choices can be picked, and keeps the typed letters and the focus", () => {
+	const marks: Record<string, EntryMarks> = {};
+	const page = mount(ENTRIES, { marks: marks });
+	const listCount = () =>
+		page.panel().querySelector(".search__count b")?.textContent;
+	blank("read").click();
+	expect(word("To read").disabled).toBe(true);
+	word("unread").click();
+	expect(listCount()).toBe("4");
+	word("unread").focus();
+
+	marks.a = { ...unmarked, read: "abstract", tags: ["To read"] };
+	marks.b = { ...unmarked, tags: ["To read"] };
+	page.search.refresh();
+	expect(listCount()).toBe("3");
+	expect(countOf("unread")).toBe("3");
+	expect(countOf("To read")).toBe("1");
+	expect(word("To read").disabled).toBe(false);
+	expect(document.activeElement).toBe(word("unread"));
+
+	delete marks.b;
+	page.search.refresh();
+	expect(word("To read").disabled).toBe(true);
+
+	blank("subject").click();
+	const box = document.querySelector<HTMLInputElement>(".search__box");
+	if (box === null) throw new Error("no search box");
+	box.value = "ethics";
+	box.dispatchEvent(new Event("input"));
+	page.search.refresh();
+	expect(document.activeElement).toBe(box);
+	expect(document.querySelector<HTMLInputElement>(".search__box")?.value).toBe(
+		"ethics",
+	);
+	expect(labels()).toEqual(["Ethics of AI"]);
+});
 async function openOwnerPage(entries: ReturnType<typeof paperEntry>[]) {
 	vi.useFakeTimers({ toFake: ["Date"] });
 	vi.setSystemTime(new Date("2026-09-27T05:00:00Z"));
