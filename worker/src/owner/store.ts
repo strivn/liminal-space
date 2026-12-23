@@ -58,12 +58,11 @@ const MARK_STANDOUT =
 const UNMARK_STANDOUT = "UPDATE standouts SET date = NULL WHERE entry_id = ?1";
 const SET_NOTE =
 	"UPDATE standouts SET note = ?2 WHERE entry_id = ?1 AND date IS NOT NULL";
-const TAKEAWAY_ENTRY = "SELECT entry_id FROM takeaways WHERE id = ?1";
 const UPSERT_TAKEAWAY =
 	"INSERT INTO takeaways (id, entry_id, takeaway, recall_question, created, edited, source) " +
 	"VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) " +
 	"ON CONFLICT(id) DO UPDATE SET takeaway = excluded.takeaway, recall_question = excluded.recall_question, " +
-	"edited = excluded.edited";
+	"edited = excluded.edited WHERE takeaways.entry_id = excluded.entry_id";
 const DELETE_TAKEAWAY = "DELETE FROM takeaways WHERE id = ?1 AND entry_id = ?2";
 const UPSERT_TO_READ =
 	"INSERT INTO tags (entry_id, to_read, learn_first) VALUES (?1, ?2, 0) " +
@@ -204,23 +203,6 @@ export async function saveStandout(
 	}
 }
 
-async function storedEntryOf(
-	db: D1Database,
-	select: string,
-	id: string,
-	count: (cost: QueryCost) => void,
-): Promise<string | null> {
-	const answer = await countOne(
-		db.prepare(select).bind(id).all<{ entry_id: unknown }>(),
-		count,
-	);
-	const row = answer.results[0];
-	if (row === undefined) {
-		return null;
-	}
-	return String(row.entry_id);
-}
-
 export async function saveTakeaway(
 	db: D1Database,
 	change: TakeawayChange,
@@ -234,11 +216,7 @@ export async function saveTakeaway(
 		return;
 	}
 	const takeaway = change.save;
-	const stored = await storedEntryOf(db, TAKEAWAY_ENTRY, takeaway.id, count);
-	if (stored !== null && stored !== change.entryId) {
-		throw new BodyProblem("the takeaway belongs to another entry");
-	}
-	await countOne(
+	const answer = await countOne(
 		db
 			.prepare(UPSERT_TAKEAWAY)
 			.bind(
@@ -253,6 +231,9 @@ export async function saveTakeaway(
 			.run(),
 		count,
 	);
+	if (answer.meta.changes === 0) {
+		throw new BodyProblem("the takeaway belongs to another entry");
+	}
 }
 
 export async function proposeTakeaway(
@@ -304,8 +285,12 @@ export async function saveComments(
 	count: (cost: QueryCost) => void,
 ): Promise<void> {
 	const thread = change.thread;
-	const stored = await storedEntryOf(db, THREAD_ENTRY, thread.id, count);
-	if (stored !== null && stored !== change.entryId) {
+	const stored = await countOne(
+		db.prepare(THREAD_ENTRY).bind(thread.id).all<{ entry_id: string }>(),
+		count,
+	);
+	const row = stored.results[0];
+	if (row !== undefined && row.entry_id !== change.entryId) {
 		throw new BodyProblem("the thread belongs to another entry");
 	}
 	const statements: D1PreparedStatement[] = [];
