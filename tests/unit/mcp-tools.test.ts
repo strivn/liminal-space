@@ -4,7 +4,7 @@ import type { AddressInfo } from "node:net";
 import type { DatabaseSync } from "node:sqlite";
 import { afterAll, beforeAll, beforeEach, test, vi } from "vitest";
 import { PROTOCOL_VERSIONS } from "../../shared/connector-protocol.ts";
-import type { JsonObject } from "../../shared/narrow.ts";
+import { isJsonObject, type JsonObject } from "../../shared/narrow.ts";
 import {
 	type Access,
 	loadWorker,
@@ -129,16 +129,53 @@ test("every tool has a description, an object inputSchema with additionalPropert
 	}
 });
 
-test("tools/list answers each tool's name, description and inputSchema only", async () => {
+test("tools/list answers each tool's name, description, inputSchema and annotations only", async () => {
 	const answer = await rpc(freshEnv(), "tools/list", {});
 	const tools = answer.body.result?.tools;
 	assert.ok(tools && tools.length > 0);
 	for (const tool of tools) {
-		assert.deepEqual(Object.keys(tool).sort(), [
-			"description",
-			"inputSchema",
-			"name",
-		]);
+		const fields = Object.keys(tool).filter((key) => key !== "annotations");
+		assert.deepEqual(fields.sort(), ["description", "inputSchema", "name"]);
+	}
+});
+
+test("security: tools/list marks only the tools that never write as read-only", async () => {
+	const answer = await rpc(freshEnv(), "tools/list", {});
+	const listed = answer.body.result?.tools ?? [];
+	const readOnly = listed
+		.filter(
+			(tool) =>
+				isJsonObject(tool.annotations) &&
+				tool.annotations.readOnlyHint === true,
+		)
+		.map((tool) => tool.name);
+	assert.deepEqual(readOnly, ["search", "get_digest", "get_reading_days"]);
+});
+
+test("security: the tools marked read-only write no row", async () => {
+	const { db, env } = siteWith();
+	seed(db, "2026-10-20", aPaper("Steering study"));
+	const answer = await rpc(env, "tools/list", {});
+	const readOnly = (answer.body.result?.tools ?? []).filter(
+		(tool) => tool.annotations !== undefined,
+	);
+	assert.ok(readOnly.length > 0);
+	for (const tool of readOnly) {
+		let written = 0;
+		const request = new Request("https://ivan.wiryadi.com/liminal-space/mcp", {
+			method: "POST",
+			headers: JSON_HEADERS,
+			body: message("tools/call", {
+				name: tool.name,
+				arguments: { query: "steering" },
+			}),
+		});
+		const called = await mcp.answerMcp(request, env, answer.log, (cost) => {
+			written += cost.rowsWritten;
+		});
+		const body: RpcAnswer["body"] = await called.json();
+		assert.ok(body.result, `${tool.name}: ${JSON.stringify(body)}`);
+		assert.equal(written, 0, String(tool.name));
 	}
 });
 
