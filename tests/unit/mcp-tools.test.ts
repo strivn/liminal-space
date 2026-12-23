@@ -1355,7 +1355,7 @@ test("multi-word 3+ character search uses FTS5 virtual tables without full table
 	assert.equal(/\bSCAN takeaways\b/.test(joined), false, joined);
 });
 
-test("migration 0013 backfills existing entries, comments and takeaways into FTS5 tables", async () => {
+test("the search index migration backfills existing entries, comments and takeaways into FTS5 tables", async () => {
 	const migrationsDir = join(
 		import.meta.dirname,
 		"..",
@@ -1366,7 +1366,7 @@ test("migration 0013 backfills existing entries, comments and takeaways into FTS
 	const files = readdirSync(migrationsDir).sort();
 	const db = new DatabaseSync(":memory:");
 	for (const name of files) {
-		if (name >= "0013_") {
+		if (name >= "0014_") {
 			break;
 		}
 		db.exec(readFileSync(join(migrationsDir, name), "utf8"));
@@ -1383,7 +1383,7 @@ test("migration 0013 backfills existing entries, comments and takeaways into FTS
 	).run(NOW);
 
 	for (const name of files) {
-		if (name >= "0013_") {
+		if (name >= "0014_") {
 			db.exec(readFileSync(join(migrationsDir, name), "utf8"));
 		}
 	}
