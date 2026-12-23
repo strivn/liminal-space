@@ -198,12 +198,7 @@ export function railToggles(toggles: RailToggle[], views: (() => void)[]) {
 }
 
 export type ActionName =
-	| "Collapse all"
-	| "Reply"
-	| "Edit"
-	| "Delete"
-	| "Save"
-	| "Cancel";
+	"Collapse all" | "Reply" | "Edit" | "Delete" | "Save" | "Cancel";
 
 // Lucide 1.64.0 icons, ISC licence
 const ACTION_ICONS: Record<ActionName, { name: string; paths: string }> = {

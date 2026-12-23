@@ -18,8 +18,7 @@ export type AskContext = {
 };
 
 export type AnswerOutcome =
-	| { ok: true; text: string }
-	| { ok: false; refusal: AskRefusal };
+	{ ok: true; text: string } | { ok: false; refusal: AskRefusal };
 
 type ClaudeAccess = { baseUrl: string; apiKey: string };
 
