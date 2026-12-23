@@ -8,7 +8,7 @@ const GAP_PX = 8;
 const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
 const HAN = /\p{Script=Han}/u;
 
-export type TooltipEnv = {
+type TooltipEnv = {
 	charFile: (character: string) => Promise<CharFile | null>;
 };
 
@@ -30,7 +30,7 @@ function loadStrokes() {
 	return strokesFile;
 }
 
-export function pinyinOf(word: StudyWord): string {
+function pinyinOf(word: StudyWord): string {
 	const pinyin = word.syllables.join("");
 	if (!word.name) return pinyin;
 	return pinyin.charAt(0).toUpperCase() + pinyin.slice(1);

@@ -42,7 +42,7 @@ export const NIGHT_LINES: string[] = [
 	"Stop pretending you will catch up tomorrow. Tomorrow brings ten more.",
 ];
 
-export type ReminderKind = "midday" | "night";
+type ReminderKind = "midday" | "night";
 
 const SLOT_MINUTES = 15;
 const REMINDER_KINDS: ReminderKind[] = ["midday", "night"];

@@ -115,7 +115,7 @@ async function readSiteFile(path: string): Promise<unknown> {
 }
 
 // allDrawn settles once the newest month's days are all drawn
-export type Drawn = { allDrawn: Promise<void> };
+type Drawn = { allDrawn: Promise<void> };
 
 const ALL_DRAWN: Drawn = { allDrawn: Promise.resolve() };
 
@@ -354,16 +354,22 @@ function render(
 				if (owner === null && publicMarks.has(entry.id)) markKicker(article);
 				return article;
 			});
-	const { drawDays, fillMonth, drawLater, showDayError, loadMonths } =
-		createMonths(model, {
-			loadMonth: loadMonth,
-			dayEntries: dayEntries,
-			drawComments: (details) => board.drawIn(details),
-			collectContents: () => tracker.collect(),
-			redraw: redraw,
-			refilter: () => feedFilter.refresh(),
-			filterDay: (pair) => feedFilter.filterDay(pair),
-		});
+	const {
+		drawDays,
+		fillMonth,
+		drawLater,
+		showDayError,
+		bringFirst,
+		loadMonths,
+	} = createMonths(model, {
+		loadMonth: loadMonth,
+		dayEntries: dayEntries,
+		drawComments: (details) => board.drawIn(details),
+		collectContents: () => tracker.collect(),
+		redraw: redraw,
+		refilter: () => feedFilter.refresh(),
+		filterDay: (pair) => feedFilter.filterDay(pair),
+	});
 
 	// Rest of the month draws after the first paint
 	const laterDays: IndexDay[] = days.slice(FIRST_DAYS).map((day) => ({
@@ -463,7 +469,7 @@ function render(
 		}
 	});
 
-	const contents = renderContents(newest, model.olderPairs);
+	const contents = renderContents(newest, model.olderPairs, bringFirst);
 	const tracker = trackCurrent(contents);
 	const phoneBar = document.querySelector<HTMLElement>(".phone-bar");
 	if (phoneBar === null) throw new Error("index.html has no .phone-bar");
@@ -516,11 +522,14 @@ function render(
 						...notesOfThreads(board.threadsOf(id)),
 					}),
 		loadMonths: loadMonths,
-		onChange: (shown, narrowed, subjects) => {
+		onChange: (shown, opensDays, subjects) => {
 			shownNow = shown;
+			const same =
+				subjects.length === subjectsNow.length &&
+				subjects.every((subject, at) => subject === subjectsNow[at]);
 			subjectsNow = subjects;
-			showSubjects(main, subjects);
-			feedFilter.show(shown, narrowed);
+			if (!same) showSubjects(main, subjects);
+			feedFilter.show(shown, opensDays);
 		},
 	});
 

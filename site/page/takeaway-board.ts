@@ -29,6 +29,9 @@ const SOURCE_NAMES: Record<TakeawaySource, string> = {
 	page: "on the page",
 };
 
+const TEXT_ID = "takeaway-text";
+const QUESTION_ID = "takeaway-question";
+
 function newId() {
 	return crypto.randomUUID();
 }
@@ -77,8 +80,8 @@ export function createTakeawayBoard(
 		const active = document.activeElement;
 		const focusedBox =
 			active instanceof HTMLTextAreaElement && body.contains(active);
-		let focusName: string | null = null;
-		if (focusedBox) focusName = active.getAttribute("aria-label");
+		let focusId: string | null = null;
+		if (focusedBox) focusId = active.id;
 		const add = el(
 			"button",
 			{ type: "button", class: "takeaway-add" },
@@ -89,7 +92,7 @@ export function createTakeawayBoard(
 			if (current === undefined || current.id !== null)
 				drafts.set(entry.id, { id: null, text: "", question: "" });
 			draw();
-			focusBox("Takeaway");
+			focusBox(TEXT_ID);
 		});
 		const nodes: HTMLElement[] = [add];
 		const draft = drafts.get(entry.id);
@@ -98,20 +101,20 @@ export function createTakeawayBoard(
 		for (const takeaway of takeawaysOn(entry.id))
 			nodes.push(card(entry, takeaway));
 		body.replaceChildren(...nodes);
-		if (focusName !== null) focusBox(focusName);
+		if (focusId !== null) focusBox(focusId);
 		else if (draft !== undefined && draft.id === null && draft.text === "")
-			focusBox("Takeaway");
+			focusBox(TEXT_ID);
 	}
 
-	function focusBox(name: string) {
-		const box = body.querySelector(`textarea[aria-label="${name}"]`);
+	function focusBox(id: string) {
+		const box = body.querySelector(`textarea#${id}`);
 		if (box instanceof HTMLTextAreaElement) box.focus();
 	}
 
 	function editor(entry: Entry, draft: Draft) {
-		const text = el("textarea", { rows: "3", "aria-label": "Takeaway" });
+		const text = el("textarea", { id: TEXT_ID, rows: "3" });
 		text.value = draft.text;
-		const question = el("textarea", { rows: "2", "aria-label": "Question" });
+		const question = el("textarea", { id: QUESTION_ID, rows: "2" });
 		question.value = draft.question;
 		const save = withIcon(
 			el("button", { type: "submit", class: "comment-editor__save" }),
@@ -124,7 +127,9 @@ export function createTakeawayBoard(
 		const form = el(
 			"form",
 			{ class: "comment-editor takeaway-editor" },
+			el("label", { for: TEXT_ID }, "Takeaway"),
 			text,
+			el("label", { for: QUESTION_ID }, "Question (optional)"),
 			question,
 			el("div", { class: "comment-editor__buttons" }, save, cancel),
 		);
@@ -190,7 +195,7 @@ export function createTakeawayBoard(
 				question: takeaway.question || "",
 			});
 			draw();
-			focusBox("Takeaway");
+			focusBox(TEXT_ID);
 		});
 		const remove = withIcon(
 			el("button", { type: "button", class: "comment-action" }),
@@ -292,6 +297,7 @@ export function createTakeawayBoard(
 			let name = "Takeaway";
 			if (count > 0) name = `Takeaway (${count})`;
 			showRailIcon(takeaway, "takeaway", name);
+			takeaway.classList.toggle("rail-button--filled", count > 0);
 			if (count > 0)
 				takeaway.append(
 					el(

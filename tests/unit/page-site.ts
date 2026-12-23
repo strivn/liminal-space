@@ -248,3 +248,32 @@ export function listedTitles() {
 		.filter((one) => !one.closest("[hidden]"))
 		.map((one) => one.textContent);
 }
+
+export function pickInSearch(blankName: string, label: string) {
+	const blank = document.querySelector<HTMLElement>(
+		`[data-blank="${blankName}"]`,
+	);
+	if (blank === null) throw new Error(`no blank ${blankName}`);
+	if (blank.getAttribute("aria-expanded") !== "true") blank.click();
+	const word = [
+		...document.querySelectorAll<HTMLButtonElement>(
+			"#search-choices .search__word",
+		),
+	].find((one) => one.getAttribute("aria-label") === label);
+	if (word === undefined) throw new Error(`no choice ${label}`);
+	word.click();
+}
+
+// Frames run only when asked
+export function holdFrames() {
+	const waiting: FrameRequestCallback[] = [];
+	vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+		waiting.push(callback);
+		return waiting.length;
+	});
+	return async function frame() {
+		for (const callback of waiting.splice(0)) callback(performance.now());
+		for (let tick = 0; tick < 5; tick++)
+			await new Promise((done) => setTimeout(done, 0));
+	};
+}

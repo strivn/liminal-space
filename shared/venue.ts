@@ -1,4 +1,4 @@
-export type Venue = { conference: string; track: string; label: string };
+type Venue = { conference: string; track: string; label: string };
 
 const YEAR = /\b20\d\d\b/;
 const WORKSHOP = /\bWorkshop\b(?:\s*\(([^)]*)\))?/i;

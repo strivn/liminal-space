@@ -7,7 +7,7 @@ import { iconSvg } from "../icons.ts";
 import type { PassageAnchor } from "../types.ts";
 import { fieldName, type SelectedPassage, selectedPassage } from "./passage.ts";
 
-export type SelectionNeeds = {
+type SelectionNeeds = {
 	store: CommentStore;
 	touchQuery: MediaQueryList;
 	viewOf: (node: Element) => CommentView | undefined;

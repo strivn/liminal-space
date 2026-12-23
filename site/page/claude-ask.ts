@@ -2,7 +2,7 @@
 import type { AskRefusal } from "../../shared/owner-protocol.ts";
 import { postChange } from "./owner.ts";
 
-export type AskOutcome =
+type AskOutcome =
 	| { ok: true; text: string }
 	| { ok: false; refusal: AskRefusal };
 

@@ -560,9 +560,7 @@ export async function databaseFeedback(
 	return marks;
 }
 
-export async function databaseStandouts(
-	query: DatabaseQuery,
-): Promise<StandoutRow[]> {
+async function databaseStandouts(query: DatabaseQuery): Promise<StandoutRow[]> {
 	const rows = await query(
 		"SELECT standouts.date, standouts.note, entries.json FROM standouts " +
 			"JOIN entries ON entries.id = standouts.entry_id WHERE standouts.date IS NOT NULL",
@@ -598,7 +596,7 @@ export async function readMarkIds(query: DatabaseQuery): Promise<string[]> {
 	return ids.sort();
 }
 
-export async function countPapersToday(
+async function countPapersToday(
 	query: DatabaseQuery,
 	today: string,
 ): Promise<number> {
@@ -734,7 +732,7 @@ function studiesOf(file: string): { id: string; line: string }[] {
 	return studies;
 }
 
-export async function pushStudies(
+async function pushStudies(
 	studyFile: string,
 	clientId: string,
 	clientSecret: string,
@@ -885,7 +883,7 @@ async function hostedStudies(): Promise<{ id: string; line: string }[]> {
 	});
 }
 
-export async function pullStudies(
+async function pullStudies(
 	studyFile: string,
 	fromDatabase: boolean,
 ): Promise<void> {

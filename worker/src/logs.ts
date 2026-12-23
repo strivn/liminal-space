@@ -17,7 +17,7 @@ import {
 	tryAgain,
 } from "./respond.ts";
 
-function daysBefore(date: string, days: number): string {
+export function daysBefore(date: string, days: number): string {
 	const day = new Date(`${date}T00:00:00Z`);
 	day.setUTCDate(day.getUTCDate() - days);
 	return day.toISOString().slice(0, 10);
@@ -27,7 +27,7 @@ const JAKARTA_OFFSET_MS = 7 * 60 * 60 * 1000;
 const MAX_RUNS_PER_DATE = 20;
 const MAX_LISTED_RUNS = 200;
 
-function jakartaToday(): string {
+export function jakartaToday(): string {
 	return new Date(Date.now() + JAKARTA_OFFSET_MS).toISOString().slice(0, 10);
 }
 

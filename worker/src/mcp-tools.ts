@@ -24,6 +24,7 @@ import {
 } from "../../shared/paper-claim.ts";
 import { countOne, type QueryCost, runBatch } from "./d1.ts";
 import type { Env, RequestLog } from "./env.ts";
+import { daysBefore, jakartaToday } from "./logs.ts";
 import { notesFor } from "./owner/notes.ts";
 import { proposeTakeaway as saveProposedTakeaway } from "./owner/store.ts";
 import { enqueue, QueueFull } from "./requests.ts";
@@ -31,16 +32,17 @@ import { dispatchWorkflow } from "./schedule.ts";
 
 export type ToolAnswer = { text: string; isError: boolean };
 
-export type ToolContext = {
+type ToolContext = {
 	env: Env;
 	log: RequestLog;
 	count: (cost: QueryCost) => void;
 };
 
-export type Tool = {
+type Tool = {
 	name: string;
 	description: string;
 	inputSchema: JsonObject;
+	annotations?: { readOnlyHint: boolean };
 	run: (args: JsonObject, context: ToolContext) => Promise<ToolAnswer>;
 };
 
@@ -63,6 +65,8 @@ const SEARCH_SHOWN = 20;
 const SEARCH_CUT = 300;
 const SEARCH_AUTHORS = 20;
 const MAX_DIGEST_BYTES = 60 * 1024;
+const MAX_READING_DAYS = 84;
+const DEFAULT_READING_DAYS = 14;
 
 type EntryRow = { id: string; date: string; json: string };
 
@@ -602,6 +606,7 @@ const searchTool: Tool = {
 		required: ["query"],
 		additionalProperties: false,
 	},
+	annotations: { readOnlyHint: true },
 	run: search,
 };
 
@@ -711,7 +716,75 @@ const getDigestTool: Tool = {
 		},
 		additionalProperties: false,
 	},
+	annotations: { readOnlyHint: true },
 	run: getDigest,
+};
+
+async function getReadingDays(
+	args: JsonObject,
+	context: ToolContext,
+): Promise<ToolAnswer> {
+	const { env, count } = context;
+	const days = args.days === undefined ? DEFAULT_READING_DAYS : args.days;
+	if (
+		typeof days !== "number" ||
+		!Number.isInteger(days) ||
+		days < 1 ||
+		days > MAX_READING_DAYS
+	) {
+		throw new BadParams(
+			`days must be a whole number from 1 to ${MAX_READING_DAYS}`,
+		);
+	}
+	const today = jakartaToday();
+	const [counted, newest] = await runBatch(
+		env.DB,
+		[
+			env.DB.prepare(
+				"SELECT e.date, COUNT(*) AS papers, " +
+					"COALESCE(SUM(r.depth IN ('abstract', 'paper')), 0) AS read, " +
+					"COALESCE(SUM(r.depth = 'paper'), 0) AS full " +
+					"FROM entries e LEFT JOIN read_state r ON r.entry_id = e.id " +
+					"WHERE e.date BETWEEN ?1 AND ?2 AND json_extract(e.json, '$.type') = 'paper' " +
+					"GROUP BY e.date ORDER BY e.date",
+			).bind(daysBefore(today, days - 1), today),
+			env.DB.prepare("SELECT MAX(date) AS latest FROM entries"),
+		],
+		count,
+	);
+	return {
+		text: JSON.stringify({
+			today: today,
+			latest: newest?.results[0]?.latest ?? null,
+			days: counted?.results ?? [],
+		}),
+		isError: false,
+	};
+}
+
+const getReadingDaysTool: Tool = {
+	name: "get_reading_days",
+	description:
+		"How many papers of each recent digest the user has read so far, as JSON: today (the date in Jakarta), latest " +
+		"(the newest digest's date, or null) and days, oldest first, each with date (the digest's, not the day of " +
+		"reading), papers (that digest's papers, news left out), read (those read, the abstract or in full) and full " +
+		"(those read in full). A day without papers is left out. Made for a widget or a chart; get_digest gives a " +
+		"day's papers themselves.",
+	inputSchema: {
+		type: "object",
+		properties: {
+			days: {
+				type: "integer",
+				minimum: 1,
+				maximum: MAX_READING_DAYS,
+				default: DEFAULT_READING_DAYS,
+				description: "how many days to count, today included",
+			},
+		},
+		additionalProperties: false,
+	},
+	annotations: { readOnlyHint: true },
+	run: getReadingDays,
 };
 
 async function proposeTakeaway(
@@ -812,5 +885,6 @@ export const TOOLS: Tool[] = [
 	addLinksTool,
 	searchTool,
 	getDigestTool,
+	getReadingDaysTool,
 	proposeTakeawayTool,
 ];
