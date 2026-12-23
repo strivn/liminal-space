@@ -149,7 +149,7 @@ test("security: tools/list marks only the tools that never write as read-only", 
 				tool.annotations.readOnlyHint === true,
 		)
 		.map((tool) => tool.name);
-	assert.deepEqual(readOnly, ["search", "get_digest"]);
+	assert.deepEqual(readOnly, ["search", "get_digest", "get_reading_days"]);
 });
 
 test("security: the tools marked read-only write no row", async () => {
