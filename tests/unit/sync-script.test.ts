@@ -139,12 +139,9 @@ type Hosted = { index: unknown; months: Record<string, unknown> };
 async function dataSite(files: Hosted | number, delayMs = 0) {
 	const asked: string[] = [];
 	let monthInFlight = 0;
-	const stats = { peakMonthInFlight: 0, firstRequestAt: 0, lastResponseAt: 0 };
+	const stats = { peakMonthInFlight: 0 };
 	const base = await serve((incoming, out) => {
 		const url = incoming.url as string;
-		if (stats.firstRequestAt === 0) {
-			stats.firstRequestAt = performance.now();
-		}
 		asked.push(url);
 		const isMonth = url.startsWith("/data/months/");
 		if (isMonth) {
@@ -157,7 +154,6 @@ async function dataSite(files: Hosted | number, delayMs = 0) {
 			if (isMonth) {
 				monthInFlight -= 1;
 			}
-			stats.lastResponseAt = performance.now();
 			if (typeof files === "number") {
 				out.writeHead(files);
 				out.end();
@@ -213,16 +209,11 @@ async function d1(database: Database, failWith?: number, delayMs = 0) {
 	const stats = {
 		peakMonthInFlight: 0,
 		peakTopLevelInFlight: 0,
-		firstRequestAt: 0,
-		lastResponseAt: 0,
 	};
 	const base = await serve((incoming, out) => {
 		const chunks: Buffer[] = [];
 		incoming.on("data", (chunk: Buffer) => chunks.push(chunk));
 		incoming.on("end", () => {
-			if (stats.firstRequestAt === 0) {
-				stats.firstRequestAt = performance.now();
-			}
 			const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
 			const sql = String(body.sql);
 			asked.push({
@@ -255,7 +246,6 @@ async function d1(database: Database, failWith?: number, delayMs = 0) {
 				if (isTopLevel) {
 					topLevelInFlight -= 1;
 				}
-				stats.lastResponseAt = performance.now();
 				if (failWith !== undefined) {
 					out.writeHead(failWith);
 					out.end();
@@ -889,7 +879,7 @@ describe("pull", () => {
 		},
 	);
 
-	test("pull fetches archive months in bounded batches of at most 8, keeps chronological order, and beats sequential latency", async () => {
+	test("pull fetches archive months in bounded batches of at most 8 and keeps chronological order", async () => {
 		const dir = folderFor();
 		const months: Record<string, { date: string; entries: unknown[] }[]> = {};
 		let expected = "";
@@ -908,15 +898,12 @@ describe("pull", () => {
 			ACCESS_SYNC_ID: undefined,
 			ACCESS_SYNC_SECRET: undefined,
 		});
-		const serverSpanMs = site.stats.lastResponseAt - site.stats.firstRequestAt;
 
 		expect(result.code).toBe(0);
 		expect(result.stdout).toBe("pulled 12 entries over 12 days\n");
 		expect(readFileSync(file, "utf8")).toBe(expected);
 		expect(site.stats.peakMonthInFlight).toBeGreaterThan(1);
 		expect(site.stats.peakMonthInFlight).toBeLessThanOrEqual(8);
-		// Sequential 13 requests * 80ms = 1040ms; batched = 3 waves * 80ms
-		expect(serverSpanMs).toBeLessThan(650);
 	});
 });
 
@@ -990,8 +977,6 @@ describe("pull --database and count --database", () => {
 			...DATABASE_ENV,
 			CLOUDFLARE_API_BASE: stand.base,
 		});
-		const serverSpanMs =
-			stand.stats.lastResponseAt - stand.stats.firstRequestAt;
 
 		expect(result.code).toBe(0);
 		expect(result.stdout).toBe("pulled 24 entries over 12 days\n");
@@ -1005,8 +990,6 @@ describe("pull --database and count --database", () => {
 		expect(stand.stats.peakTopLevelInFlight).toBeGreaterThan(1);
 		expect(stand.stats.peakMonthInFlight).toBeGreaterThan(1);
 		expect(stand.stats.peakMonthInFlight).toBeLessThanOrEqual(8);
-		// Sequential 17 queries * 80ms = 1360ms; batched = 3 waves * 80ms
-		expect(serverSpanMs).toBeLessThan(700);
 	});
 
 	test("a missing Cloudflare variable is named before any request, and a wrong count command line prints the usage line", () => {

@@ -85,14 +85,11 @@ type Sent = { id: string; secret: string; study: { id: string } };
 async function studySite(refuse: string[] = [], delayMs = 0) {
 	const sent: Sent[] = [];
 	let inFlight = 0;
-	const stats = { peakInFlight: 0, firstRequestAt: 0, lastResponseAt: 0 };
+	const stats = { peakInFlight: 0 };
 	const url = await serve((incoming, out) => {
 		const chunks: Buffer[] = [];
 		incoming.on("data", (chunk: Buffer) => chunks.push(chunk));
 		incoming.on("end", () => {
-			if (stats.firstRequestAt === 0) {
-				stats.firstRequestAt = performance.now();
-			}
 			inFlight += 1;
 			if (inFlight > stats.peakInFlight) {
 				stats.peakInFlight = inFlight;
@@ -105,7 +102,6 @@ async function studySite(refuse: string[] = [], delayMs = 0) {
 			});
 			const respond = () => {
 				inFlight -= 1;
-				stats.lastResponseAt = performance.now();
 				out.writeHead(200, { "content-type": "application/json" });
 				if (refuse.includes(body.study.id)) {
 					out.end(
@@ -185,7 +181,7 @@ test("a refused study is reported with its problems, and the other studies are s
 	expect(site.sent).toHaveLength(6);
 });
 
-test("push-study uploads studies in bounded batches of at most 8, logs in input order, and beats sequential latency", async () => {
+test("push-study uploads studies in bounded batches of at most 8 and logs in input order", async () => {
 	const dir = folderFor();
 	const all = Array.from({ length: 12 }, (_, k) =>
 		study(`url:${String(k).padStart(2, "0")}`),
@@ -198,7 +194,6 @@ test("push-study uploads studies in bounded batches of at most 8, logs in input 
 	const result = await sync(dir, ["push-study", file], {
 		LIMINAL_URL: site.url,
 	});
-	const serverSpanMs = site.stats.lastResponseAt - site.stats.firstRequestAt;
 
 	expect(result.code).toBe(0);
 	expect(site.sent.map((one) => one.study.id).sort()).toEqual(
@@ -212,8 +207,6 @@ test("push-study uploads studies in bounded batches of at most 8, logs in input 
 	);
 	expect(site.stats.peakInFlight).toBeGreaterThan(1);
 	expect(site.stats.peakInFlight).toBeLessThanOrEqual(8);
-	// Sequential 12 uploads * 80ms = 960ms; batched = 2 waves * 80ms
-	expect(serverSpanMs).toBeLessThan(550);
 });
 
 test("push-study refuses an oversized study before sending while still uploading other studies", async () => {

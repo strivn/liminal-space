@@ -485,7 +485,7 @@ function databaseQuery(access: DatabaseAccess): DatabaseQuery {
 
 async function databaseLines(query: DatabaseQuery): Promise<MonthLine[]> {
 	const boundsRows = await query(
-		"SELECT MIN(date) AS first_date, MAX(date) AS last_date FROM entries",
+		"SELECT (SELECT MIN(date) FROM entries) AS first_date, (SELECT MAX(date) FROM entries) AS last_date",
 		[],
 	);
 	const bounds = boundsRows[0];
