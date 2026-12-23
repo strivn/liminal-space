@@ -492,6 +492,10 @@ function shortened(entry: JsonObject, date: string): JsonObject {
 	return copy;
 }
 
+function ftsPhrase(word: string): string {
+	return `"${word.replace(/"/g, '""')}"`;
+}
+
 async function search(
 	args: JsonObject,
 	context: ToolContext,
@@ -507,7 +511,10 @@ async function search(
 			isError: true,
 		};
 	}
-	const words = query.split(/\s+/).filter((word) => word !== "");
+	const words = query
+		.replaceAll("\0", " ")
+		.split(/\s+/)
+		.filter((word) => word !== "");
 	if (words.length === 0) {
 		return { text: "Give at least one word to search for.", isError: true };
 	}
@@ -530,22 +537,49 @@ async function search(
 	}
 
 	const clauses: string[] = [];
-	for (let k = 1; k <= words.length; k++) {
-		const fields = SEARCH_FIELDS.map(
-			(field) => `json_extract(json, '$.${field}') LIKE ?${k} ESCAPE '\\'`,
-		);
-		const comments =
-			"id IN (SELECT t.entry_id FROM comments c JOIN threads t ON t.id = c.thread_id " +
-			`WHERE c.text LIKE ?${k} ESCAPE '\\')`;
-		const takeaways = `id IN (SELECT entry_id FROM takeaways WHERE takeaway LIKE ?${k} ESCAPE '\\')`;
-		clauses.push(`(${fields.join(" OR ")} OR ${comments} OR ${takeaways})`);
+	const bindings: string[] = [];
+	for (let k = 0; k < words.length; k++) {
+		const word = words[k];
+		const pattern = patterns[k];
+		if (word === undefined || pattern === undefined) {
+			continue;
+		}
+		const param = k + 1;
+		if (Array.from(word).length >= 3) {
+			bindings.push(ftsPhrase(word));
+			const comments =
+				"SELECT e.seq FROM comments_fts " +
+				"JOIN comments c ON c.rowid = comments_fts.rowid " +
+				"JOIN threads t ON t.id = c.thread_id " +
+				"JOIN entries e ON e.id = t.entry_id " +
+				`WHERE comments_fts MATCH ?${param}`;
+			const takeaways =
+				"SELECT e.seq FROM takeaways_fts " +
+				"JOIN takeaways tk ON tk.rowid = takeaways_fts.rowid " +
+				"JOIN entries e ON e.id = tk.entry_id " +
+				`WHERE takeaways_fts MATCH ?${param}`;
+			clauses.push(
+				`seq IN (SELECT rowid FROM entries_fts WHERE entries_fts MATCH ?${param} UNION ALL ${comments} UNION ALL ${takeaways})`,
+			);
+		} else {
+			bindings.push(pattern);
+			const fields = SEARCH_FIELDS.map(
+				(field) =>
+					`json_extract(json, '$.${field}') LIKE ?${param} ESCAPE '\\'`,
+			);
+			const comments =
+				"id IN (SELECT t.entry_id FROM comments c JOIN threads t ON t.id = c.thread_id " +
+				`WHERE c.text LIKE ?${param} ESCAPE '\\')`;
+			const takeaways = `id IN (SELECT entry_id FROM takeaways WHERE takeaway LIKE ?${param} ESCAPE '\\')`;
+			clauses.push(`(${fields.join(" OR ")} OR ${comments} OR ${takeaways})`);
+		}
 	}
 	const sql =
 		`SELECT id, date, json FROM entries WHERE ${clauses.join(" AND ")} ` +
 		`ORDER BY seq DESC LIMIT ${SEARCH_SHOWN + 1}`;
 	const answer = await countOne(
 		env.DB.prepare(sql)
-			.bind(...patterns)
+			.bind(...bindings)
 			.all<EntryRow>(),
 		count,
 	);

@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
-import type { DatabaseSync } from "node:sqlite";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { afterAll, beforeAll, beforeEach, test, vi } from "vitest";
 import { PROTOCOL_VERSIONS } from "../../shared/connector-protocol.ts";
 import { isJsonObject, type JsonObject } from "../../shared/narrow.ts";
@@ -1068,6 +1070,341 @@ test("security: the wildcards % and _ in a search word match only themselves", a
 	);
 	assert.ok(underscore.includes("The reward_model gap"), underscore);
 	assert.equal(underscore.includes("rewardXmodel"), false);
+});
+
+test("search stays in sync with entry updates, deletes and INSERT OR REPLACE", async () => {
+	const { db, env } = siteWith();
+	const original = aPaper("Initial Title", { abstract: "oldphrase text" });
+	seed(db, "2026-10-20", original);
+	assert.ok(
+		textOf(await callTool("search", { query: "oldphrase" }, env)).includes(
+			"Initial Title",
+		),
+	);
+
+	// Update entry json
+	const updated = aPaper("Initial Title", { abstract: "newphrase text" });
+	db.prepare("UPDATE entries SET json = ? WHERE id = ?").run(
+		JSON.stringify(updated),
+		String(original.id),
+	);
+	assert.equal(
+		textOf(await callTool("search", { query: "oldphrase" }, env)),
+		'No entry matches "oldphrase".',
+	);
+	assert.ok(
+		textOf(await callTool("search", { query: "newphrase" }, env)).includes(
+			"Initial Title",
+		),
+	);
+
+	// INSERT OR REPLACE on same seq
+	const row = db
+		.prepare("SELECT seq FROM entries WHERE id = ?")
+		.get(String(original.id)) as { seq: number };
+	const replaced = aPaper("Initial Title", { abstract: "replacedterm text" });
+	db.prepare(
+		"INSERT OR REPLACE INTO entries (id, date, seq, json, updated) VALUES (?, ?, ?, ?, ?)",
+	).run(
+		String(original.id),
+		"2026-10-20",
+		row.seq,
+		JSON.stringify(replaced),
+		NOW,
+	);
+	assert.equal(
+		textOf(await callTool("search", { query: "newphrase" }, env)),
+		'No entry matches "newphrase".',
+	);
+	assert.ok(
+		textOf(await callTool("search", { query: "replacedterm" }, env)).includes(
+			"Initial Title",
+		),
+	);
+
+	// Delete entry
+	db.prepare("DELETE FROM entries WHERE id = ?").run(String(original.id));
+	assert.equal(
+		textOf(await callTool("search", { query: "replacedterm" }, env)),
+		'No entry matches "replacedterm".',
+	);
+});
+
+test("search stays in sync with comment inserts, updates and deletes", async () => {
+	const { db, env } = siteWith();
+	seed(db, "2026-10-20", aPaper("Commented Paper"));
+	const store = await workerModule<{
+		saveComments(
+			db: unknown,
+			change: unknown,
+			count: typeof ignoreCost,
+		): Promise<void>;
+	}>("owner/store.ts");
+	await store.saveComments(
+		env.DB,
+		{
+			entryId: "arxiv:commented-paper",
+			thread: { id: "t1", field: null, passage: null, occurrence: null },
+			save: [
+				{
+					id: "c1",
+					text: "firstcommentword in note",
+					created: NOW,
+					edited: null,
+				},
+			],
+			delete: [],
+		},
+		ignoreCost,
+	);
+	assert.ok(
+		textOf(
+			await callTool("search", { query: "firstcommentword" }, env),
+		).includes("Commented Paper"),
+	);
+
+	// Update comment via upsert
+	await store.saveComments(
+		env.DB,
+		{
+			entryId: "arxiv:commented-paper",
+			thread: { id: "t1", field: null, passage: null, occurrence: null },
+			save: [
+				{
+					id: "c1",
+					text: "editedcommentword in note",
+					created: NOW,
+					edited: NOW,
+				},
+			],
+			delete: [],
+		},
+		ignoreCost,
+	);
+	assert.equal(
+		textOf(await callTool("search", { query: "firstcommentword" }, env)),
+		'No entry matches "firstcommentword".',
+	);
+	assert.ok(
+		textOf(
+			await callTool("search", { query: "editedcommentword" }, env),
+		).includes("Commented Paper"),
+	);
+
+	// Delete comment
+	await store.saveComments(
+		env.DB,
+		{
+			entryId: "arxiv:commented-paper",
+			thread: { id: "t1", field: null, passage: null, occurrence: null },
+			save: [],
+			delete: ["c1"],
+		},
+		ignoreCost,
+	);
+	assert.equal(
+		textOf(await callTool("search", { query: "editedcommentword" }, env)),
+		'No entry matches "editedcommentword".',
+	);
+});
+
+test("search stays in sync with takeaway upserts and deletes", async () => {
+	const { db, env } = siteWith();
+	seed(db, "2026-10-20", aPaper("Takeaway Paper"));
+	const store = await workerModule<{
+		saveTakeaway(
+			db: unknown,
+			change: unknown,
+			count: typeof ignoreCost,
+		): Promise<void>;
+	}>("owner/store.ts");
+	await store.saveTakeaway(
+		env.DB,
+		{
+			entryId: "arxiv:takeaway-paper",
+			save: {
+				id: "k1",
+				text: "initialtakeaway insight",
+				question: null,
+				created: NOW,
+				edited: null,
+			},
+		},
+		ignoreCost,
+	);
+	assert.ok(
+		textOf(
+			await callTool("search", { query: "initialtakeaway" }, env),
+		).includes("Takeaway Paper"),
+	);
+
+	// Upsert takeaway (ON CONFLICT DO UPDATE)
+	await store.saveTakeaway(
+		env.DB,
+		{
+			entryId: "arxiv:takeaway-paper",
+			save: {
+				id: "k1",
+				text: "revisedtakeaway insight",
+				question: null,
+				created: NOW,
+				edited: NOW,
+			},
+		},
+		ignoreCost,
+	);
+	assert.equal(
+		textOf(await callTool("search", { query: "initialtakeaway" }, env)),
+		'No entry matches "initialtakeaway".',
+	);
+	assert.ok(
+		textOf(
+			await callTool("search", { query: "revisedtakeaway" }, env),
+		).includes("Takeaway Paper"),
+	);
+
+	// Delete takeaway
+	await store.saveTakeaway(
+		env.DB,
+		{
+			entryId: "arxiv:takeaway-paper",
+			delete: "k1",
+		},
+		ignoreCost,
+	);
+	assert.equal(
+		textOf(await callTool("search", { query: "revisedtakeaway" }, env)),
+		'No entry matches "revisedtakeaway".',
+	);
+});
+
+test("search treats FTS5 operators, double quotes and mixed short-plus-long words literally", async () => {
+	const { db, env } = siteWith();
+	seed(db, "2026-10-20", aPaper("Safety AND Alignment in AI Systems"));
+	seed(db, "2026-10-20", aPaper('The "quoted" probe NOT failing'));
+	seed(db, "2026-10-20", aPaper("Safety without short tag"));
+	seed(db, "2026-10-20", aPaper("Either OR choice"));
+
+	// FTS5 operator words AND, OR, NOT match literally
+	const andResult = textOf(await callTool("search", { query: "AND" }, env));
+	assert.ok(andResult.includes("Safety AND Alignment"), andResult);
+	assert.equal(andResult.includes('The "quoted" probe'), false);
+
+	const orResult = textOf(await callTool("search", { query: "OR" }, env));
+	assert.ok(orResult.includes("Either OR choice"), orResult);
+
+	const notResult = textOf(await callTool("search", { query: "NOT" }, env));
+	assert.ok(notResult.includes('The "quoted" probe NOT failing'), notResult);
+	assert.equal(notResult.includes("Safety AND Alignment"), false);
+
+	// Double quotes in a word match literally
+	const quoteResult = textOf(
+		await callTool("search", { query: '"quoted"' }, env),
+	);
+	assert.ok(
+		quoteResult.includes('The "quoted" probe NOT failing'),
+		quoteResult,
+	);
+	assert.equal(quoteResult.includes("Safety AND Alignment"), false);
+
+	// Mixed short (< 3 chars) and long (3+ chars) words
+	const mixed = textOf(
+		await callTool("search", { query: "AI alignment" }, env),
+	);
+	assert.ok(mixed.includes("Safety AND Alignment in AI Systems"), mixed);
+	assert.equal(mixed.includes("Safety without short tag"), false);
+});
+
+test("a NUL character in a search separates words instead of failing", async () => {
+	const { db, env } = siteWith();
+	seed(db, "2026-10-20", aPaper("Safety and Alignment"));
+	const found = textOf(
+		await callTool("search", { query: "safety\0alignment\0" }, env),
+	);
+	assert.ok(found.includes("Safety and Alignment"), found);
+});
+
+test("multi-word 3+ character search uses FTS5 virtual tables without full table scans", async () => {
+	const { db, env } = siteWith();
+	seed(db, "2026-10-20", aPaper("Chain of Thought Monitorability"));
+	let capturedSql = "";
+	let capturedValues: (string | number | null)[] = [];
+	const originalPrepare = env.DB.prepare.bind(env.DB);
+	env.DB.prepare = (sql: string) => {
+		const stmt = originalPrepare(sql);
+		const originalBind = stmt.bind.bind(stmt);
+		stmt.bind = (...values: (string | number | null)[]) => {
+			if (sql.includes("FROM entries WHERE")) {
+				capturedSql = sql;
+				capturedValues = values;
+			}
+			return originalBind(...values);
+		};
+		return stmt;
+	};
+
+	const answer = await callTool(
+		"search",
+		{ query: "monitorability chain" },
+		env,
+	);
+	assert.notEqual(answer.body.result?.isError, true, textOf(answer));
+	assert.ok(capturedSql.length > 0, "expected search SQL to be captured");
+
+	const plan = db
+		.prepare(`EXPLAIN QUERY PLAN ${capturedSql}`)
+		.all(...capturedValues)
+		.map((row) => String((row as { detail?: unknown }).detail ?? ""));
+	const joined = plan.join("\n");
+	assert.ok(joined.includes("entries_fts"), joined);
+	assert.ok(joined.includes("comments_fts"), joined);
+	assert.ok(joined.includes("takeaways_fts"), joined);
+	assert.equal(/\bSCAN entries\b/.test(joined), false, joined);
+	assert.equal(/\bSCAN comments\b/.test(joined), false, joined);
+	assert.equal(/\bSCAN takeaways\b/.test(joined), false, joined);
+});
+
+test("the search index migration backfills existing entries, comments and takeaways into FTS5 tables", async () => {
+	const migrationsDir = join(
+		import.meta.dirname,
+		"..",
+		"..",
+		"worker",
+		"migrations",
+	);
+	const files = readdirSync(migrationsDir).sort();
+	const db = new DatabaseSync(":memory:");
+	for (const name of files) {
+		if (name >= "0014_") {
+			break;
+		}
+		db.exec(readFileSync(join(migrationsDir, name), "utf8"));
+	}
+	seed(db, "2026-10-20", aPaper("Backfilled Entry Paper"));
+	db.prepare(
+		"INSERT INTO threads (id, entry_id, created) VALUES ('t1', 'arxiv:backfilled-entry-paper', ?)",
+	).run(NOW);
+	db.prepare(
+		"INSERT INTO comments (id, thread_id, text, created) VALUES ('c1', 't1', 'preexistingcomment note', ?)",
+	).run(NOW);
+	db.prepare(
+		"INSERT INTO takeaways (id, entry_id, takeaway, created, source) VALUES ('k1', 'arxiv:backfilled-entry-paper', 'preexistingtakeaway note', ?, 'owner')",
+	).run(NOW);
+
+	for (const name of files) {
+		if (name >= "0014_") {
+			db.exec(readFileSync(join(migrationsDir, name), "utf8"));
+		}
+	}
+	const env = workerEnv(access, db);
+	for (const term of [
+		"backfilled",
+		"preexistingcomment",
+		"preexistingtakeaway",
+	]) {
+		const found = textOf(await callTool("search", { query: term }, env));
+		assert.ok(found.includes("Backfilled Entry Paper"), term);
+	}
 });
 
 test("get_digest gives a day's papers before its news, and the latest day when no date is given", async () => {
