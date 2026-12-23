@@ -53,6 +53,22 @@ const DEFAULT_API_BASE = "https://api.cloudflare.com/client/v4";
 const PULLED_NAME = "digests.pulled.js";
 const READ_MARKS_NAME = "digests.read.json";
 const EMPTY_BODY_BYTES = Buffer.byteLength(JSON.stringify({ entries: [] }));
+const BATCH_CONCURRENCY = 8;
+
+async function mapInBatches<T, R>(
+	items: readonly T[],
+	run: (item: T) => Promise<R>,
+	batchSize = BATCH_CONCURRENCY,
+): Promise<R[]> {
+	const results: R[] = [];
+	for (let k = 0; k < items.length; k += batchSize) {
+		const batch = items.slice(k, k + batchSize);
+		// biome-ignore lint/performance/noAwaitInLoops: bounded batches cap concurrent requests
+		const fetched = await Promise.all(batch.map(run));
+		results.push(...fetched);
+	}
+	return results;
+}
 
 export type Outgoing = { item: PushItem; line: number; position: number };
 
@@ -382,13 +398,15 @@ async function hostedLines(): Promise<MonthLine[]> {
 		throw new SyncFailure(unreadable);
 	}
 	const months = index.months;
-	const lines: MonthLine[] = [];
+	const names: string[] = [];
 	for (const month of Object.keys(months).sort()) {
 		const name = months[month];
 		if (typeof name !== "string" || !MONTH_FILE_NAME.test(name)) {
 			throw new SyncFailure(unreadable);
 		}
-		// biome-ignore lint/performance/noAwaitInLoops: one month file at a time, like a visitor's page
+		names.push(name);
+	}
+	const byMonth = await mapInBatches(names, async (name) => {
 		const text = await requestWithRetry(
 			`${base}/data/${name}`,
 			get,
@@ -399,11 +417,9 @@ async function hostedLines(): Promise<MonthLine[]> {
 		if (monthLines === null) {
 			throw new SyncFailure(unreadable);
 		}
-		for (const line of monthLines) {
-			lines.push(line);
-		}
-	}
-	return lines;
+		return monthLines;
+	});
+	return byMonth.flat();
 }
 
 type DatabaseAccess = { token: string; accountId: string; databaseId: string };
@@ -468,36 +484,36 @@ function databaseQuery(access: DatabaseAccess): DatabaseQuery {
 }
 
 async function databaseLines(query: DatabaseQuery): Promise<MonthLine[]> {
-	const dateOf = (rows: unknown[]) => {
-		const row = rows[0];
-		if (!isJsonObject(row) || typeof row.date !== "string") {
-			return null;
-		}
-		return row.date;
-	};
-	const firstDate = dateOf(
-		await query("SELECT MIN(date) AS date FROM entries", []),
+	const boundsRows = await query(
+		"SELECT (SELECT MIN(date) FROM entries) AS first_date, (SELECT MAX(date) FROM entries) AS last_date",
+		[],
 	);
-	const lastDate = dateOf(
-		await query("SELECT MAX(date) AS date FROM entries", []),
-	);
-	if (firstDate === null || lastDate === null) {
+	const bounds = boundsRows[0];
+	if (
+		!isJsonObject(bounds) ||
+		typeof bounds.first_date !== "string" ||
+		typeof bounds.last_date !== "string"
+	) {
 		return [];
 	}
 
-	const lines: MonthLine[] = [];
-	const lastMonth = lastDate.slice(0, 7);
-	let month = firstDate.slice(0, 7);
+	const lastMonth = bounds.last_date.slice(0, 7);
+	let month = bounds.first_date.slice(0, 7);
 	if (!/^\d{4}-\d{2}$/.test(month) || !/^\d{4}-\d{2}$/.test(lastMonth)) {
 		throw new SyncFailure(DATABASE_UNREADABLE);
 	}
+	const months: [string, string][] = [];
 	while (month <= lastMonth) {
 		const after = nextMonth(month);
-		// biome-ignore lint/performance/noAwaitInLoops: one month at a time keeps each answer small
+		months.push([month, after]);
+		month = after;
+	}
+	const byMonth = await mapInBatches(months, async ([start, after]) => {
 		const rows = await query(
 			"SELECT id, date, json FROM entries WHERE date >= ? AND date < ? ORDER BY seq",
-			[month, after],
+			[start, after],
 		);
+		const monthLines: MonthLine[] = [];
 		for (const row of rows) {
 			if (
 				!isJsonObject(row) ||
@@ -510,11 +526,11 @@ async function databaseLines(query: DatabaseQuery): Promise<MonthLine[]> {
 			if (entry === null) {
 				throw new SyncFailure(DATABASE_UNREADABLE);
 			}
-			lines.push({ date: row.date, entries: [entry] });
+			monthLines.push({ date: row.date, entries: [entry] });
 		}
-		month = after;
-	}
-	return lines;
+		return monthLines;
+	});
+	return byMonth.flat();
 }
 
 export async function databaseFeedback(
@@ -544,9 +560,7 @@ export async function databaseFeedback(
 	return marks;
 }
 
-export async function databaseStandouts(
-	query: DatabaseQuery,
-): Promise<StandoutRow[]> {
+async function databaseStandouts(query: DatabaseQuery): Promise<StandoutRow[]> {
 	const rows = await query(
 		"SELECT standouts.date, standouts.note, entries.json FROM standouts " +
 			"JOIN entries ON entries.id = standouts.entry_id WHERE standouts.date IS NOT NULL",
@@ -582,7 +596,7 @@ export async function readMarkIds(query: DatabaseQuery): Promise<string[]> {
 	return ids.sort();
 }
 
-export async function countPapersToday(
+async function countPapersToday(
 	query: DatabaseQuery,
 	today: string,
 ): Promise<number> {
@@ -644,10 +658,12 @@ async function pull(file: string, fromDatabase: boolean) {
 	let standoutRows: StandoutRow[] | null = null;
 	if (access !== null) {
 		const query = databaseQuery(access);
-		lines = await databaseLines(query);
-		readIds = await readMarkIds(query);
-		feedbackRows = await databaseFeedback(query);
-		standoutRows = await databaseStandouts(query);
+		[lines, readIds, feedbackRows, standoutRows] = await Promise.all([
+			databaseLines(query),
+			readMarkIds(query),
+			databaseFeedback(query),
+			databaseStandouts(query),
+		]);
 	} else {
 		lines = await hostedLines();
 	}
@@ -681,7 +697,6 @@ async function pull(file: string, fromDatabase: boolean) {
 
 const STUDY_PULLED_NAME = "study.pulled.jsonl";
 const STUDY_ROWS_PER_QUERY = 200;
-const STUDY_FETCHES_AT_A_TIME = 8;
 
 function studyLineOf(text: string): { id: string; line: string } | null {
 	const study = parseAnswer(text);
@@ -717,7 +732,7 @@ function studiesOf(file: string): { id: string; line: string }[] {
 	return studies;
 }
 
-export async function pushStudies(
+async function pushStudies(
 	studyFile: string,
 	clientId: string,
 	clientSecret: string,
@@ -737,40 +752,50 @@ export async function pushStudies(
 		"CF-Access-Client-Id": clientId,
 		"CF-Access-Client-Secret": clientSecret,
 	};
-	let stored = 0;
-	let refused = 0;
-	for (const study of changed) {
-		const body = `{"study":${study.line}}`;
-		if (Buffer.byteLength(body) > MAX_STUDY_BYTES) {
-			refused += 1;
-			console.log(
-				`refused ${study.id}: the study is larger than ${MAX_STUDY_BYTES} bytes`,
+	const outcomes = await mapInBatches(
+		changed,
+		async (study): Promise<{ kind: "stored" | "refused"; log: string }> => {
+			const body = `{"study":${study.line}}`;
+			if (Buffer.byteLength(body) > MAX_STUDY_BYTES) {
+				return {
+					kind: "refused",
+					log: `refused ${study.id}: the study is larger than ${MAX_STUDY_BYTES} bytes`,
+				};
+			}
+			const text = await requestWithRetry(
+				url,
+				{ method: "POST", headers: headers, body: body },
+				"push-study",
+				"the site",
 			);
-			continue;
-		}
-		// biome-ignore lint/performance/noAwaitInLoops: studies go one after another, as push sends its requests
-		const text = await requestWithRetry(
-			url,
-			{ method: "POST", headers: headers, body: body },
-			"push-study",
-			"the site",
-		);
-		const answer = parseAnswer(text);
-		if (isJsonObject(answer) && answer.outcome === "stored") {
-			stored += 1;
-			console.log(`stored ${study.id}`);
-		} else if (
-			isJsonObject(answer) &&
-			answer.outcome === "refused" &&
-			Array.isArray(answer.problems)
-		) {
-			refused += 1;
-			console.log(`refused ${study.id}: ${answer.problems.join("; ")}`);
-		} else {
+			const answer = parseAnswer(text);
+			if (isJsonObject(answer) && answer.outcome === "stored") {
+				return { kind: "stored", log: `stored ${study.id}` };
+			}
+			if (
+				isJsonObject(answer) &&
+				answer.outcome === "refused" &&
+				Array.isArray(answer.problems)
+			) {
+				return {
+					kind: "refused",
+					log: `refused ${study.id}: ${answer.problems.join("; ")}`,
+				};
+			}
 			throw new SyncFailure(
 				`push-study failed: the site's answer for ${study.id} can't be read`,
 			);
+		},
+	);
+	let stored = 0;
+	let refused = 0;
+	for (const outcome of outcomes) {
+		if (outcome.kind === "stored") {
+			stored += 1;
+		} else {
+			refused += 1;
 		}
+		console.log(outcome.log);
 	}
 	console.log(`stored ${stored}, refused ${refused}`);
 	if (refused > 0) {
@@ -843,31 +868,22 @@ async function hostedStudies(): Promise<{ id: string; line: string }[]> {
 			named.push({ id: entry.id, file: entry.study });
 		}
 	}
-	const studies: { id: string; line: string }[] = [];
-	for (let k = 0; k < named.length; k += STUDY_FETCHES_AT_A_TIME) {
-		const batch = named.slice(k, k + STUDY_FETCHES_AT_A_TIME);
-		// biome-ignore lint/performance/noAwaitInLoops: a few files at a time, not every file at once
-		const fetched = await Promise.all(
-			batch.map(async (one) => {
-				const text = await requestWithRetry(
-					`${base}/${one.file}`,
-					get,
-					"pull-study",
-					"the site",
-				);
-				const study = studyLineOf(text);
-				if (study === null || study.id !== one.id) {
-					throw new SyncFailure(unreadable);
-				}
-				return study;
-			}),
+	return mapInBatches(named, async (one) => {
+		const text = await requestWithRetry(
+			`${base}/${one.file}`,
+			get,
+			"pull-study",
+			"the site",
 		);
-		studies.push(...fetched);
-	}
-	return studies;
+		const study = studyLineOf(text);
+		if (study === null || study.id !== one.id) {
+			throw new SyncFailure(unreadable);
+		}
+		return study;
+	});
 }
 
-export async function pullStudies(
+async function pullStudies(
 	studyFile: string,
 	fromDatabase: boolean,
 ): Promise<void> {

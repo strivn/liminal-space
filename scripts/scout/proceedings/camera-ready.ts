@@ -14,7 +14,11 @@ import { htmlToText } from "../../lib/html.ts";
 import { request, sourceLimit } from "../../lib/http.ts";
 import { jakartaToday } from "../../lib/run-date.ts";
 import { type ProceedingsLine, proceedingsLines } from "../plan/interests.ts";
-import { normaliseTitle, titlesMatch } from "../plan/title-match.ts";
+import {
+	matchWords,
+	normaliseTitle,
+	wordSetsMatch,
+} from "../plan/title-match.ts";
 import { pagePaper } from "./sites.ts";
 
 const fail: Fail = failer("camera-ready.ts");
@@ -26,7 +30,7 @@ const FETCH_TIMEOUT_MS = 90_000;
 // Crossref's anonymous limit: 1/s.
 const CROSSREF_GAP_MS = Number(process.env.CROSSREF_GAP_MS ?? 1100);
 
-export type ProceedingsFormat =
+type ProceedingsFormat =
 	| "pmlr-bib"
 	| "anthology-bib"
 	| "proceedings-listing"
@@ -34,14 +38,14 @@ export type ProceedingsFormat =
 	| "oai-pmh"
 	| "crossref";
 
-export type PublishedPaper = {
+type PublishedPaper = {
 	title: string;
 	authors: string[];
 	url: string;
 	doi?: string;
 };
 
-export function formatOf(fileUrl: string): ProceedingsFormat | null {
+function formatOf(fileUrl: string): ProceedingsFormat | null {
 	const address = URL.parse(fileUrl);
 	if (address === null) return null;
 	const host = address.host;
@@ -55,28 +59,48 @@ export function formatOf(fileUrl: string): ProceedingsFormat | null {
 	return null;
 }
 
+const BIB_ENTRY_SPLIT = /(?:^|\n)@/;
+const BIB_INPROCEEDINGS = /^inproceedings\s*\{/i;
+const BIB_FIELD_START = {
+	url: /\n\s*url\s*=\s*([{"])/i,
+	title: /\n\s*title\s*=\s*([{"])/i,
+	doi: /\n\s*doi\s*=\s*([{"])/i,
+	author: /\n\s*author\s*=\s*([{"])/i,
+} as const;
+const BIB_ACCENT = /\\[`'"^~=.uvHckb]\s*\{?([A-Za-z])\}?/g;
+const BIB_BRACES = /[{}]/g;
+const BIB_SPACES = /\s+/g;
+const BIB_AUTHOR_AND = /\s+and\s+/;
+
 // Braces balanced, accents dropped.
-function bibField(entry: string, name: string) {
-	const start = entry.match(new RegExp(`\\n\\s*${name}\\s*=\\s*([{"])`, "i"));
-	if (start === null || start.index === undefined) return "";
+function bibField(entry: string, name: keyof typeof BIB_FIELD_START) {
+	const start = BIB_FIELD_START[name].exec(entry);
+	if (start === null) return "";
 	const close = start[1] === "{" ? "}" : '"';
-	let depth = 1;
-	let value = "";
-	for (const char of entry.slice(start.index + start[0].length)) {
-		if (close === "}" && char === "{") depth += 1;
-		if (char === close && (close === '"' || --depth === 0)) break;
-		value += char;
+	const valueStart = start.index + start[0].length;
+	let end = valueStart;
+	if (close === '"') {
+		const closeIndex = entry.indexOf('"', valueStart);
+		end = closeIndex === -1 ? entry.length : closeIndex;
+	} else {
+		let depth = 1;
+		for (; end < entry.length; end += 1) {
+			const char = entry[end];
+			if (char === "{") depth += 1;
+			else if (char === "}" && --depth === 0) break;
+		}
 	}
-	return value
-		.replace(/\\[`'"^~=.uvHckb]\s*\{?([A-Za-z])\}?/g, "$1")
-		.replace(/[{}]/g, "")
-		.replace(/\s+/g, " ")
+	return entry
+		.slice(valueStart, end)
+		.replace(BIB_ACCENT, "$1")
+		.replace(BIB_BRACES, "")
+		.replace(BIB_SPACES, " ")
 		.trim();
 }
 
 function bibAuthors(field: string) {
 	return field
-		.split(/\s+and\s+/)
+		.split(BIB_AUTHOR_AND)
 		.map((name) => {
 			const [surname, given] = name.split(",").map((part) => part.trim());
 			return given ? `${given} ${surname}` : (surname ?? "");
@@ -86,8 +110,8 @@ function bibAuthors(field: string) {
 
 function readBib(body: string) {
 	const papers: PublishedPaper[] = [];
-	for (const entry of body.split(/(?:^|\n)@/).slice(1)) {
-		if (!/^inproceedings\s*\{/i.test(entry)) continue;
+	for (const entry of body.split(BIB_ENTRY_SPLIT).slice(1)) {
+		if (!BIB_INPROCEEDINGS.test(entry)) continue;
 		const url = bibField(entry, "url");
 		const title = bibField(entry, "title");
 		if (!title || !url) continue;
@@ -217,36 +241,95 @@ function nameWords(name: string) {
 		.filter((word) => word !== "");
 }
 
-// Surnames may hold several words.
-function hasAuthors(listed: string[], authors: string[], count: number) {
-	const words = new Set(listed.flatMap(nameWords));
-	const wanted = authors.slice(0, count).map((name) => nameWords(name).at(-1));
-	return (
-		wanted.length > 0 &&
-		wanted.every((surname) => surname !== undefined && words.has(surname))
-	);
+type IndexedPublishedPaper = {
+	paper: PublishedPaper;
+	normalisedTitle: string;
+	titleWords: Set<string>;
+	authorWords: Set<string>;
+};
+
+type PublishedIndex = {
+	exactByTitle: Map<string, IndexedPublishedPaper[]>;
+	byAuthorWord: Map<string, IndexedPublishedPaper[]>;
+};
+
+export function buildPublishedIndex(
+	published: PublishedPaper[],
+): PublishedIndex {
+	const exactByTitle = new Map<string, IndexedPublishedPaper[]>();
+	const byAuthorWord = new Map<string, IndexedPublishedPaper[]>();
+	for (const paper of published) {
+		const normalisedTitle = normaliseTitle(paper.title);
+		const titleWords = matchWords(paper.title);
+		const authorWords = new Set(paper.authors.flatMap(nameWords));
+		const entry: IndexedPublishedPaper = {
+			paper,
+			normalisedTitle,
+			titleWords,
+			authorWords,
+		};
+		const exactBucket = exactByTitle.get(normalisedTitle);
+		if (exactBucket !== undefined) {
+			exactBucket.push(entry);
+		} else {
+			exactByTitle.set(normalisedTitle, [entry]);
+		}
+		for (const word of authorWords) {
+			const authorBucket = byAuthorWord.get(word);
+			if (authorBucket !== undefined) {
+				authorBucket.push(entry);
+			} else {
+				byAuthorWord.set(word, [entry]);
+			}
+		}
+	}
+	return { exactByTitle, byAuthorWord };
 }
 
 // Exact title first, then close.
 export function matchPublished(
 	paper: { title: string; authors: string[] },
-	published: PublishedPaper[],
+	published: PublishedPaper[] | PublishedIndex,
 ): PublishedPaper | null {
-	const title = normaliseTitle(paper.title);
-	const exact = published.find(
-		(listed) =>
-			normaliseTitle(listed.title) === title &&
-			hasAuthors(listed.authors, paper.authors, 1),
-	);
-	if (exact !== undefined) return exact;
-	const twoAuthors = Math.min(2, paper.authors.length);
-	return (
-		published.find(
-			(listed) =>
-				titlesMatch(paper.title, listed.title) &&
-				hasAuthors(listed.authors, paper.authors, twoAuthors),
-		) ?? null
-	);
+	if (paper.authors.length === 0) return null;
+	const firstSurname = nameWords(paper.authors[0] ?? "").at(-1);
+	if (firstSurname === undefined) return null;
+	const index = Array.isArray(published)
+		? buildPublishedIndex(published)
+		: published;
+	const exactBucket = index.exactByTitle.get(normaliseTitle(paper.title));
+	if (exactBucket !== undefined) {
+		for (const entry of exactBucket) {
+			if (entry.authorWords.has(firstSurname)) return entry.paper;
+		}
+	}
+	const firstBucket = index.byAuthorWord.get(firstSurname);
+	if (firstBucket === undefined) return null;
+	let candidates = firstBucket;
+	let otherSurname: string | undefined;
+	if (paper.authors.length >= 2) {
+		const secondSurname = nameWords(paper.authors[1] ?? "").at(-1);
+		if (secondSurname === undefined) return null;
+		const secondBucket = index.byAuthorWord.get(secondSurname);
+		if (secondBucket === undefined) return null;
+		if (secondBucket.length < firstBucket.length) {
+			candidates = secondBucket;
+			otherSurname = firstSurname;
+		} else {
+			otherSurname = secondSurname;
+		}
+	}
+	const paperWords = matchWords(paper.title);
+	if (paperWords.size === 0) return null;
+	for (const entry of candidates) {
+		if (otherSurname !== undefined && !entry.authorWords.has(otherSurname)) {
+			continue;
+		}
+		if (wordSetsMatch(paperWords, entry.titleWords)) {
+			return entry.paper;
+		}
+	}
+	return null;
 }
 
 // Put the year last
@@ -361,7 +444,7 @@ async function main(args: string[]) {
 	const unread = new Set<string>();
 	const changed = new Set<number>();
 	// One fetch per file
-	const listed = new Map<string, Promise<PublishedPaper[] | null>>();
+	const listed = new Map<string, Promise<PublishedIndex | null>>();
 	let crossrefTurn: Promise<unknown> = Promise.resolve();
 	const fetchInTurn = (url: string, line: ProceedingsLine) => {
 		if (formatOf(line.url) !== "crossref") return fetchText(url, line.venue);
@@ -381,7 +464,7 @@ async function main(args: string[]) {
 				const text = line.container
 					? inContainer(body.text, line.container)
 					: body.text;
-				return readProceedings(format, text, line.url);
+				return buildPublishedIndex(readProceedings(format, text, line.url));
 			});
 		listed.set(url, known);
 		return known;

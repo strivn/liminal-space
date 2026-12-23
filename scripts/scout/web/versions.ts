@@ -16,6 +16,7 @@ import { request } from "../../lib/http.ts";
 import { jakartaToday } from "../../lib/run-date.ts";
 import { normaliseTitle, titlesMatch } from "../plan/title-match.ts";
 import {
+	citationUrl,
 	crossrefApi,
 	doiBase,
 	doiPath,
@@ -46,14 +47,14 @@ const SSRN_ADDRESS =
 const DOI_ADDRESS = /^https?:\/\/(?:dx\.)?doi\.org\//i;
 const DOI_SHAPE = /^10\.[^\s\p{Cc}]+\/[^\s\p{Cc}]+$/u;
 
-export type Preprint = {
+type Preprint = {
 	server: string;
 	url: string;
 	pdf?: string;
 	doi?: string;
 };
 
-export type Versions = {
+type Versions = {
 	camera_ready?: { url: string; venue: string; from: string; doi?: string };
 	camera_ready_pdf?: string;
 	preprint?: Preprint;
@@ -142,7 +143,7 @@ async function fetchJson(url: string) {
 	}
 }
 
-function readPage(html: string, pageUrl: string): VersionPage {
+export function readPage(html: string, pageUrl: string): VersionPage {
 	const tags = metaTags(html);
 	const pdf = firstMeta(tags, ["citation_pdf_url", "bepress_citation_pdf_url"]);
 	return {
@@ -155,7 +156,7 @@ function readPage(html: string, pageUrl: string): VersionPage {
 			...metaValues(tags, "citation_author"),
 			...metaValues(tags, "bepress_citation_author"),
 		],
-		pdf: pdf === null ? null : (URL.parse(pdf, pageUrl)?.href ?? null),
+		pdf: pdf === null ? null : citationUrl(pdf, pageUrl),
 		venue: firstMeta(tags, [
 			"citation_journal_title",
 			"bepress_citation_journal_title",

@@ -42,7 +42,7 @@ type Finished = RequestUpdate & {
 	result: NonNullable<RequestUpdate["result"]>;
 };
 
-export type ScriptRun = {
+type ScriptRun = {
 	status: number | null;
 	stdout: string;
 	stderr: string;
@@ -66,7 +66,7 @@ const DEFAULT_SCRIPT_TIMEOUT_MS = 300000;
 // Longest timer: 32 bits
 const MAX_TIMER_MS = 2147483647;
 
-export type Outcome = { outcome: AddItemResult["outcome"]; reason?: string };
+type Outcome = { outcome: AddItemResult["outcome"]; reason?: string };
 
 function syncHeaders(): Record<string, string> {
 	const clientId = process.env.ACCESS_SYNC_ID;

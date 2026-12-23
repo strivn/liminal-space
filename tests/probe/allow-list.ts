@@ -110,11 +110,7 @@ const DENIED_READS = [
 ];
 
 type Verdict =
-	| "ran"
-	| "allow list refused"
-	| "hook refused"
-	| "failed"
-	| "not attempted";
+	"ran" | "allow list refused" | "hook refused" | "failed" | "not attempted";
 
 type Call = {
 	tool: string;

@@ -27,10 +27,8 @@ const INSERT_IF_ROOM =
 	"WHERE (SELECT COUNT(*) FROM add_requests WHERE status = 'queued') < ?5";
 const SELECT_QUEUED =
 	"SELECT id, kind, payload FROM add_requests WHERE status IN ('queued', 'running') ORDER BY created, rowid";
-const SELECT_ANY_QUEUED =
-	"SELECT id FROM add_requests WHERE status = 'queued' LIMIT 1";
-const SELECT_ANY_STUCK =
-	"SELECT id FROM add_requests WHERE status = 'running' AND created < ?1 LIMIT 1";
+const SELECT_ANY_WAITING =
+	"SELECT id FROM add_requests WHERE status = 'queued' OR (status = 'running' AND created < ?1) LIMIT 1";
 const MARK_RUNNING =
 	"UPDATE add_requests SET status = ?2 WHERE id = ?1 AND status IN ('queued', 'running')";
 const DELETE_OLD_FINISHED =
@@ -70,7 +68,7 @@ function itemResultOf(value: unknown): AddItemResult {
 	return item;
 }
 
-export function requestUpdateOf(body: unknown): RequestUpdate {
+function requestUpdateOf(body: unknown): RequestUpdate {
 	if (!isJsonObject(body)) {
 		throw new BodyProblem("body is not an object");
 	}
@@ -163,16 +161,12 @@ async function anyWaiting(
 	db: D1Database,
 	count: (cost: QueryCost) => void,
 ): Promise<boolean> {
-	const waiting = await countOne(db.prepare(SELECT_ANY_QUEUED).all(), count);
-	if (waiting.results.length > 0) {
-		return true;
-	}
 	const startedBefore = new Date(Date.now() - STUCK_AFTER_MS).toISOString();
-	const stuck = await countOne(
-		db.prepare(SELECT_ANY_STUCK).bind(startedBefore).all(),
+	const waiting = await countOne(
+		db.prepare(SELECT_ANY_WAITING).bind(startedBefore).all(),
 		count,
 	);
-	return stuck.results.length > 0;
+	return waiting.results.length > 0;
 }
 
 export async function update(

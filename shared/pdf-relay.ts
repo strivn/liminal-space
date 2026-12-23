@@ -1,5 +1,5 @@
 // Hosts that send a published PDF as a download
-export const PDF_RELAY_HOSTS: readonly string[] = [
+const PDF_RELAY_HOSTS: readonly string[] = [
 	"raw.githubusercontent.com",
 	"www.frontiersin.org",
 	"journals.plos.org",

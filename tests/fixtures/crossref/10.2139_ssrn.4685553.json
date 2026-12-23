@@ -1,0 +1,250 @@
+{
+	"status": "ok",
+	"message-type": "work",
+	"message-version": "1.0.0",
+	"message": {
+		"indexed": {
+			"date-parts": [[2026, 9, 30]],
+			"date-time": "2026-09-30T23:13:51Z",
+			"timestamp": 1790810031788,
+			"version": "4.1.0"
+		},
+		"posted": { "date-parts": [[2024]] },
+		"group-title": "SSRN",
+		"reference-count": 32,
+		"publisher": "Elsevier BV",
+		"content-domain": { "domain": [], "crossmark-restriction": false },
+		"short-container-title": [],
+		"abstract": "<jats:p>Although writing more than a century ago, Franz Kafka captured the core problem of digital technologies \u2013 how individuals are rendered powerless and vulnerable. During the past fifty years, and especially in the 21st century, privacy laws have been sprouting up around the world. These laws are often based heavily on an Individual Control Model that aims to empower individuals with rights to help them control the collection, use, and disclosure of their data.&lt;br&gt;&lt;br&gt;In this Essay, we argue that although Kafka starkly shows us the plight of the disempowered individual, his work also paradoxically suggests that empowering the individual isn\u2019t the answer to protecting privacy, especially in the age of artificial intelligence.  In Kafka\u2019s world, characters readily submit to authority, even when they aren\u2019t forced and even when doing so leads to injury or death. The victims are blamed, and they even blame themselves.  &lt;br&gt;&lt;br&gt;Although Kafka\u2019s view of human nature is exaggerated for darkly comedic effect, it nevertheless captures many truths that privacy law must reckon with. Even if dark patterns and dirty manipulative practices are cleaned up, people will still make bad decisions about privacy. Despite warnings, people will embrace the technologies that hurt them. When given control over their data, people will give it right back. And when people\u2019s data is used in unexpected and harmful ways, people will often blame themselves. &lt;br&gt;&lt;br&gt;Kafka\u2019s provides key insights for regulating privacy in the age of AI. The law can\u2019t empower individuals when it is the system that renders them powerless. Ultimately, privacy law\u2019s primary goal should not be to give individuals control over their data. Instead, the law should focus on ensuring a societal structure that brings the collection, use, and disclosure of personal data under control.<\/jats:p>",
+		"DOI": "10.2139\/ssrn.4685553",
+		"type": "posted-content",
+		"created": {
+			"date-parts": [[2024, 1, 30]],
+			"date-time": "2024-01-30T17:42:31Z",
+			"timestamp": 1706636551000
+		},
+		"source": "Crossref",
+		"is-referenced-by-count": 6,
+		"title": ["Kafka in the Age of AI and the Futility of Privacy as Control"],
+		"prefix": "10.2139",
+		"author": [
+			{
+				"ORCID": "https:\/\/orcid.org\/0000-0001-6598-482X",
+				"authenticated-orcid": true,
+				"given": "Daniel J.",
+				"family": "Solove",
+				"sequence": "first",
+				"affiliation": [],
+				"role": [{ "vocabulary": "crossref", "role": "author" }]
+			},
+			{
+				"ORCID": "https:\/\/orcid.org\/0000-0003-2475-5072",
+				"authenticated-orcid": true,
+				"given": "Woodrow",
+				"family": "Hartzog",
+				"sequence": "additional",
+				"affiliation": [],
+				"role": [{ "vocabulary": "crossref", "role": "author" }]
+			}
+		],
+		"member": "78",
+		"reference": [
+			{
+				"key": "ref1",
+				"article-title": "C]ontrol is at the heart of information privacy",
+				"volume": "51",
+				"author": "Stan L Rev",
+				"year": "1193",
+				"journal-title": "reviewing HELEN NISSENBAUM, PRIVACY IN CONTEXT: TECHNOLOGY, POLICY, AND THE INTEGRITY OF SOCIAL LIFE"
+			},
+			{
+				"key": "ref2",
+				"author": "Michael Birnhack",
+				"journal-title": "Defense of Privacy-As-Control (Properly Understood)"
+			},
+			{
+				"key": "ref3",
+				"volume": "7",
+				"author": "Alan F Westin",
+				"year": "1967",
+				"journal-title": "PRIVACY AND FREEDOM"
+			},
+			{
+				"key": "ref4",
+				"volume": "40",
+				"author": "Y's Advisory Sec",
+				"year": "1973",
+				"journal-title": "ON AUTOMATED PERS. DATA SYS., U.S. DEP'T OF HEALTH, EDUC. & WELFARE, RECORDS, COMPUTERS AND THE RIGHTS OF CITIZENS"
+			},
+			{
+				"key": "ref5",
+				"article-title": "Privacy laws were developed with the aim of putting individuals back in control of their personal data-and providing for individual rights was an essential way to do so",
+				"volume": "975",
+				"author": "J Daniel",
+				"year": "2023",
+				"journal-title": "The Limitations of Privacy Rights, 98 NOTRE DAME L. REV"
+			},
+			{
+				"key": "ref6",
+				"year": "2023",
+				"journal-title": "CAL. BUS. & PROF. CODE \ufffd 22575(b)(1)"
+			},
+			{ "key": "ref7", "author": "U S" },
+			{
+				"key": "ref8",
+				"first-page": "1",
+				"volume": "59",
+				"author": "Code Va",
+				"year": "2023"
+			},
+			{
+				"key": "ref9",
+				"article-title": "45 See infra notes 108-12 and accompanying text",
+				"volume": "17",
+				"journal-title": "GDPR, supra note 4"
+			},
+			{
+				"key": "ref10",
+				"article-title": "October 2022 on a Single Market for Digital Services and Amending Directive 2000\/31\/EC",
+				"volume": "1",
+				"year": "2022",
+				"journal-title": "O.J. (L 277)"
+			},
+			{
+				"key": "ref11",
+				"volume": "165",
+				"author": "Franz Kafka",
+				"year": "1919",
+				"journal-title": "THE PENAL COLONY"
+			},
+			{
+				"key": "ref12",
+				"journal-title": "48 See generally FRANZ KAFKA, THE TRIAL, supra note 2"
+			},
+			{
+				"key": "ref13",
+				"year": "1915",
+				"journal-title": "See generally FRANZ KAFKA, THE METAMORPHOSIS (David Wyllie trans"
+			},
+			{
+				"key": "ref14",
+				"article-title": "which Amazon's hardware chief, Dave Limp, described as technology and devices that slip into the background but are \"'always there\",' collecting information and taking action against it",
+				"author": "Chris Gilliard",
+				"year": "2022",
+				"journal-title": "ATLANTIC"
+			},
+			{
+				"key": "ref15",
+				"article-title": "The Role of Consent in the Moral and Political Visions of Franz Kafka and Richard Posner",
+				"volume": "384",
+				"author": "Robin West",
+				"year": "1985",
+				"journal-title": "L. REV"
+			},
+			{ "key": "ref16", "author": "Id" },
+			{
+				"key": "ref17",
+				"volume": "101",
+				"author": "The Franz Kafka",
+				"year": "1912"
+			},
+			{ "key": "ref18", "volume": "218", "author": "The Franz Kafka" },
+			{
+				"key": "ref19",
+				"article-title": "explaining even when participants \"expressed the highest degree of concern\" many of them still revealed personal information online",
+				"volume": "347",
+				"author": "Alessandro See",
+				"year": "1922",
+				"journal-title": "SCIENCE"
+			},
+			{
+				"key": "ref20",
+				"author": "See Mar\ufffda",
+				"year": "2024",
+				"journal-title": "Privacy's Algorithmic Turn, 30"
+			},
+			{
+				"key": "ref21",
+				"article-title": "T]he new wave of artificial intelligence does not actually bring us intelligence but instead a critical component of intelligence-prediction",
+				"volume": "5",
+				"author": "See Hideyuki Matsumi",
+				"year": "2018",
+				"journal-title": "The Prediction Society: AI and the Problems of Forecasting the Future"
+			},
+			{
+				"key": "ref22",
+				"volume": "357",
+				"author": "Alicia Solow-Niederman",
+				"year": "2022",
+				"journal-title": "Information Privacy and the Information Economy, 117 NW. U. L. REV"
+			},
+			{
+				"key": "ref23",
+				"author": "Viljoen",
+				"journal-title": "578; see also Matsumi & Solove, supra note 103"
+			},
+			{ "key": "ref24" },
+			{
+				"key": "ref25",
+				"author": "Sen Elizabeth Press Release",
+				"year": "2023",
+				"journal-title": "Graham Unveil Bipartisan Bill To Rein in Big Tech"
+			},
+			{
+				"key": "ref26",
+				"article-title": "American Data Privacy and Protection Act",
+				"volume": "8152",
+				"journal-title": "H.R"
+			},
+			{
+				"key": "ref27",
+				"author": "Cong",
+				"year": "2021",
+				"journal-title": "A Bill To provide consumers with foundational data privacy rights, create strong oversight mechanisms, and establish meaningful enforcement"
+			},
+			{
+				"key": "ref28",
+				"volume": "12",
+				"year": "2023",
+				"journal-title": "Artificial Intelligence Act: Deal on Comprehensive Rules for Trustworthy AI"
+			},
+			{
+				"key": "ref29",
+				"article-title": "AI Act's main regulatory features and its progress toward formal adoption into law, including European Parliament and Council provisional agreement",
+				"year": "2023",
+				"journal-title": "110 For background about the new EU AI Act, see Artificial Intelligence-Questions and Answers, EUR. COMM'N"
+			},
+			{
+				"key": "ref30",
+				"author": "Solove See",
+				"journal-title": "THE DIGITAL PERSON, supra note 1, at 102-04 (arguing fiduciary relationship between companies and individuals should be based on the factors courts traditionally consider when determining fiduciary relations)"
+			},
+			{
+				"key": "ref31",
+				"author": "Hartzog Richards",
+				"journal-title": "Duty of Loyalty, supra note 24, at 964 (arguing some duty of loyalty should be imposed upon companies collecting and processing human information)"
+			},
+			{ "key": "ref32", "author": "Hartzog Richards" }
+		],
+		"container-title": [],
+		"original-title": [],
+		"deposited": {
+			"date-parts": [[2026, 8, 16]],
+			"date-time": "2026-08-16T15:37:28Z",
+			"timestamp": 1786894648000
+		},
+		"score": 1,
+		"resource": {
+			"primary": { "URL": "https:\/\/www.ssrn.com\/abstract=4685553" }
+		},
+		"subtitle": [],
+		"short-title": [],
+		"issued": { "date-parts": [[2024]] },
+		"references-count": 32,
+		"URL": "https:\/\/doi.org\/10.2139\/ssrn.4685553",
+		"relation": {},
+		"subject": [],
+		"published": { "date-parts": [[2024]] },
+		"subtype": "preprint"
+	}
+}

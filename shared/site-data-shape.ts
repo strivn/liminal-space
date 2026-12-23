@@ -10,7 +10,6 @@ export type IndexDay = {
 export type IndexEntry = { id: string; type: string; study?: string };
 export const STUDY_WORDS_PATH = /^study\/words\/[0-9a-f]{16}\.json$/;
 
-export type MonthFile = { lines: MonthLine[] };
 export type MonthLine = { date: string; entries: unknown[] };
 
 export type SearchFile = { entries: SearchEntry[] };

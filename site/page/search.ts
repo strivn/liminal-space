@@ -7,6 +7,7 @@ import {
 	kindPanel,
 	type PanelContext,
 	readPanel,
+	recountChoices,
 	subjectPanel,
 	timePanel,
 	timeWord,
@@ -132,8 +133,9 @@ function matchesMarks(
 	return !wanted.adHoc || marks.adHoc;
 }
 
-export function isNarrowed(sentence: Sentence): boolean {
+function opensDays(sentence: Sentence): boolean {
 	return (
+		sentence.time === "any" ||
 		sentence.kind !== "all" ||
 		sentence.subjects.length > 0 ||
 		sentence.venue !== "" ||
@@ -148,10 +150,10 @@ export function isNarrowed(sentence: Sentence): boolean {
 export type SearchDeps = {
 	entries: () => SearchEntry[];
 	marksOf: ((id: string) => EntryMarks) | null;
-	loadMonths: (months: string[]) => Promise<void>;
+	loadMonths: (months: string[], wanted: ReadonlySet<string>) => Promise<void>;
 	onChange: (
 		shown: Set<string>,
-		narrowed: boolean,
+		opensDays: boolean,
 		subjects: readonly string[],
 	) => void;
 };
@@ -224,6 +226,24 @@ function readPhrase(marks: Sentence["marks"]): string {
 	return parts.length > 0 ? parts.join(" and ") : "read or not";
 }
 
+type BlankButton = { button: HTMLButtonElement; words: Text };
+
+function blankButton(id: Blank, press: (id: Blank) => void): BlankButton {
+	const words = new Text();
+	const button = el(
+		"button",
+		{
+			type: "button",
+			class: "search__blank",
+			"data-blank": id,
+			"aria-controls": "search-choices",
+		},
+		words,
+	);
+	button.addEventListener("click", () => press(id));
+	return { button: button, words: words };
+}
+
 export function createSearch(
 	root: HTMLElement,
 	today: string,
@@ -239,8 +259,49 @@ export function createSearch(
 	let spoken: ReturnType<typeof setTimeout> | undefined;
 
 	const live = el("p", { class: "visually-hidden", "aria-live": "polite" });
-	const sentenceLine = el("p", { class: "search__sentence" });
-	const tally = el("p", { class: "search__tally" });
+	// Redraws keep these buttons
+	const blanks: Record<Blank, BlankButton> = {
+		kind: blankButton("kind", toggle),
+		subject: blankButton("subject", toggle),
+		venue: blankButton("venue", toggle),
+		time: blankButton("time", toggle),
+		read: blankButton("read", toggle),
+	};
+	const placed = (id: Blank, after = "") =>
+		el("span", { class: "search__nowrap" }, blanks[id].button, after);
+	const sentenceLine = el(
+		"p",
+		{ class: "search__sentence" },
+		"Show me ",
+		placed("kind"),
+		" about ",
+		placed("subject"),
+		" from ",
+		placed("venue", ","),
+		" ",
+		placed("time", owner ? "," : "."),
+		...(owner ? [" ", placed("read", ".")] : []),
+	);
+	const shownCount = new Text();
+	const totalCount = new Text();
+	const listCount = new Text();
+	const tally = el(
+		"p",
+		{ class: "search__tally" },
+		el("span", null, el("b", null, shownCount), totalCount),
+	);
+	const resetButton = el(
+		"button",
+		{ type: "button", class: "search__reset" },
+		"Reset",
+	);
+	resetButton.addEventListener("click", reset);
+	// Shown while older months load
+	const looking = el(
+		"p",
+		{ class: "search__looking", role: "status", hidden: "" },
+		"Still looking through older months…",
+	);
 	const backdrop = el("div", { class: "search__backdrop", hidden: "" });
 	const panel = el("div", {
 		class: "search__choices",
@@ -254,14 +315,24 @@ export function createSearch(
 		sentenceLine,
 		tally,
 		live,
+		looking,
 		backdrop,
 		panel,
 	);
 
 	const isPhone = () => window.matchMedia(PHONE_QUERY).matches;
 	const isWide = () => window.matchMedia(WIDE_QUERY).matches;
-	const marksFor = (id: string) =>
-		deps.marksOf === null ? null : deps.marksOf(id);
+	// Marks per change, cached
+	let marksMemo = new Map<string, EntryMarks>();
+	function marksFor(id: string): EntryMarks | null {
+		if (deps.marksOf === null) return null;
+		let marks = marksMemo.get(id);
+		if (marks === undefined) {
+			marks = deps.marksOf(id);
+			marksMemo.set(id, marks);
+		}
+		return marks;
+	}
 
 	function showing(of: Sentence): Set<string> {
 		const ids = new Set<string>();
@@ -275,75 +346,39 @@ export function createSearch(
 		return showing({ ...sentence, ...change }).size;
 	}
 
-	function blank(id: Blank, text: string, set: boolean, after = "") {
-		const button = el(
-			"button",
-			{
-				type: "button",
-				class: set ? "search__blank search__blank--set" : "search__blank",
-				"data-blank": id,
-				"aria-label": `${BLANK_NAMES[id]}: ${text}`,
-				"aria-expanded": String(open === id),
-				"aria-controls": "search-choices",
-			},
-			text,
-		);
-		button.addEventListener("click", () => toggle(id));
-		return el("span", { class: "search__nowrap" }, button, after);
+	function drawBlank(id: Blank, text: string, set: boolean) {
+		const { button, words } = blanks[id];
+		words.data = text;
+		button.classList.toggle("search__blank--set", set);
+		button.setAttribute("aria-label", `${BLANK_NAMES[id]}: ${text}`);
+		button.setAttribute("aria-expanded", String(open === id));
 	}
 
 	function drawSentence() {
 		const marks = sentence.marks;
-		sentenceLine.replaceChildren(
-			"Show me ",
-			blank("kind", KIND_WORDS[sentence.kind], sentence.kind !== "all"),
-			" about ",
-			blank("subject", subjectPhrase(sentence), sentence.subjects.length > 0),
-			" from ",
-			blank("venue", venuePhrase(sentence.venue), sentence.venue !== "", ","),
-			" ",
-			blank("time", timeWord(sentence.time, today), true, owner ? "," : "."),
-			...(owner
-				? [
-						" ",
-						blank(
-							"read",
-							readPhrase(marks),
-							marks.read !== null ||
-								marks.tags.length > 0 ||
-								marks.commented ||
-								marks.highlighted ||
-								marks.adHoc,
-							".",
-						),
-					]
-				: []),
+		drawBlank("kind", KIND_WORDS[sentence.kind], sentence.kind !== "all");
+		drawBlank("subject", subjectPhrase(sentence), sentence.subjects.length > 0);
+		drawBlank("venue", venuePhrase(sentence.venue), sentence.venue !== "");
+		drawBlank("time", timeWord(sentence.time, today), true);
+		drawBlank(
+			"read",
+			readPhrase(marks),
+			marks.read !== null ||
+				marks.tags.length > 0 ||
+				marks.commented ||
+				marks.highlighted ||
+				marks.adHoc,
 		);
 	}
 
 	const sameAsStart = () =>
 		JSON.stringify(sentence) === JSON.stringify(startingSentence(today));
 
-	function drawTally() {
-		const shown = showing(sentence).size;
-		const parts: (Node | string)[] = [
-			el(
-				"span",
-				null,
-				el("b", null, String(shown)),
-				` of ${deps.entries().length} entries`,
-			),
-		];
-		if (!sameAsStart()) {
-			const resetButton = el(
-				"button",
-				{ type: "button", class: "search__reset" },
-				"Reset",
-			);
-			resetButton.addEventListener("click", reset);
-			parts.push(resetButton);
-		}
-		tally.replaceChildren(...parts);
+	function drawTally(shown = showing(sentence).size) {
+		shownCount.data = String(shown);
+		totalCount.data = ` of ${deps.entries().length} entries`;
+		if (sameAsStart()) resetButton.remove();
+		else if (!resetButton.isConnected) tally.append(resetButton);
 		clearTimeout(spoken);
 		spoken = setTimeout(() => {
 			live.textContent = `${shown} ${shown === 1 ? "entry" : "entries"}`;
@@ -387,14 +422,12 @@ export function createSearch(
 			panel.replaceChildren();
 			return;
 		}
-		const named = root.querySelector(`[data-blank="${open}"]`);
 		const title = el("p", {
 			class: "search__choices-title",
 			id: "search-choices-title",
 		});
 		title.append(`${PANEL_TITLES[open]} `);
-		if (open !== "read" && named !== null)
-			title.append(el("b", null, named.textContent ?? ""));
+		if (open !== "read") title.append(el("b", null, blanks[open].words.data));
 		const done = el(
 			"button",
 			{ type: "button", class: "search__done" },
@@ -408,11 +441,12 @@ export function createSearch(
 			el(
 				"span",
 				{ class: "search__count" },
-				el("b", null, String(countWith({}))),
+				el("b", null, listCount),
 				" entries",
 			),
 			done,
 		);
+		listCount.data = String(countWith({}));
 		panel.replaceChildren(head, ...panelBody(open));
 		panel.setAttribute("aria-labelledby", "search-choices-title");
 		if (isPhone()) {
@@ -461,6 +495,7 @@ export function createSearch(
 	}
 
 	function toggle(id: Blank | null) {
+		marksMemo = new Map();
 		const was = open;
 		open = open === id ? null : id;
 		typed = "";
@@ -471,9 +506,7 @@ export function createSearch(
 	}
 
 	function focusBlank(id: Blank) {
-		root
-			.querySelector<HTMLElement>(`[data-blank="${id}"]`)
-			?.focus({ preventScroll: true });
+		blanks[id].button.focus({ preventScroll: true });
 	}
 
 	function type(text: string) {
@@ -496,13 +529,14 @@ export function createSearch(
 	}
 
 	function apply() {
+		marksMemo = new Map();
 		version += 1;
 		const mine = version;
-		drawSentence();
-		drawTally();
-		drawPanel();
 		const shown = showing(sentence);
-		deps.onChange(shown, isNarrowed(sentence), sentence.subjects);
+		drawSentence();
+		drawTally(shown.size);
+		drawPanel();
+		deps.onChange(shown, opensDays(sentence), sentence.subjects);
 		const wanted = sentence.marks.adHoc
 			? showing({ ...sentence, marks: { ...sentence.marks, adHoc: false } })
 			: shown;
@@ -512,17 +546,24 @@ export function createSearch(
 				.filter((entry) => wanted.has(entry.id))
 				.map((entry) => entry.date.slice(0, 7)),
 		);
-		deps.loadMonths([...months]).then(
+		looking.hidden = ![...months].some((month) => month !== today.slice(0, 7));
+		deps.loadMonths([...months], wanted).then(
 			() => {
-				if (mine !== version || !sentence.marks.adHoc) return;
+				if (mine !== version) return;
+				looking.hidden = true;
+				if (!sentence.marks.adHoc) return;
+				marksMemo = new Map();
 				deps.onChange(
 					showing(sentence),
-					isNarrowed(sentence),
+					opensDays(sentence),
 					sentence.subjects,
 				);
-				refresh();
+				redrawCounts();
 			},
-			(error) => console.error("Months not loaded:", error),
+			(error) => {
+				if (mine === version) looking.hidden = true;
+				console.error("Months not loaded:", error);
+			},
 		);
 	}
 
@@ -549,8 +590,16 @@ export function createSearch(
 	}
 
 	function refresh() {
+		marksMemo = new Map();
+		redrawCounts();
+	}
+
+	function redrawCounts() {
 		drawTally();
-		if (open !== null) drawPanel();
+		if (open === null) return;
+		listCount.data = String(countWith({}));
+		recountChoices(panel);
+		place();
 	}
 
 	function rescope() {
@@ -605,7 +654,7 @@ export function createSearch(
 	return { focusOn, reset, showDay, refresh, rescope };
 }
 
-export type EntryNotes = { commented: boolean; highlighted: boolean };
+type EntryNotes = { commented: boolean; highlighted: boolean };
 
 export function notesOfThreads(threads: Thread[]): EntryNotes {
 	return {

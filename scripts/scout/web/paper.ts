@@ -127,7 +127,7 @@ function crossrefProblems(
 }
 
 // Crossref record or page
-export function evidenceOf(claim: PaperClaim): string {
+function evidenceOf(claim: PaperClaim): string {
 	let evidence = `the page ${claim.url}`;
 	if (claim.doi !== undefined) {
 		evidence = `Crossref's record for doi:${claim.doi} (the page was not opened)`;

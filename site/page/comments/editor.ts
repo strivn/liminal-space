@@ -10,7 +10,7 @@ import {
 	suggestionChip,
 } from "../mention.ts";
 
-export type EditorNeeds = {
+type EditorNeeds = {
 	touchQuery: MediaQueryList;
 	phoneQuery: MediaQueryList;
 	saveDraft: (view: CommentView, text: string) => void;

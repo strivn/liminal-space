@@ -1,6 +1,15 @@
 import { expect, type Page } from "@playwright/test";
 import { daysBefore } from "../../scripts/lib/run-date.ts";
-import { Given, nthPaper, pageOf, paperOn, Then, When } from "./world.ts";
+import { shortDayLabel } from "../../site/page/days.ts";
+import {
+	Given,
+	nthPaper,
+	pageOf,
+	paperOn,
+	Then,
+	When,
+	type World,
+} from "./world.ts";
 
 // Ids apart from today's
 const EARLIER_BLOCK = 10;
@@ -246,16 +255,17 @@ When(
 		}
 		await closeBarMenu(page);
 		const oldest = daysBefore(world.today, world.days.size - 1);
-		const row = page.locator(`#digests details.day[data-date="${oldest}"]`);
-		// Older days draw while scrolling
+		// Scroll again until all drawn
 		await expect
-			.poll(async () => {
-				await page.evaluate(() =>
-					window.scrollTo(0, document.documentElement.scrollHeight),
-				);
-				return row.count();
-			})
-			.toBe(1);
+			.poll(() =>
+				page.evaluate((date) => {
+					window.scrollTo(0, document.documentElement.scrollHeight);
+					return document.querySelectorAll(
+						`#digests details.day[data-date="${date}"] article.entry`,
+					).length;
+				}, oldest),
+			)
+			.toBe(world.days.get(oldest)?.length);
 	},
 );
 
@@ -270,5 +280,177 @@ Then(
 		);
 		await expect.soft(papers).toHaveCount(Number(count));
 		await expect.soft(papers.last()).toBeInViewport();
+	},
+);
+
+// Older month files wait here
+type MonthGate = { held: number; arrived: boolean; release: () => void };
+const gates = new WeakMap<World, MonthGate>();
+// Tap feedback within a second
+const AT_ONCE_MS = 1000;
+// Drawing every older day
+const DRAWN_MS = 60_000;
+const TIME_WORDS = ["today", "in the last week", "this month", "any time"];
+
+function gateOf(world: World): MonthGate {
+	const gate = gates.get(world);
+	if (gate === undefined) throw new Error("no step held the month files");
+	return gate;
+}
+
+function taggedToRead(world: World): Set<string> {
+	return new Set(
+		world.pendingTags
+			.filter((change) => change.tag === "toRead" && change.on)
+			.map((change) => change.id),
+	);
+}
+
+async function pickInBarMenu(page: Page, word: string) {
+	await openBarMenu(page);
+	const blank =
+		TIME_WORDS.includes(word) || word.startsWith("in ") ? "time" : "read";
+	const button = barMenu(page).locator(`#search [data-blank="${blank}"]`);
+	if ((await button.getAttribute("aria-expanded")) !== "true")
+		await button.click();
+	await page
+		.locator(`.search__choices .search__word[aria-label="${word}"]`)
+		.click();
+}
+
+Given("the older months' files are slow to arrive", ({ world, $testInfo }) => {
+	// Many days take longer
+	$testInfo.setTimeout($testInfo.timeout * 3);
+	let release = () => {};
+	const arrival = new Promise<void>((done) => {
+		release = done;
+	});
+	const gate: MonthGate = { held: 0, arrived: false, release };
+	gates.set(world, gate);
+	const newest = `/data/months/${world.today.slice(0, 7)}.`;
+	world.contextSetups.push(async (context) => {
+		await context.route("**/data/months/**", async (route) => {
+			if (!route.request().url().includes(newest) && !gate.arrived) {
+				gate.held += 1;
+				await arrival;
+			}
+			await route.fallback();
+		});
+	});
+});
+
+When(
+	/^opens the bar's menu and picks "(.*)" in Search$/,
+	async ({ world, browser }, word: string) => {
+		await pickInBarMenu(await pageOf(world, browser, "owner"), word);
+	},
+);
+
+Then(
+	/^"(.*)" shows picked while the older months are still loading, and Search says it is still looking$/,
+	async ({ world, browser }, word: string) => {
+		const page = await pageOf(world, browser, "owner");
+		const search = barMenu(page).locator("#search");
+		await expect(search.locator('[data-blank="time"]')).toHaveText(word, {
+			timeout: AT_ONCE_MS,
+		});
+		await expect(search.locator(".search__looking")).toBeVisible({
+			timeout: AT_ONCE_MS,
+		});
+		const gate = gateOf(world);
+		await expect
+			.poll(() => gate.held, "month files held back")
+			.toBeGreaterThan(0);
+		expect(gate.arrived, "the month files arrived").toBe(false);
+	},
+);
+
+When("the older months have arrived", ({ world }) => {
+	const gate = gateOf(world);
+	gate.arrived = true;
+	gate.release();
+});
+
+Then("Search no longer says it is looking", async ({ world, browser }) => {
+	const page = await pageOf(world, browser, "owner");
+	// Attribute, not visibility
+	await expect(
+		barMenu(page).locator("#search .search__looking"),
+	).toHaveAttribute("hidden", { timeout: DRAWN_MS });
+});
+
+When(
+	/^the owner picks "(.*)" in the bar's menu$/,
+	async ({ world, browser }, word: string) => {
+		const page = await pageOf(world, browser, "owner");
+		await pickInBarMenu(page, word);
+		await closeChoices(page);
+		await closeBarMenu(page);
+	},
+);
+
+Then(
+	"Papers shows every paper tagged To read, from the oldest day to today, and nothing else",
+	async ({ world, browser }) => {
+		const page = await pageOf(world, browser, "owner");
+		const tagged = taggedToRead(world);
+		const days = [...world.days.entries()].sort(([a], [b]) =>
+			b.localeCompare(a),
+		);
+		const oldest = days.at(-1)?.[1] ?? [];
+		expect(
+			oldest.some((paper) => tagged.has(paper.id)),
+			"the oldest day holds a tagged paper",
+		).toBe(true);
+		const wanted = days.flatMap(([, papers]) =>
+			papers
+				.filter((paper) => tagged.has(paper.id))
+				.map((paper) => paper.title),
+		);
+		await expect(
+			page.locator("main article.entry:visible .entry__title"),
+		).toHaveText(wanted, { timeout: DRAWN_MS });
+	},
+);
+
+When(
+	/^the owner picks the day (\d+) days ago in the bar's menu$/,
+	async ({ world, browser }, back: string) => {
+		const page = await pageOf(world, browser, "owner");
+		const date = daysBefore(world.today, Number(back));
+		await openBarMenu(page);
+		await barMenu(page)
+			.locator(".contents__day")
+			.filter({ hasText: new RegExp(`^${shortDayLabel(date)} ·`) })
+			.click();
+		world.day = date;
+	},
+);
+
+Then(
+	"that day is at the top of the window, open, showing its papers tagged To read",
+	async ({ world, browser }) => {
+		const page = await pageOf(world, browser, "owner");
+		const date = world.day;
+		if (date === null) throw new Error("no step has named a day yet");
+		const day = page.locator(`#digests details.day[data-date="${date}"]`);
+		// Where scrolling to it lands
+		await expect
+			.poll(() =>
+				day.evaluate((element) => {
+					const margin = parseFloat(getComputedStyle(element).scrollMarginTop);
+					return Math.abs(element.getBoundingClientRect().top - (margin || 0));
+				}),
+			)
+			.toBeLessThanOrEqual(2);
+		await expect.soft(day).toHaveAttribute("open", "");
+		const tagged = taggedToRead(world);
+		const wanted = (world.days.get(date) ?? [])
+			.filter((paper) => tagged.has(paper.id))
+			.map((paper) => paper.title);
+		expect(wanted, "the day's tagged papers").not.toHaveLength(0);
+		await expect
+			.soft(day.locator("article.entry:visible .entry__title"))
+			.toHaveText(wanted);
 	},
 );

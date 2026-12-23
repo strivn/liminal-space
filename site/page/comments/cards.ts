@@ -20,7 +20,7 @@ const AUTHOR_NAMES: Record<CommentAuthor, string> = {
 	claude: "Claude",
 };
 
-export type CardsNeeds = {
+type CardsNeeds = {
 	store: CommentStore;
 	editor: (view: CommentView) => HTMLFormElement;
 	openDraft: (view: CommentView, draft: Draft) => void;

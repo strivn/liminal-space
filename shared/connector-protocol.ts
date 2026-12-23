@@ -2,17 +2,16 @@ import type { JsonObject } from "./narrow.ts";
 import { MAX_DOI_CHARS, type PaperClaim } from "./paper-claim.ts";
 
 export type AddPayload =
-	| { papers: string[]; metadata?: PaperClaim[] }
-	| { links: JsonObject[] };
+	{ papers: string[]; metadata?: PaperClaim[] } | { links: JsonObject[] };
 export type AddKind = "papers" | "links";
-export type AddStatus = "queued" | "running" | "done" | "failed";
+type AddStatus = "queued" | "running" | "done" | "failed";
 
 export type AddItemResult = {
 	id: string;
 	outcome: "added" | "already there" | "failed";
 	reason?: string;
 };
-export type AddResult = { items: AddItemResult[] };
+type AddResult = { items: AddItemResult[] };
 
 export type AddRequest = {
 	id: string;

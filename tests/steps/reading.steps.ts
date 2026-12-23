@@ -322,6 +322,87 @@ When(
 	},
 );
 
+Given(
+	/^today's (\d+)(?:st|nd|rd|th) paper has an abstract longer than the window$/,
+	({ world }, n: string) => {
+		const paper = nthPaper(world, world.today, Number(n));
+		paper.abstract = Array.from({ length: 40 }, () => FIRST_SENTENCE).join(" ");
+	},
+);
+
+When(
+	/^scrolls to the middle of today's (\d+)(?:st|nd|rd|th) paper's abstract$/,
+	async ({ world, browser }, n: string) => {
+		const page = await pageOf(world, browser, "owner");
+		const paper = nthPaper(world, world.today, Number(n));
+		await entryOf(page, paper)
+			.locator(".entry__body")
+			.evaluate((body) => {
+				const box = body.getBoundingClientRect();
+				window.scrollBy(0, box.top + box.height / 2 - window.innerHeight / 2);
+			});
+		await expect(page.locator(".pinned-title")).toHaveText(paper.title);
+		world.paper = paper;
+	},
+);
+
+When(
+	/^holds today's (\d+)(?:st|nd|rd|th) paper (\d+) px to the left$/,
+	async ({ world, browser }, n: string, distance: string) => {
+		const page = await pageOf(world, browser, "owner");
+		const paper = nthPaper(world, world.today, Number(n));
+		const body = entryOf(page, paper).locator(".entry__body");
+		const width = await page.evaluate(
+			() => document.documentElement.clientWidth,
+		);
+		const y = await page.evaluate(() => window.innerHeight / 2);
+		const right = width - 40;
+		await body.dispatchEvent("pointerdown", finger(right, y));
+		await body.dispatchEvent("pointermove", finger(right - 20, y));
+		await body.dispatchEvent(
+			"pointermove",
+			finger(right - Number(distance), y),
+		);
+		// Two frames paint the move
+		await page.evaluate(
+			() =>
+				new Promise((done) =>
+					requestAnimationFrame(() => requestAnimationFrame(done)),
+				),
+		);
+	},
+);
+
+Then(
+	/^the pinned title of today's (\d+)(?:st|nd|rd|th) paper is (\d+) px to the left too$/,
+	async ({ world, browser }, n: string, distance: string) => {
+		const page = await pageOf(world, browser, "owner");
+		const paper = nthPaper(world, world.today, Number(n));
+		const title = await page.locator(".pinned-title").boundingBox();
+		const entry = await entryOf(page, paper).boundingBox();
+		expect(title?.x).toBeCloseTo(-Number(distance), 0);
+		expect(entry?.x).toBeCloseTo(-Number(distance), 0);
+	},
+);
+
+Then(
+	/^"([^"]+)" shows whole behind the paper$/,
+	async ({ world, browser }, name: string) => {
+		const page = await pageOf(world, browser, "owner");
+		const label = page.locator(".entry__swipe-label");
+		await expect(label).toHaveText(name);
+		await expect(label).toBeVisible();
+		const box = await label.boundingBox();
+		const entry = await entryOf(page, currentPaper(world)).boundingBox();
+		const width = await page.evaluate(
+			() => document.documentElement.clientWidth,
+		);
+		if (box === null || entry === null) throw new Error("nothing to measure");
+		expect(box.x).toBeGreaterThanOrEqual(entry.x + entry.width);
+		expect(box.x + box.width).toBeLessThanOrEqual(width);
+	},
+);
+
 function finger(x: number, y: number) {
 	return {
 		pointerId: 7,
@@ -471,5 +552,53 @@ Then(
 		expect.soft(Math.abs(cardTop - titleTop)).toBeLessThanOrEqual(1);
 		const height = (await entry.boundingBox())?.height ?? Number.NaN;
 		expect.soft(height).toBeCloseTo(heightBefore.get(world) ?? 0, 0);
+	},
+);
+
+When(
+	/^the owner opens Takeaways on today's (\d+)(?:st|nd|rd|th) paper$/,
+	async ({ world, browser }, n: string) => {
+		const page = await pageOf(world, browser, "owner");
+		await entryOf(page, nthPaper(world, world.today, Number(n)))
+			.getByRole("button", { name: /^Takeaway/ })
+			.click();
+		await expect(page.locator("dialog.takeaway-panel")).toBeVisible();
+	},
+);
+
+When(
+	/^the owner opens Comments on today's (\d+)(?:st|nd|rd|th) paper$/,
+	async ({ world, browser }, n: string) => {
+		const page = await pageOf(world, browser, "owner");
+		await openCommentBox(page, nthPaper(world, world.today, Number(n)));
+	},
+);
+
+When("the owner closes the panel", async ({ world, browser }) => {
+	const page = await pageOf(world, browser, "owner");
+	await page.keyboard.press("Escape");
+	await expect(page.locator("dialog[open]")).toHaveCount(0);
+});
+
+Then(
+	/^every button beside today's (\d+)(?:st|nd|rd|th) paper shows left of the panel$/,
+	async ({ world, browser }, n: string) => {
+		const page = await pageOf(world, browser, "owner");
+		const panel = page.locator("dialog[open]");
+		const buttons = entryOf(page, nthPaper(world, world.today, Number(n)))
+			.locator(".entry__rail .rail-button")
+			.filter({ visible: true });
+		await expect(buttons.first()).toBeVisible();
+		const edges = async () => {
+			const panelLeft = (await panel.boundingBox())?.x ?? 0;
+			const rights = await buttons.evaluateAll((all) =>
+				all.map((one) => {
+					const box = one.getBoundingClientRect();
+					return { left: box.left, right: box.right };
+				}),
+			);
+			return rights.every((box) => box.left >= 0 && box.right <= panelLeft);
+		};
+		await expect.poll(edges).toBe(true);
 	},
 );

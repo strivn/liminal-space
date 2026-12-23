@@ -2,11 +2,11 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { decodeHTMLAttribute } from "entities";
 import { isArxivId, normalizeId } from "../../../shared/arxiv-id.ts";
+import { cleanText } from "../../../shared/clean-text.ts";
 import {
 	cutAtWord,
 	FIELD_CAPS,
 	isUsableDescription,
-	withoutControlCharacters,
 } from "../../../shared/entry-checks.ts";
 import { isJsonObject, type JsonObject } from "../../../shared/narrow.ts";
 import { readDigests, writeChangedLines } from "../../digests/digests-file.ts";
@@ -53,8 +53,8 @@ function lacksAbstract(entry: unknown): entry is JsonObject {
 	);
 }
 
-export const ABSTRACT_DAYS = 7;
-export type AbstractSource = "publisher" | "arXiv" | "Semantic Scholar";
+const ABSTRACT_DAYS = 7;
+type AbstractSource = "publisher" | "arXiv" | "Semantic Scholar";
 
 function metaText(html: string, key: string): string | null {
 	const end = html.search(/<\/head\b|<body\b/i);
@@ -78,11 +78,10 @@ function publisherAbstract(html: string): string | null {
 		if (content === null) {
 			continue;
 		}
-		const text = withoutControlCharacters(
+		const text = cleanText(
 			stripTags(decodeHTMLAttribute(content), " "),
-		)
-			.replace(/\s+/g, " ")
-			.trim();
+			"markup",
+		);
 		const words = text.split(" ").length;
 		if (isUsableDescription(text) && words >= MIN_ABSTRACT_WORDS) {
 			return cutAtWord(text, FIELD_CAPS.abstract);
@@ -146,8 +145,11 @@ async function fromPreprint(entry: JsonObject): Promise<string | null> {
 		console.error(`abstracts.ts: arXiv has no record of ${id}: ${entry.id}`);
 		return null;
 	}
-	const abstract = parseOaiRecord(answer.body, "", id).abstract;
-	if (abstract === undefined || abstract === "") {
+	const abstract = cleanText(
+		parseOaiRecord(answer.body, "", id).abstract ?? "",
+		"plain",
+	);
+	if (abstract === "") {
 		return null;
 	}
 	return abstract;
@@ -184,7 +186,7 @@ async function fromSemanticScholar(entry: JsonObject): Promise<string | null> {
 	return null;
 }
 
-export async function abstractFor(
+async function abstractFor(
 	entry: JsonObject,
 ): Promise<{ abstract: string; source: AbstractSource } | null> {
 	const publisher = await fromPublisher(entry);

@@ -34,7 +34,7 @@ export const ARXIV_PAUSE_MS = Number(
 const PACING_FOLDER = "liminal-arxiv-pacing";
 const PACING_RECORD = "legacy-apis";
 
-export type Link = { label: string; url: string };
+type Link = { label: string; url: string };
 
 // Keys follow written order
 export type Paper = {

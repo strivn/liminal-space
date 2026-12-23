@@ -58,9 +58,8 @@ export function openAlexLines(entry: Entry): HTMLElement | null {
 
 export function showSubjects(root: ParentNode, subjects: readonly string[]) {
 	for (const button of root.querySelectorAll<HTMLElement>("[data-subject]")) {
-		button.setAttribute(
-			"aria-pressed",
-			String(subjects.includes(button.dataset.subject ?? "")),
-		);
+		const pressed = String(subjects.includes(button.dataset.subject ?? ""));
+		if (button.getAttribute("aria-pressed") !== pressed)
+			button.setAttribute("aria-pressed", pressed);
 	}
 }

@@ -1,4 +1,4 @@
-export const LAB_HOSTS: string[] = [
+const LAB_HOSTS: string[] = [
 	"anthropic.com",
 	"openai.com",
 	"deepmind.google",
@@ -13,13 +13,10 @@ export const LAB_HOSTS: string[] = [
 	"aisi.gov.uk",
 ];
 
-export const LESSWRONG_HOSTS: string[] = [
-	"lesswrong.com",
-	"alignmentforum.org",
-];
+const LESSWRONG_HOSTS: string[] = ["lesswrong.com", "alignmentforum.org"];
 
-export type GroupLabel = "Papers" | "From the labs" | "LessWrong" | "News";
-export const GROUP_LABELS: GroupLabel[] = [
+type GroupLabel = "Papers" | "From the labs" | "LessWrong" | "News";
+const GROUP_LABELS: GroupLabel[] = [
 	"Papers",
 	"From the labs",
 	"LessWrong",
@@ -30,7 +27,7 @@ function isOnSite(host: string, sites: string[]): boolean {
 	return sites.some((site) => host === site || host.endsWith(`.${site}`));
 }
 
-export type GroupedEntry = { type?: unknown; url?: unknown; ad_hoc?: unknown };
+type GroupedEntry = { type?: unknown; url?: unknown; ad_hoc?: unknown };
 
 export function entryGroup(entry: GroupedEntry): GroupLabel {
 	if (entry.type === "paper") return "Papers";

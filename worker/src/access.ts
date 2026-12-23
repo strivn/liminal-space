@@ -8,8 +8,7 @@ import {
 import type { Env } from "./env.ts";
 
 type AccessCheck =
-	| { ok: true }
-	| { ok: false; status: 403 | 503; reason: string };
+	{ ok: true } | { ok: false; status: 403 | 503; reason: string };
 
 const DEFAULT_COOLDOWN_SECONDS = 60;
 

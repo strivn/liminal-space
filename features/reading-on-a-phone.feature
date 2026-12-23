@@ -21,12 +21,20 @@ Feature: Reading on a phone
     And the first sentence of its abstract shows highlighted
     And the paper shows the comment "Is this the main claim?" quoting the second sentence of its abstract
 
+  Scenario: Mid-swipe, a paper's pinned title slides with it and the button's name shows whole behind it
+    Given today's 2nd paper has an abstract longer than the window
+    When the owner opens their page
+    And scrolls to the middle of today's 2nd paper's abstract
+    And holds today's 2nd paper 150 px to the left
+    Then the pinned title of today's 2nd paper is 150 px to the left too
+    And "Abstract" shows whole behind the paper
+
   Scenario: A comment is written in a sheet at the bottom of the window
     When the owner types "Check the baseline." in a new comment on today's 2nd paper
     Then the comment box is in a sheet at the bottom of the window
 
   Scenario: Reading a long month on the phone: read buttons first, the views back on scrolling up, Search in the bar's menu, and a closed PDF returns to its paper
-    Given the 19 days before today have 15 papers each
+    Given the 29 days before today have 15 papers each
     And 2 of today's papers are read to the Abstract
     When the owner opens their page
     Then today's papers show, and the row of buttons under today's 1st paper starts with Abstract and Paper
@@ -40,4 +48,18 @@ Feature: Reading on a phone
     When the owner opens the bar's menu and picks "abstract read" in Search
     Then Papers shows those 2 papers only
     When the owner picks "any time" and "read or not" in the bar's menu and scrolls to the end of Papers
-    Then the oldest of the 20 days shows, with its 15 papers
+    Then the oldest of the 30 days shows, with its 15 papers
+
+  Scenario: Searching every month on the phone: a tap shows at once, every paper tagged To read shows, and a day picked in Contents comes to the top
+    Given the 120 days before today have 15 papers each
+    And every 7th of those papers is tagged To read
+    And the older months' files are slow to arrive
+    When the owner opens their page
+    And opens the bar's menu and picks "any time" in Search
+    Then "any time" shows picked while the older months are still loading, and Search says it is still looking
+    When the older months have arrived
+    Then Search no longer says it is looking
+    When the owner picks "To read" in the bar's menu
+    Then Papers shows every paper tagged To read, from the oldest day to today, and nothing else
+    When the owner picks the day 100 days ago in the bar's menu
+    Then that day is at the top of the window, open, showing its papers tagged To read

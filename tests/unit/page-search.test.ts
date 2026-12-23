@@ -6,6 +6,7 @@ import {
 	createSearch,
 	type EntryMarks,
 	matchesSentence,
+	type SearchDeps,
 	type Sentence,
 	startingSentence,
 } from "../../site/page/search.ts";
@@ -104,6 +105,7 @@ type Mount = {
 	wide?: boolean;
 	phone?: boolean;
 	marks?: Record<string, EntryMarks> | null;
+	loadMonths?: SearchDeps["loadMonths"];
 };
 
 function mount(entries: SearchEntry[], options: Mount = {}) {
@@ -124,11 +126,19 @@ function mount(entries: SearchEntry[], options: Mount = {}) {
 	const marks = options.marks ?? null;
 	const changes: { shown: string[]; narrowed: boolean }[] = [];
 	const loaded: string[][] = [];
+	const marksCalls = new Map<string, number>();
 	const search = createSearch(root, TODAY, {
 		entries: () => entries,
-		marksOf: marks === null ? null : (id) => marks[id] ?? unmarked,
-		loadMonths: async (months) => {
+		marksOf:
+			marks === null
+				? null
+				: (id) => {
+						marksCalls.set(id, (marksCalls.get(id) ?? 0) + 1);
+						return marks[id] ?? unmarked;
+					},
+		loadMonths: async (months, wanted) => {
 			loaded.push([...months].sort());
+			await options.loadMonths?.(months, wanted);
 		},
 		onChange: (ids, narrowed) => {
 			changes.push({ shown: [...ids].sort(), narrowed: narrowed });
@@ -139,7 +149,7 @@ function mount(entries: SearchEntry[], options: Mount = {}) {
 		if (found === null) throw new Error("no choices");
 		return found;
 	};
-	return { root, sidebar, search, changes, loaded, panel };
+	return { root, sidebar, search, changes, loaded, marksCalls, panel };
 }
 
 const blank = (name: string) => {
@@ -467,6 +477,222 @@ test("typing in the subject box lists the topics and keywords that contain the t
 	expect(page.panel().hidden).toBe(true);
 	expect(page.changes).toHaveLength(changes + 1);
 });
+// Loads that settle when told
+function heldLoads() {
+	const calls: {
+		months: string[];
+		done: () => void;
+		fail: (error: Error) => void;
+	}[] = [];
+	const load = (months: string[]) =>
+		new Promise<void>((done, fail) => {
+			calls.push({ months: [...months].sort(), done, fail });
+		});
+	return { calls, load };
+}
+const looking = () => {
+	const found = document.querySelector<HTMLElement>(".search__looking");
+	if (found === null) throw new Error("no looking note");
+	return found;
+};
+const settle = () => new Promise((done) => setTimeout(done, 0));
+
+test("a picked choice shows checked and Search says it is still looking while older months load", () => {
+	const held = heldLoads();
+	const entries = [
+		entry({ id: "today" }),
+		entry({ id: "october", date: "2026-10-30" }),
+	];
+	mount(entries, {
+		marks: { october: { ...unmarked, tags: ["To read"] } },
+		loadMonths: held.load,
+	});
+	// Only this month, still loading
+	expect(held.calls.map((call) => call.months)).toEqual([["2026-11"]]);
+	expect(looking().hidden).toBe(true);
+	pick("time", "today");
+	expect(looking().hidden).toBe(true);
+
+	pick("time", "any time");
+	expect(blank("time").textContent).toBe("any time");
+	expect(held.calls.at(-1)?.months).toEqual(["2026-10", "2026-11"]);
+	expect(looking().hidden).toBe(false);
+	expect(looking().getAttribute("role")).toBe("status");
+	expect(looking().textContent).toBe("Still looking through older months…");
+
+	pick("read", "To read");
+	expect(word("To read").getAttribute("aria-pressed")).toBe("true");
+	expect(held.calls.at(-1)?.months).toEqual(["2026-10"]);
+	expect(looking().hidden).toBe(false);
+});
+
+test("Search stops saying it is looking once the older months have loaded", async () => {
+	vi.spyOn(console, "error").mockImplementation(() => {});
+	const held = heldLoads();
+	mount(
+		[
+			entry({ id: "today" }),
+			entry({ id: "october", date: "2026-10-30" }),
+			entry({ id: "september", date: "2026-09-02" }),
+		],
+		{ loadMonths: held.load },
+	);
+	pick("time", "any time");
+	expect(looking().hidden).toBe(false);
+	held.calls.at(-1)?.done();
+	await settle();
+	expect(looking().hidden).toBe(true);
+
+	// Only the newest pick counts
+	pick("time", "in October");
+	const october = held.calls.at(-1);
+	pick("time", "in September");
+	const september = held.calls.at(-1);
+	expect(looking().hidden).toBe(false);
+	october?.done();
+	await settle();
+	expect(looking().hidden).toBe(false);
+	september?.done();
+	await settle();
+	expect(looking().hidden).toBe(true);
+
+	// Replaced by nothing older
+	pick("time", "any time");
+	const any = held.calls.at(-1);
+	expect(looking().hidden).toBe(false);
+	pick("time", "this month");
+	expect(looking().hidden).toBe(true);
+	any?.done();
+	await settle();
+	expect(looking().hidden).toBe(true);
+
+	// A failed load settles too
+	pick("time", "in October");
+	expect(looking().hidden).toBe(false);
+	held.calls.at(-1)?.fail(new Error("offline"));
+	await settle();
+	expect(looking().hidden).toBe(true);
+});
+
+test("marks are computed once per entry per change", () => {
+	const entries = Array.from({ length: 6 }, (_, i) => entry({ id: `p${i}` }));
+	const marks: Record<string, EntryMarks> = {
+		p0: { ...unmarked, tags: ["To read"] },
+		p1: { ...unmarked, read: "abstract" },
+	};
+	const page = mount(entries, { marks: marks });
+	const mostPerEntry = () => {
+		expect(page.marksCalls.size).toBeGreaterThan(0);
+		return Math.max(...page.marksCalls.values());
+	};
+	blank("read").click();
+	page.marksCalls.clear();
+	word("To read").click();
+	expect(tallyText()).toBe("1 of 6 entries");
+	expect(mostPerEntry()).toBe(1);
+
+	// A refresh reads marks afresh
+	marks.p2 = { ...unmarked, tags: ["To read"] };
+	page.marksCalls.clear();
+	page.search.refresh();
+	expect(tallyText()).toBe("2 of 6 entries");
+	expect(countOf("To read")).toBe("2");
+	expect(mostPerEntry()).toBe(1);
+});
+// A replaced button loses its press
+function pressAcross(find: () => HTMLElement, redraw: () => void) {
+	const pressed = find();
+	redraw();
+	if (find() === pressed) pressed.click();
+}
+
+test("a choice, Done, Reset or a blank pressed before a redraw and released after it still works", () => {
+	const page = mount(ENTRIES, {
+		phone: true,
+		marks: { a: { ...unmarked, tags: ["To read"] } },
+	});
+	const redraw = () => page.search.refresh();
+	const inPanel = (selector: string) => () => {
+		const found = page.panel().querySelector<HTMLElement>(selector);
+		if (found === null) throw new Error(`no ${selector}`);
+		return found;
+	};
+
+	pressAcross(() => blank("time"), redraw);
+	expect(page.panel().hidden).toBe(false);
+	pressAcross(() => word("any time"), redraw);
+	expect(blank("time").textContent).toBe("any time");
+	expect(page.panel().hidden).toBe(true);
+
+	blank("read").click();
+	pressAcross(() => word("To read"), redraw);
+	expect(word("To read").getAttribute("aria-pressed")).toBe("true");
+	word("To read").click();
+	pressAcross(inPanel(".search__done"), redraw);
+	expect(page.panel().hidden).toBe(true);
+
+	pick("subject", "Ethics of AI");
+	pick("subject", "Adversarial Robustness");
+	pressAcross(inPanel(".search__join button:last-of-type"), redraw);
+	expect(blank("subject").textContent).toBe(
+		"Ethics of AI and Adversarial Robustness",
+	);
+
+	pressAcross(() => {
+		const button = reset();
+		if (button === null) throw new Error("no Reset");
+		return button;
+	}, redraw);
+	expect(blank("time").textContent).toBe("this month");
+	expect(reset()).toBeNull();
+});
+
+test("a blank pressed while a followed link moves Search to another month still opens", () => {
+	const page = mount(ENTRIES);
+	pressAcross(
+		() => blank("time"),
+		() => page.search.showDay("2026-10-30"),
+	);
+	expect(blank("time").textContent).toBe("in October");
+	expect(blank("time").getAttribute("aria-expanded")).toBe("true");
+});
+
+test("a redraw updates the open list's counts and which choices can be picked, and keeps the typed letters and the focus", () => {
+	const marks: Record<string, EntryMarks> = {};
+	const page = mount(ENTRIES, { marks: marks });
+	const listCount = () =>
+		page.panel().querySelector(".search__count b")?.textContent;
+	blank("read").click();
+	expect(word("To read").disabled).toBe(true);
+	word("unread").click();
+	expect(listCount()).toBe("4");
+	word("unread").focus();
+
+	marks.a = { ...unmarked, read: "abstract", tags: ["To read"] };
+	marks.b = { ...unmarked, tags: ["To read"] };
+	page.search.refresh();
+	expect(listCount()).toBe("3");
+	expect(countOf("unread")).toBe("3");
+	expect(countOf("To read")).toBe("1");
+	expect(word("To read").disabled).toBe(false);
+	expect(document.activeElement).toBe(word("unread"));
+
+	delete marks.b;
+	page.search.refresh();
+	expect(word("To read").disabled).toBe(true);
+
+	blank("subject").click();
+	const box = document.querySelector<HTMLInputElement>(".search__box");
+	if (box === null) throw new Error("no search box");
+	box.value = "ethics";
+	box.dispatchEvent(new Event("input"));
+	page.search.refresh();
+	expect(document.activeElement).toBe(box);
+	expect(document.querySelector<HTMLInputElement>(".search__box")?.value).toBe(
+		"ethics",
+	);
+	expect(labels()).toEqual(["Ethics of AI"]);
+});
 async function openOwnerPage(entries: ReturnType<typeof paperEntry>[]) {
 	vi.useFakeTimers({ toFake: ["Date"] });
 	vi.setSystemTime(new Date("2026-09-27T05:00:00Z"));
@@ -609,6 +835,62 @@ test("a paper OpenAlex has not classified yet reads Topics (OpenAlex): none yet,
 	pick("subject", "no topic yet");
 	expect(sentenceText()).toContain("about no topic yet");
 	expect(shownIds()).toEqual(["arxiv:2609.00002"]);
+});
+test("subject buttons change aria-pressed only where it changes", async () => {
+	await openOwnerPage([
+		paperEntry(
+			"2609.00001",
+			"P1",
+			openalex("Adversarial Robustness", ["jailbreak detection", "monitoring"]),
+		),
+		paperEntry(
+			"2609.00002",
+			"P2",
+			openalex("Ethics of AI", ["jailbreak detection"]),
+		),
+		paperEntry("2609.00003", "P3", openalex("Adversarial Robustness")),
+	]);
+	const digests = document.getElementById("digests");
+	if (digests === null) throw new Error("no digests");
+	const buttons = [...digests.querySelectorAll<HTMLElement>("[data-subject]")];
+	const name = (button: Element) =>
+		`${button.closest("article")?.id} ${button.textContent}`;
+	const pressed = () => buttons.map((one) => one.getAttribute("aria-pressed"));
+	// Touched and flipped buttons
+	function press(button: HTMLElement) {
+		const before = pressed();
+		const observer = new MutationObserver(() => {});
+		observer.observe(digests as HTMLElement, {
+			subtree: true,
+			attributes: true,
+			attributeFilter: ["aria-pressed"],
+		});
+		button.click();
+		const touched = observer.takeRecords().map((record) => record.target);
+		observer.disconnect();
+		const after = pressed();
+		const flipped = buttons.filter((_, i) => before[i] !== after[i]);
+		return {
+			touched: [...new Set(touched)].map((one) => name(one as Element)).sort(),
+			flipped: flipped.map(name).sort(),
+		};
+	}
+
+	const first = press(subjectButton("arxiv:2609.00002", "jailbreak detection"));
+	expect(first.flipped).toEqual([
+		"arxiv:2609.00001 jailbreak detection",
+		"arxiv:2609.00002 jailbreak detection",
+	]);
+	expect(first.touched).toEqual(first.flipped);
+
+	const second = press(
+		subjectButton("arxiv:2609.00001", "Adversarial Robustness"),
+	);
+	expect(second.flipped).toEqual([
+		"arxiv:2609.00001 Adversarial Robustness",
+		"arxiv:2609.00003 Adversarial Robustness",
+	]);
+	expect(second.touched).toEqual(second.flipped);
 });
 test("on a wide window the choices open beside the sidebar, so the sentence and its count stay in view", () => {
 	vi.stubGlobal("innerWidth", 1280);
