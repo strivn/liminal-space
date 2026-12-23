@@ -222,6 +222,14 @@ test("a year of older entries doesn't raise the rows a call reads", async () => 
 	assert.equal(after, before);
 });
 
+test("news in the days asked for doesn't raise the rows a call reads", async () => {
+	await fillDays(0, 13);
+	const before = rowsRead((await call({ days: 14 })).costs);
+	for (let k = 0; k < 20; k++) await addEntry("2026-12-20", "news", null);
+	const after = rowsRead((await call({ days: 14 })).costs);
+	assert.equal(after, before);
+});
+
 test("84 full days answer in under 8 KB", async () => {
 	await fillDays(0, 83);
 	const { body } = await call({ days: 84 });
