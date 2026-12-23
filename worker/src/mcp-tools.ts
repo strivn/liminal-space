@@ -41,6 +41,7 @@ type Tool = {
 	name: string;
 	description: string;
 	inputSchema: JsonObject;
+	annotations?: { readOnlyHint: boolean };
 	run: (args: JsonObject, context: ToolContext) => Promise<ToolAnswer>;
 };
 
@@ -602,6 +603,7 @@ const searchTool: Tool = {
 		required: ["query"],
 		additionalProperties: false,
 	},
+	annotations: { readOnlyHint: true },
 	run: search,
 };
 
@@ -711,6 +713,7 @@ const getDigestTool: Tool = {
 		},
 		additionalProperties: false,
 	},
+	annotations: { readOnlyHint: true },
 	run: getDigest,
 };
 

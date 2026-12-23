@@ -194,6 +194,7 @@ export async function answerMcp(
 			name: tool.name,
 			description: tool.description,
 			inputSchema: tool.inputSchema,
+			annotations: tool.annotations,
 		}));
 		return rpcResult(id, { tools: listed });
 	}
