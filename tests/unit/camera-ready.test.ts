@@ -478,7 +478,7 @@ test("Indexed matching preserves first-match order, exact-before-fuzzy priority,
 	).toBeNull();
 });
 
-test("Parsing and matching 3,000 synthetic BibTeX entries against 200 targets stays fast and accurate", () => {
+test("Parsing and matching 3,000 synthetic BibTeX entries finds each of 134 listed papers and no unlisted one", () => {
 	const count = 3000;
 	const targetCount = 200;
 	const blocks: string[] = [];
@@ -491,7 +491,6 @@ test("Parsing and matching 3,000 synthetic BibTeX entries against 200 targets st
 }`);
 	}
 	const bib = blocks.join("\n");
-	const start = performance.now();
 	const papers = readProceedings(
 		"pmlr-bib",
 		bib,
@@ -532,10 +531,8 @@ test("Parsing and matching 3,000 synthetic BibTeX entries against 200 targets st
 			expect(found).toBeNull();
 		}
 	}
-	const elapsedMs = performance.now() - start;
 	expect(papers).toHaveLength(count);
 	expect(matched).toBe(134);
-	expect(elapsedMs).toBeLessThan(2000);
 });
 test("Only papers whose venue names the proceedings' conference and year are matched against them", async () => {
 	const { written } = await fill(

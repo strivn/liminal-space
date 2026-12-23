@@ -10,6 +10,7 @@ import type { Pool } from "../plan/pool.ts";
 import { topicsOf } from "../plan/pool.ts";
 import {
 	matchWords,
+	mostMissingWords,
 	normaliseTitle,
 	wordSetsMatch,
 } from "../plan/title-match.ts";
@@ -166,7 +167,7 @@ export function matchProceedings(
 		}
 		const words = matchWords(name);
 		if (words.size === 0) continue;
-		const limit = Math.floor((2 * words.size) / 11) + 1;
+		const limit = mostMissingWords(words.size) + 1;
 		const buckets = [...words]
 			.map((token) => index.byToken.get(token))
 			.sort((a, b) => (a?.length ?? 0) - (b?.length ?? 0))

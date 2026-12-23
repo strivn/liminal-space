@@ -157,6 +157,12 @@ export function wordSetsMatch(a: Set<string>, b: Set<string>): boolean {
 	return (2 * shared) / (a.size + b.size) >= TITLE_MATCH;
 }
 
+// Words a match can lack
+export function mostMissingWords(size: number): number {
+	const share = (2 - 2 * TITLE_MATCH) / (2 - TITLE_MATCH);
+	return Math.floor(share * size + 1e-9);
+}
+
 export function titlesMatch(listed: string, other: string): boolean {
 	return wordSetsMatch(matchWords(listed), matchWords(other));
 }
