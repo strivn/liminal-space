@@ -245,17 +245,20 @@ describe("a takeaway change reads only the rows it touches", () => {
 		],
 	];
 	for (const [name, build] of changes) {
-		test(`a page that ${name} reads at most 5 database rows among 2,000 takeaways`, async () => {
+		test(`a page that ${name} reads at most 5 database rows among 2,000 takeaways, in one query`, async () => {
 			await fillTakeaways();
 			let rowsRead = 0;
+			let queries = 0;
 			await store.saveTakeaway(
 				worker.db,
 				checks.takeawayChangeOf(build()),
 				(cost) => {
 					rowsRead += cost.rowsRead;
+					queries += 1;
 				},
 			);
 			assert.ok(rowsRead <= 5, `read ${rowsRead} rows`);
+			assert.equal(queries, 1);
 		});
 	}
 

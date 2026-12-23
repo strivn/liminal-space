@@ -68,8 +68,7 @@ export type FeedbackChange = {
 };
 export type Standout = { date: string | null; note: string };
 export type StandoutChange =
-	| { id: string; marked: boolean; date: string }
-	| { id: string; note: string };
+	{ id: string; marked: boolean; date: string } | { id: string; note: string };
 export type PushSubscriptionChange = {
 	endpoint: string;
 	keys: { p256dh: string; auth: string };
@@ -77,8 +76,7 @@ export type PushSubscriptionChange = {
 export type PushKeyAnswer = { publicKey: string };
 
 export type TakeawayChange =
-	| { entryId: string; save: PageTakeaway }
-	| { entryId: string; delete: string };
+	{ entryId: string; save: PageTakeaway } | { entryId: string; delete: string };
 export type PageTakeaway = Omit<Takeaway, "source">;
 export type CommentsChange = {
 	entryId: string;

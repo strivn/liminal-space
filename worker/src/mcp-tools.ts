@@ -24,6 +24,7 @@ import {
 } from "../../shared/paper-claim.ts";
 import { countOne, type QueryCost, runBatch } from "./d1.ts";
 import type { Env, RequestLog } from "./env.ts";
+import { daysBefore, jakartaToday } from "./logs.ts";
 import { notesFor } from "./owner/notes.ts";
 import { proposeTakeaway as saveProposedTakeaway } from "./owner/store.ts";
 import { enqueue, QueueFull } from "./requests.ts";
@@ -41,6 +42,7 @@ type Tool = {
 	name: string;
 	description: string;
 	inputSchema: JsonObject;
+	annotations?: { readOnlyHint: boolean };
 	run: (args: JsonObject, context: ToolContext) => Promise<ToolAnswer>;
 };
 
@@ -63,6 +65,8 @@ const SEARCH_SHOWN = 20;
 const SEARCH_CUT = 300;
 const SEARCH_AUTHORS = 20;
 const MAX_DIGEST_BYTES = 60 * 1024;
+const MAX_READING_DAYS = 84;
+const DEFAULT_READING_DAYS = 14;
 
 type EntryRow = { id: string; date: string; json: string };
 
@@ -488,6 +492,10 @@ function shortened(entry: JsonObject, date: string): JsonObject {
 	return copy;
 }
 
+function ftsPhrase(word: string): string {
+	return `"${word.replace(/"/g, '""')}"`;
+}
+
 async function search(
 	args: JsonObject,
 	context: ToolContext,
@@ -503,7 +511,10 @@ async function search(
 			isError: true,
 		};
 	}
-	const words = query.split(/\s+/).filter((word) => word !== "");
+	const words = query
+		.replaceAll("\0", " ")
+		.split(/\s+/)
+		.filter((word) => word !== "");
 	if (words.length === 0) {
 		return { text: "Give at least one word to search for.", isError: true };
 	}
@@ -526,22 +537,49 @@ async function search(
 	}
 
 	const clauses: string[] = [];
-	for (let k = 1; k <= words.length; k++) {
-		const fields = SEARCH_FIELDS.map(
-			(field) => `json_extract(json, '$.${field}') LIKE ?${k} ESCAPE '\\'`,
-		);
-		const comments =
-			"id IN (SELECT t.entry_id FROM comments c JOIN threads t ON t.id = c.thread_id " +
-			`WHERE c.text LIKE ?${k} ESCAPE '\\')`;
-		const takeaways = `id IN (SELECT entry_id FROM takeaways WHERE takeaway LIKE ?${k} ESCAPE '\\')`;
-		clauses.push(`(${fields.join(" OR ")} OR ${comments} OR ${takeaways})`);
+	const bindings: string[] = [];
+	for (let k = 0; k < words.length; k++) {
+		const word = words[k];
+		const pattern = patterns[k];
+		if (word === undefined || pattern === undefined) {
+			continue;
+		}
+		const param = k + 1;
+		if (Array.from(word).length >= 3) {
+			bindings.push(ftsPhrase(word));
+			const comments =
+				"SELECT e.seq FROM comments_fts " +
+				"JOIN comments c ON c.rowid = comments_fts.rowid " +
+				"JOIN threads t ON t.id = c.thread_id " +
+				"JOIN entries e ON e.id = t.entry_id " +
+				`WHERE comments_fts MATCH ?${param}`;
+			const takeaways =
+				"SELECT e.seq FROM takeaways_fts " +
+				"JOIN takeaways tk ON tk.rowid = takeaways_fts.rowid " +
+				"JOIN entries e ON e.id = tk.entry_id " +
+				`WHERE takeaways_fts MATCH ?${param}`;
+			clauses.push(
+				`seq IN (SELECT rowid FROM entries_fts WHERE entries_fts MATCH ?${param} UNION ALL ${comments} UNION ALL ${takeaways})`,
+			);
+		} else {
+			bindings.push(pattern);
+			const fields = SEARCH_FIELDS.map(
+				(field) =>
+					`json_extract(json, '$.${field}') LIKE ?${param} ESCAPE '\\'`,
+			);
+			const comments =
+				"id IN (SELECT t.entry_id FROM comments c JOIN threads t ON t.id = c.thread_id " +
+				`WHERE c.text LIKE ?${param} ESCAPE '\\')`;
+			const takeaways = `id IN (SELECT entry_id FROM takeaways WHERE takeaway LIKE ?${param} ESCAPE '\\')`;
+			clauses.push(`(${fields.join(" OR ")} OR ${comments} OR ${takeaways})`);
+		}
 	}
 	const sql =
 		`SELECT id, date, json FROM entries WHERE ${clauses.join(" AND ")} ` +
 		`ORDER BY seq DESC LIMIT ${SEARCH_SHOWN + 1}`;
 	const answer = await countOne(
 		env.DB.prepare(sql)
-			.bind(...patterns)
+			.bind(...bindings)
 			.all<EntryRow>(),
 		count,
 	);
@@ -602,6 +640,7 @@ const searchTool: Tool = {
 		required: ["query"],
 		additionalProperties: false,
 	},
+	annotations: { readOnlyHint: true },
 	run: search,
 };
 
@@ -711,7 +750,75 @@ const getDigestTool: Tool = {
 		},
 		additionalProperties: false,
 	},
+	annotations: { readOnlyHint: true },
 	run: getDigest,
+};
+
+async function getReadingDays(
+	args: JsonObject,
+	context: ToolContext,
+): Promise<ToolAnswer> {
+	const { env, count } = context;
+	const days = args.days === undefined ? DEFAULT_READING_DAYS : args.days;
+	if (
+		typeof days !== "number" ||
+		!Number.isInteger(days) ||
+		days < 1 ||
+		days > MAX_READING_DAYS
+	) {
+		throw new BadParams(
+			`days must be a whole number from 1 to ${MAX_READING_DAYS}`,
+		);
+	}
+	const today = jakartaToday();
+	const [counted, newest] = await runBatch(
+		env.DB,
+		[
+			env.DB.prepare(
+				"SELECT e.date, COUNT(*) AS papers, " +
+					"COALESCE(SUM(r.depth IN ('abstract', 'paper')), 0) AS read, " +
+					"COALESCE(SUM(r.depth = 'paper'), 0) AS full " +
+					"FROM entries e LEFT JOIN read_state r ON r.entry_id = e.id " +
+					"WHERE e.date BETWEEN ?1 AND ?2 AND json_extract(e.json, '$.type') = 'paper' " +
+					"GROUP BY e.date ORDER BY e.date",
+			).bind(daysBefore(today, days - 1), today),
+			env.DB.prepare("SELECT MAX(date) AS latest FROM entries"),
+		],
+		count,
+	);
+	return {
+		text: JSON.stringify({
+			today: today,
+			latest: newest?.results[0]?.latest ?? null,
+			days: counted?.results ?? [],
+		}),
+		isError: false,
+	};
+}
+
+const getReadingDaysTool: Tool = {
+	name: "get_reading_days",
+	description:
+		"How many papers of each recent digest the user has read so far, as JSON: today (the date in Jakarta), latest " +
+		"(the newest digest's date, or null) and days, oldest first, each with date (the digest's, not the day of " +
+		"reading), papers (that digest's papers, news left out), read (those read, the abstract or in full) and full " +
+		"(those read in full). A day without papers is left out. Made for a widget or a chart; get_digest gives a " +
+		"day's papers themselves.",
+	inputSchema: {
+		type: "object",
+		properties: {
+			days: {
+				type: "integer",
+				minimum: 1,
+				maximum: MAX_READING_DAYS,
+				default: DEFAULT_READING_DAYS,
+				description: "how many days to count, today included",
+			},
+		},
+		additionalProperties: false,
+	},
+	annotations: { readOnlyHint: true },
+	run: getReadingDays,
 };
 
 async function proposeTakeaway(
@@ -812,5 +919,6 @@ export const TOOLS: Tool[] = [
 	addLinksTool,
 	searchTool,
 	getDigestTool,
+	getReadingDaysTool,
 	proposeTakeawayTool,
 ];

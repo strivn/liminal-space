@@ -136,28 +136,48 @@ const sentIds = (pushes: Push[]) =>
 
 type Hosted = { index: unknown; months: Record<string, unknown> };
 
-async function dataSite(files: Hosted | number) {
+async function dataSite(files: Hosted | number, delayMs = 0) {
 	const asked: string[] = [];
+	let monthInFlight = 0;
+	const stats = { peakMonthInFlight: 0 };
 	const base = await serve((incoming, out) => {
-		asked.push(incoming.url as string);
-		if (typeof files === "number") {
-			out.writeHead(files);
+		const url = incoming.url as string;
+		asked.push(url);
+		const isMonth = url.startsWith("/data/months/");
+		if (isMonth) {
+			monthInFlight += 1;
+			if (monthInFlight > stats.peakMonthInFlight) {
+				stats.peakMonthInFlight = monthInFlight;
+			}
+		}
+		const respond = () => {
+			if (isMonth) {
+				monthInFlight -= 1;
+			}
+			if (typeof files === "number") {
+				out.writeHead(files);
+				out.end();
+				return;
+			}
+			if (url === "/data/index.json") {
+				out.end(JSON.stringify(files.index));
+				return;
+			}
+			const name = url.replace("/data/", "");
+			if (name in files.months) {
+				out.end(JSON.stringify(files.months[name]));
+				return;
+			}
+			out.writeHead(404);
 			out.end();
-			return;
+		};
+		if (delayMs > 0) {
+			setTimeout(respond, delayMs);
+		} else {
+			respond();
 		}
-		if (incoming.url === "/data/index.json") {
-			out.end(JSON.stringify(files.index));
-			return;
-		}
-		const name = (incoming.url as string).replace("/data/", "");
-		if (name in files.months) {
-			out.end(JSON.stringify(files.months[name]));
-			return;
-		}
-		out.writeHead(404);
-		out.end();
 	});
-	return { url: base, asked: asked };
+	return { url: base, asked: asked, stats: stats };
 }
 
 function hostedOf(
@@ -182,47 +202,88 @@ type Asked = {
 	sql: string;
 };
 
-async function d1(database: Database, failWith?: number) {
+async function d1(database: Database, failWith?: number, delayMs = 0) {
 	const asked: Asked[] = [];
+	let monthInFlight = 0;
+	let topLevelInFlight = 0;
+	const stats = {
+		peakMonthInFlight: 0,
+		peakTopLevelInFlight: 0,
+	};
 	const base = await serve((incoming, out) => {
 		const chunks: Buffer[] = [];
 		incoming.on("data", (chunk: Buffer) => chunks.push(chunk));
 		incoming.on("end", () => {
 			const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+			const sql = String(body.sql);
 			asked.push({
 				path: incoming.url as string,
 				authorization: incoming.headers.authorization,
-				sql: body.sql,
+				sql: sql,
 			});
-			if (failWith !== undefined) {
-				out.writeHead(failWith);
-				out.end();
-				return;
+			const isMonth = sql.includes("date >= ? AND date < ?");
+			const isTopLevel =
+				sql.includes("MIN(date)") ||
+				sql.includes("FROM read_state") ||
+				sql.includes("FROM feedback") ||
+				sql.includes("FROM standouts");
+			if (isMonth) {
+				monthInFlight += 1;
+				if (monthInFlight > stats.peakMonthInFlight) {
+					stats.peakMonthInFlight = monthInFlight;
+				}
 			}
-			let rows: unknown[] = [];
-			const dates = database.entries.map((entry) => entry.date).sort();
-			if (body.sql.includes("MIN(date)")) {
-				rows = [{ date: dates[0] }];
-			} else if (body.sql.includes("MAX(date)")) {
-				rows = [{ date: dates.at(-1) }];
-			} else if (body.sql.includes("date >= ? AND date < ?")) {
-				rows = database.entries.filter(
-					(entry) =>
-						entry.date >= `${body.params[0]}-01` &&
-						entry.date < `${body.params[1]}-01`,
-				);
-			} else if (body.sql.includes("FROM read_state")) {
-				rows = (database.reads || []).map((id) => ({ entry_id: id }));
-			} else if (body.sql.includes("WHERE date = ?")) {
-				rows = database.entries.filter(
-					(entry) => entry.date === body.params[0],
-				);
+			if (isTopLevel) {
+				topLevelInFlight += 1;
+				if (topLevelInFlight > stats.peakTopLevelInFlight) {
+					stats.peakTopLevelInFlight = topLevelInFlight;
+				}
 			}
-			out.writeHead(200, { "content-type": "application/json" });
-			out.end(JSON.stringify({ success: true, result: [{ results: rows }] }));
+			const respond = () => {
+				if (isMonth) {
+					monthInFlight -= 1;
+				}
+				if (isTopLevel) {
+					topLevelInFlight -= 1;
+				}
+				if (failWith !== undefined) {
+					out.writeHead(failWith);
+					out.end();
+					return;
+				}
+				let rows: unknown[] = [];
+				const dates = database.entries.map((entry) => entry.date).sort();
+				if (sql.includes("MIN(date)") && sql.includes("MAX(date)")) {
+					rows = [
+						{
+							first_date: dates[0] ?? null,
+							last_date: dates.at(-1) ?? null,
+						},
+					];
+				} else if (isMonth) {
+					rows = database.entries.filter(
+						(entry) =>
+							entry.date >= `${body.params[0]}-01` &&
+							entry.date < `${body.params[1]}-01`,
+					);
+				} else if (sql.includes("FROM read_state")) {
+					rows = (database.reads || []).map((id) => ({ entry_id: id }));
+				} else if (sql.includes("WHERE date = ?")) {
+					rows = database.entries.filter(
+						(entry) => entry.date === body.params[0],
+					);
+				}
+				out.writeHead(200, { "content-type": "application/json" });
+				out.end(JSON.stringify({ success: true, result: [{ results: rows }] }));
+			};
+			if (delayMs > 0) {
+				setTimeout(respond, delayMs);
+			} else {
+				respond();
+			}
 		});
 	});
-	return { base: base, asked: asked };
+	return { base: base, asked: asked, stats: stats };
 }
 
 const row = (entry: Record<string, unknown>, date: string) => ({
@@ -509,6 +570,19 @@ const SCENARIOS: Record<string, Scenario> = {
 				index: { months: { "2026-10": "http://127.0.0.1:1/x.json" } },
 				months: {},
 			},
+			"a valid month followed by an invalid month path": {
+				index: {
+					months: {
+						"2026-09": "months/2026-09.abc.json",
+						"2026-10": "months/../../secret.json",
+					},
+				},
+				months: {
+					"months/2026-09.abc.json": {
+						lines: [{ date: "2026-09-30", entries: [paper(1)] }],
+					},
+				},
+			},
 			"a month file of the wrong shape": {
 				index: { months: { "2026-10": "months/2026-10.abc.json" } },
 				months: {
@@ -787,6 +861,7 @@ describe("pull", () => {
 		"a month file that leaves the data folder",
 		"a month file outside months/",
 		"a month file given as an address",
+		"a valid month followed by an invalid month path",
 		"a month file of the wrong shape",
 	])(
 		"security: an index with %s is refused, that file is never requested, and nothing is written",
@@ -803,6 +878,33 @@ describe("pull", () => {
 			}
 		},
 	);
+
+	test("pull fetches archive months in bounded batches of at most 8 and keeps chronological order", async () => {
+		const dir = folderFor();
+		const months: Record<string, { date: string; entries: unknown[] }[]> = {};
+		let expected = "";
+		for (let m = 1; m <= 12; m++) {
+			const month = `2026-${String(m).padStart(2, "0")}`;
+			const date = `${month}-15`;
+			const entry = paper(m);
+			months[month] = [{ date: date, entries: [entry] }];
+			expected += line(date, [entry]);
+		}
+		const delayMs = 80;
+		const site = await dataSite(hostedOf(months), delayMs);
+		const file = join(dir, "digests.js");
+		const result = await sync(dir, ["pull", file], {
+			LIMINAL_URL: site.url,
+			ACCESS_SYNC_ID: undefined,
+			ACCESS_SYNC_SECRET: undefined,
+		});
+
+		expect(result.code).toBe(0);
+		expect(result.stdout).toBe("pulled 12 entries over 12 days\n");
+		expect(readFileSync(file, "utf8")).toBe(expected);
+		expect(site.stats.peakMonthInFlight).toBeGreaterThan(1);
+		expect(site.stats.peakMonthInFlight).toBeLessThanOrEqual(8);
+	});
 });
 
 describe("pull --database and count --database", () => {
@@ -821,6 +923,73 @@ describe("pull --database and count --database", () => {
 			);
 			expect(asked.authorization).toBe("Bearer api-token-1");
 		}
+		expect(
+			o.asked.filter(
+				(asked: Asked) =>
+					asked.sql.includes("MIN(date)") || asked.sql.includes("MAX(date)"),
+			),
+		).toHaveLength(1);
+	});
+
+	test("pull --database handles an empty entries table cleanly with a single min/max query", async () => {
+		const dir = folderFor();
+		const stand = await d1({ entries: [], reads: [] });
+		const file = join(dir, "digests.js");
+		const result = await sync(dir, ["pull", "--database", file], {
+			...DATABASE_ENV,
+			CLOUDFLARE_API_BASE: stand.base,
+		});
+		expect(result.code).toBe(0);
+		expect(result.stdout).toBe("pulled 0 entries over 0 days\n");
+		expect(readFileSync(file, "utf8")).toBe("");
+		expect(
+			stand.asked.filter(
+				(asked) =>
+					asked.sql.includes("MIN(date)") || asked.sql.includes("MAX(date)"),
+			),
+		).toHaveLength(1);
+		expect(
+			stand.asked.filter((asked) =>
+				asked.sql.includes("date >= ? AND date < ?"),
+			),
+		).toHaveLength(0);
+	});
+
+	test("pull --database parallelizes top-level reads and monthly queries in bounded batches of at most 8", async () => {
+		const dir = folderFor();
+		const entries: { id: string; date: string; json: string }[] = [];
+		let expected = "";
+		for (let m = 1; m <= 12; m++) {
+			const date = `2026-${String(m).padStart(2, "0")}-15`;
+			const first = paper(m * 10 + 1);
+			const second = paper(m * 10 + 2);
+			entries.push(row(first, date), row(second, date));
+			expected += line(date, [first, second]);
+		}
+		const delayMs = 80;
+		const stand = await d1(
+			{ entries: entries, reads: ["arxiv:2610.00011"] },
+			undefined,
+			delayMs,
+		);
+		const file = join(dir, "digests.js");
+		const result = await sync(dir, ["pull", "--database", file], {
+			...DATABASE_ENV,
+			CLOUDFLARE_API_BASE: stand.base,
+		});
+
+		expect(result.code).toBe(0);
+		expect(result.stdout).toBe("pulled 24 entries over 12 days\n");
+		expect(readFileSync(file, "utf8")).toBe(expected);
+		expect(
+			stand.asked.filter(
+				(asked) =>
+					asked.sql.includes("MIN(date)") || asked.sql.includes("MAX(date)"),
+			),
+		).toHaveLength(1);
+		expect(stand.stats.peakTopLevelInFlight).toBeGreaterThan(1);
+		expect(stand.stats.peakMonthInFlight).toBeGreaterThan(1);
+		expect(stand.stats.peakMonthInFlight).toBeLessThanOrEqual(8);
 	});
 
 	test("a missing Cloudflare variable is named before any request, and a wrong count command line prints the usage line", () => {

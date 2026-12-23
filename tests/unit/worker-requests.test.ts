@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import type { DatabaseSync } from "node:sqlite";
-import { afterAll, beforeAll, test } from "vitest";
+import { afterAll, beforeAll, test, vi } from "vitest";
 import {
 	type Access,
 	migratedDatabase,
@@ -29,6 +29,7 @@ type RequestsModule = {
 		db: unknown,
 		count: () => void,
 	): Promise<{ requests: { id: string }[] }>;
+	retryAdds(cron: string, env: unknown): Promise<void>;
 	answerQueued(
 		request: Request,
 		env: unknown,
@@ -255,3 +256,27 @@ test("finished add requests older than 30 days are deleted when a new one is que
 		.map((row) => row.id);
 	assert.deepEqual(ids.sort(), ["old-queued", "recent-done", added.id].sort());
 });
+
+const minutesAgo = (minutes: number) =>
+	new Date(Date.now() - minutes * 60_000).toISOString();
+
+for (const [what, status, minutes, starts] of [
+	["a queued request", "queued", 1, true],
+	["a request running for over 30 minutes", "running", 31, true],
+	["a request running for under 30 minutes", "running", 29, false],
+	["a finished request", "done", 60, false],
+] as const) {
+	test(`the 15-minute check asks the database once, and ${what} ${starts ? "starts" : "doesn't start"} the add run`, async () => {
+		const { sqlite, env } = site();
+		insert(sqlite, "r1", status, minutesAgo(minutes));
+		const lines = vi.spyOn(console, "log").mockImplementation(() => {});
+		try {
+			await requests.retryAdds("*/15 * * * *", env);
+			const log = JSON.parse(String(lines.mock.calls[0]?.[0]));
+			assert.equal(log.queued, starts);
+			assert.equal(log.queries, 1);
+		} finally {
+			lines.mockRestore();
+		}
+	});
+}

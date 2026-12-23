@@ -143,19 +143,31 @@ export function normaliseTitle(title: string): string {
 		.trim();
 }
 
-export function titlesMatch(listed: string, other: string): boolean {
-	const a = matchWords(listed);
-	const b = matchWords(other);
+export function wordSetsMatch(a: Set<string>, b: Set<string>): boolean {
+	if (a.size === 0 || b.size === 0) {
+		return false;
+	}
+	const [small, big] = a.size <= b.size ? [a, b] : [b, a];
 	let shared = 0;
-	for (const word of a) {
-		if (b.has(word)) {
+	for (const word of small) {
+		if (big.has(word)) {
 			shared += 1;
 		}
 	}
 	return (2 * shared) / (a.size + b.size) >= TITLE_MATCH;
 }
 
-function matchWords(title: string) {
+// Words a match can lack
+export function mostMissingWords(size: number): number {
+	const share = (2 - 2 * TITLE_MATCH) / (2 - TITLE_MATCH);
+	return Math.floor(share * size + 1e-9);
+}
+
+export function titlesMatch(listed: string, other: string): boolean {
+	return wordSetsMatch(matchWords(listed), matchWords(other));
+}
+
+export function matchWords(title: string): Set<string> {
 	const text = title
 		.normalize("NFKC")
 		.replace(/[$_{}\\^]/g, "")

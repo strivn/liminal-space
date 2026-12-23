@@ -70,12 +70,7 @@ export async function postChange(route: string, body: string) {
 }
 
 export type OwnerRoute =
-	| "read"
-	| "tags"
-	| "feedback"
-	| "comments"
-	| "takeaways"
-	| "standouts";
+	"read" | "tags" | "feedback" | "comments" | "takeaways" | "standouts";
 export type Sender = {
 	send: (
 		route: OwnerRoute,
