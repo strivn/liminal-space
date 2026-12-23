@@ -248,7 +248,7 @@ type IndexedPublishedPaper = {
 	authorWords: Set<string>;
 };
 
-export type PublishedIndex = {
+type PublishedIndex = {
 	exactByTitle: Map<string, IndexedPublishedPaper[]>;
 	byAuthorWord: Map<string, IndexedPublishedPaper[]>;
 };

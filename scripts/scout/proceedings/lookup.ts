@@ -111,7 +111,7 @@ type IndexedEntry = {
 	titleWords: Set<string>;
 };
 
-export type ProceedingsIndex = {
+type ProceedingsIndex = {
 	size: number;
 	exactByTitle: Map<string, IndexedEntry[]>;
 	byToken: Map<string, IndexedEntry[]>;
