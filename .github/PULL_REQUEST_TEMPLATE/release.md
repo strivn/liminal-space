@@ -12,7 +12,8 @@ Rules for this description:
   "#n <what it does>". A PR outside any stack is its own bullet at the stack's level.
 - Never write an @ followed by a name, such as a model or a scenario tag: GitHub notifies that account.
 - Leave out which secrets exist and what the merge runs.
-- Security Review: low findings count as no issues. Describe each medium or high finding and the PR that fixes it.
+- Security Review: name the check that ran, such as `/security-review`, never the model. Say which PRs it covered.
+  Low findings count as no issues. Describe each medium or high finding and the PR that fixes it.
 -->
 
 # Features
@@ -43,4 +44,4 @@ Rules for this description:
 
 # Security Review
 
-Opus reviewed every change in this release and found no issues.
+`/security-review` covered every change in this release and found no issues.
