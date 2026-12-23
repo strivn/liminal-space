@@ -1315,6 +1315,15 @@ test("search treats FTS5 operators, double quotes and mixed short-plus-long word
 	assert.equal(mixed.includes("Safety without short tag"), false);
 });
 
+test("a NUL character in a search separates words instead of failing", async () => {
+	const { db, env } = siteWith();
+	seed(db, "2026-10-20", aPaper("Safety and Alignment"));
+	const found = textOf(
+		await callTool("search", { query: "safety\0alignment\0" }, env),
+	);
+	assert.ok(found.includes("Safety and Alignment"), found);
+});
+
 test("multi-word 3+ character search uses FTS5 virtual tables without full table scans", async () => {
 	const { db, env } = siteWith();
 	seed(db, "2026-10-20", aPaper("Chain of Thought Monitorability"));

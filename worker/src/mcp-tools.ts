@@ -511,7 +511,10 @@ async function search(
 			isError: true,
 		};
 	}
-	const words = query.split(/\s+/).filter((word) => word !== "");
+	const words = query
+		.replaceAll("\0", " ")
+		.split(/\s+/)
+		.filter((word) => word !== "");
 	if (words.length === 0) {
 		return { text: "Give at least one word to search for.", isError: true };
 	}
