@@ -61,7 +61,7 @@ export function jsonErrorPosition(error: unknown) {
 	};
 }
 
-export function parseLine(line: string): unknown {
+function parseLine(line: string): unknown {
 	const match = line.match(/^digest\(([\s\S]*)\);?\s*$/);
 	if (match === null || match[1] === undefined) {
 		throw new Error("doesn't load");

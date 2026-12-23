@@ -1,0 +1,527 @@
+{
+	"status": "ok",
+	"message-type": "work",
+	"message-version": "1.0.0",
+	"message": {
+		"indexed": {
+			"date-parts": [[2026, 12, 16]],
+			"date-time": "2026-12-16T01:02:40Z",
+			"timestamp": 1797382960991,
+			"version": "4.11.3"
+		},
+		"reference-count": 34,
+		"publisher": "The Royal Society",
+		"issue": "2085",
+		"license": [
+			{
+				"start": {
+					"date-parts": [[2026, 12, 16]],
+					"date-time": "2026-12-16T00:00:00Z",
+					"timestamp": 1797379200000
+				},
+				"content-version": "vor",
+				"delay-in-days": 0,
+				"URL": "https:\/\/creativecommons.org\/licenses\/by\/4.0\/"
+			}
+		],
+		"funder": [
+			{
+				"DOI": "10.13039\/501100000038",
+				"name": "Natural Sciences and Engineering Research Council of Canada",
+				"doi-asserted-by": "publisher",
+				"id": [
+					{
+						"id": "10.13039\/501100000038",
+						"id-type": "DOI",
+						"asserted-by": "publisher"
+					}
+				]
+			}
+		],
+		"content-domain": { "domain": [], "crossmark-restriction": false },
+		"short-container-title": [],
+		"published-print": { "date-parts": [[2026, 12, 16]] },
+		"abstract": "<jats:title>Abstract<\/jats:title>\n                  <jats:p>Skin is rarely used for gas exchange in mammals owing to high mass-specific metabolic rates, low surface area-to-volume ratios and limited skin permeability. However, naked mole-rats (NMR; Heterocephalus glaber) are hairless, have a low mass-specific metabolic rate and are exceptionally hypoxia-tolerant\u2014traits that may permit a greater use of cutaneous gas exchange. We tested whether: (i) NMRs exhibit significant (&amp;gt;1%) cutaneous O2 and CO2 exchange; (ii) cutaneous exchange declines with development; and (iii) environmental hypoxia or hypercarbia alters reliance on cutaneous versus pulmonary pathways. Using dual-chamber respirometry, we simultaneously measured skin and pulmonary gas exchange in newborn, juvenile and adult NMRs under normoxia (21% O2; 0.03% CO2), hypoxia (8% O2; 0.03% CO2) and hypercarbia (21% O2; 10% CO2). Under normoxia, cutaneous CO2 exchange accounted for 5.3 \u00b1 0.8% of total efflux across all developmental stages, with individual values reaching 18.4%, while cutaneous O2 uptake was limited to newborns, contributing 2.4 \u00b1 0.9% of total O\u2082 uptake, with one individual reaching 23.7%. Cutaneous contributions declined with increasing age and growing body mass, but remained above 1% of total gas exchange in adults\u2014a rare finding among mammals. Under hypoxia or hypercarbia, cutaneous exchange was strongly reduced, consistent with diffusion-gradient limitation. Our results reveal developmentally dynamic cutaneous gas exchange in NMRs, probably enabled by the species's unusually low metabolic demand, tolerance of hypoxia and hypercarbia and permissive integumentary traits, rather than being directly enhanced by hypoxic or hypercarbic conditions.<\/jats:p>",
+		"DOI": "10.1098\/rspb.2026.2014",
+		"type": "journal-article",
+		"created": {
+			"date-parts": [[2026, 12, 16]],
+			"date-time": "2026-12-16T00:29:15Z",
+			"timestamp": 1797380955000
+		},
+		"source": "Crossref",
+		"is-referenced-by-count": 0,
+		"title": ["Skin-breathing in naked mole-rats"],
+		"prefix": "10.1098",
+		"volume": "293",
+		"author": [
+			{
+				"ORCID": "https:\/\/orcid.org\/0000-0002-4391-0712",
+				"authenticated-orcid": false,
+				"given": "Yvonne A.",
+				"family": "Dzal",
+				"sequence": "first",
+				"affiliation": [
+					{
+						"name": "Department of Biology, University of the Fraser Valley 1 , Abbotsford, British Columbia, Canada"
+					}
+				],
+				"role": [{ "vocabulary": "crossref", "role": "author" }]
+			},
+			{
+				"ORCID": "https:\/\/orcid.org\/0000-0001-8206-6836",
+				"authenticated-orcid": false,
+				"given": "Michael A.",
+				"family": "Sackville",
+				"sequence": "additional",
+				"affiliation": [
+					{
+						"name": "Department of Biology, University of Ottawa 2 , Ottawa, Ontario, Canada"
+					}
+				],
+				"role": [{ "vocabulary": "crossref", "role": "author" }]
+			},
+			{
+				"given": "Colin",
+				"family": "Brauner",
+				"sequence": "additional",
+				"affiliation": [
+					{
+						"name": "Department of Zoology, The University of British Columbia 3 , Vancouver, British Columbia, Canada"
+					}
+				],
+				"role": [{ "vocabulary": "crossref", "role": "author" }]
+			},
+			{
+				"given": "William K.",
+				"family": "Milsom",
+				"sequence": "additional",
+				"affiliation": [
+					{
+						"name": "Department of Zoology, The University of British Columbia 3 , Vancouver, British Columbia, Canada"
+					}
+				],
+				"role": [{ "vocabulary": "crossref", "role": "author" }]
+			},
+			{
+				"ORCID": "https:\/\/orcid.org\/0000-0003-4035-9555",
+				"authenticated-orcid": false,
+				"given": "Matthew E.",
+				"family": "Pamenter",
+				"sequence": "additional",
+				"affiliation": [
+					{
+						"name": "Department of Biology, University of Ottawa 2 , Ottawa, Ontario, Canada"
+					}
+				],
+				"role": [{ "vocabulary": "crossref", "role": "author" }]
+			}
+		],
+		"member": "175",
+		"published-online": { "date-parts": [[2026, 12, 16]] },
+		"reference": [
+			{
+				"key": "2026121519290824200_RSPB20262014C1",
+				"doi-asserted-by": "crossref",
+				"first-page": "1",
+				"DOI": "10.1111\/j.1469-185X.1985.tb00416.x",
+				"article-title": "Cutaneous gas exchange in vertebrates: design, patterns, control and implications",
+				"volume": "60",
+				"author": "Feder",
+				"year": "1985",
+				"journal-title": "Biol. Rev."
+			},
+			{
+				"key": "2026121519290824200_RSPB20262014C2",
+				"doi-asserted-by": "crossref",
+				"first-page": "660",
+				"DOI": "10.1038\/17713",
+				"article-title": "Breathing through skin in a newborn mammal",
+				"volume": "397",
+				"author": "Mortola",
+				"year": "1999",
+				"journal-title": "Nature"
+			},
+			{
+				"key": "2026121519290824200_RSPB20262014C3",
+				"doi-asserted-by": "crossref",
+				"first-page": "506",
+				"DOI": "10.1152\/ajplegacy.1968.215.2.506",
+				"article-title": "Cutaneous gas exchange in bats",
+				"volume": "215",
+				"author": "Bretz",
+				"year": "1968",
+				"journal-title": "Am. J. Physiol."
+			},
+			{
+				"key": "2026121519290824200_RSPB20262014C4",
+				"doi-asserted-by": "crossref",
+				"first-page": "687",
+				"DOI": "10.1111\/j.1469-7580.2007.00817.x",
+				"article-title": "The structural design of the bat wing web and its possible role in gas exchange",
+				"volume": "211",
+				"author": "Makanya",
+				"year": "2007",
+				"journal-title": "J. Anat."
+			},
+			{
+				"key": "2026121519290824200_RSPB20262014C5",
+				"doi-asserted-by": "crossref",
+				"first-page": "1434",
+				"DOI": "10.1152\/ajplegacy.1971.220.5.1434",
+				"article-title": "Carbon dioxide elimination across human skin",
+				"volume": "220",
+				"author": "Alkalay",
+				"year": "1971",
+				"journal-title": "Am. J. Physiol."
+			},
+			{
+				"key": "2026121519290824200_RSPB20262014C6",
+				"doi-asserted-by": "crossref",
+				"first-page": "407",
+				"DOI": "10.1086\/515424",
+				"article-title": "Is there a significant gas exchange through the skin of the shrew Crocidura russula monacha?",
+				"volume": "71",
+				"author": "Mover-Lev",
+				"year": "1998",
+				"journal-title": "Physiol. Zool."
+			},
+			{
+				"key": "2026121519290824200_RSPB20262014C7",
+				"doi-asserted-by": "crossref",
+				"first-page": "115",
+				"DOI": "10.1111\/brv.12791",
+				"article-title": "The naked truth: a comprehensive clarification and classification of current \u2018myths\u2019 in naked mole-rat biology",
+				"volume": "97",
+				"author": "Buffenstein",
+				"year": "2022",
+				"journal-title": "Biol. Rev."
+			},
+			{
+				"key": "2026121519290824200_RSPB20262014C8",
+				"first-page": "97",
+				"volume-title": "The biology of the naked mole-rat",
+				"author": "Brett",
+				"year": "1991"
+			},
+			{
+				"key": "2026121519290824200_RSPB20262014C9",
+				"doi-asserted-by": "crossref",
+				"first-page": "jeb196725",
+				"DOI": "10.1242\/jeb.196725",
+				"article-title": "Adaptations to a hypoxic lifestyle in naked mole-rats",
+				"volume": "225",
+				"author": "Pamenter",
+				"year": "2022",
+				"journal-title": "J. Exp. Biol."
+			},
+			{
+				"key": "2026121519290824200_RSPB20262014C10",
+				"doi-asserted-by": "crossref",
+				"first-page": "6801",
+				"DOI": "10.1038\/s41467-021-27170-2",
+				"article-title": "Naked mole-rat brown fat thermogenesis is diminished during hypoxia through a rapid decrease in UCP1",
+				"volume": "12",
+				"author": "Cheng",
+				"year": "2021",
+				"journal-title": "Nat. Commun."
+			},
+			{
+				"key": "2026121519290824200_RSPB20262014C11",
+				"doi-asserted-by": "crossref",
+				"first-page": "307",
+				"DOI": "10.1126\/science.aab3896",
+				"article-title": "Fructose-driven glycolysis supports anoxia resistance in the naked mole-rat",
+				"volume": "356",
+				"author": "Park",
+				"year": "2017",
+				"journal-title": "Science"
+			},
+			{
+				"key": "2026121519290824200_RSPB20262014C12",
+				"doi-asserted-by": "crossref",
+				"first-page": "e13963",
+				"DOI": "10.1111\/apha.13963",
+				"article-title": "Ventilatory responses to hypoxic and hypercapnic environments in naked mole-rats",
+				"volume": "238",
+				"author": "Pamenter",
+				"year": "2023",
+				"journal-title": "Acta Physiol."
+			},
+			{
+				"key": "2026121519290824200_RSPB20262014C13",
+				"first-page": "20141722",
+				"article-title": "Adenosine receptors mediate the hypoxic ventilatory response but not the hypoxic metabolic response in the naked mole rat during acute hypoxia",
+				"volume": "282",
+				"author": "Pamenter",
+				"year": "2015",
+				"journal-title": "Proc. Biol. Sci."
+			},
+			{
+				"key": "2026121519290824200_RSPB20262014C14",
+				"doi-asserted-by": "crossref",
+				"first-page": "1871",
+				"DOI": "10.1002\/jmor.21072",
+				"article-title": "Unique features of the skin barrier in naked mole rats reflect adaptations to their fossorial habitat",
+				"volume": "280",
+				"author": "Menon",
+				"year": "2019",
+				"journal-title": "J. Morphol."
+			},
+			{
+				"key": "2026121519290824200_RSPB20262014C15",
+				"doi-asserted-by": "crossref",
+				"first-page": "495",
+				"DOI": "10.1046\/j.1469-7580.1998.19340495.x",
+				"article-title": "Skin morphology and its role in thermoregulation in mole-rats, Heterocephalus glaber and Cryptomys hottentotus",
+				"volume": "193",
+				"author": "Daly",
+				"year": "1998",
+				"journal-title": "J. Anat."
+			},
+			{
+				"key": "2026121519290824200_RSPB20262014C16",
+				"doi-asserted-by": "crossref",
+				"first-page": "2853",
+				"DOI": "10.1016\/j.jid.2022.04.028",
+				"article-title": "Skin aging in long-lived naked mole-rats is accompanied by increased expression of longevity-associated and tumor suppressor genes",
+				"volume": "142",
+				"author": "Fatima",
+				"year": "2022",
+				"journal-title": "J. Invest. Dermatol."
+			},
+			{
+				"key": "2026121519290824200_RSPB20262014C17",
+				"doi-asserted-by": "crossref",
+				"first-page": "227",
+				"DOI": "10.1016\/0306-4565(91)90030-6",
+				"article-title": "Is the naked mole-rat, Heterocephalus glaber, a poikilothermic or poorly thermoregulating endothermic mammal?",
+				"volume": "16",
+				"author": "Buffenstein",
+				"year": "1991",
+				"journal-title": "J. Therm. Biol"
+			},
+			{
+				"key": "2026121519290824200_RSPB20262014C18",
+				"doi-asserted-by": "crossref",
+				"first-page": "871",
+				"DOI": "10.1086\/physzool.64.3.30158212",
+				"article-title": "Huddling behavior facilitates homeothermy in the naked mole rat heterocephalus-Glaber",
+				"volume": "64",
+				"author": "Yahav",
+				"year": "1991",
+				"journal-title": "Physiol. Zool."
+			},
+			{
+				"key": "2026121519290824200_RSPB20262014C19",
+				"doi-asserted-by": "crossref",
+				"first-page": "105047",
+				"DOI": "10.1016\/j.beproc.2024.105047",
+				"article-title": "Acute hypoxia exposure rapidly triggers behavioral changes linked to cutaneous gas exchange in Lake Titicaca frogs",
+				"volume": "219",
+				"author": "De Padova",
+				"year": "2024",
+				"journal-title": "Behav. Processes."
+			},
+			{
+				"key": "2026121519290824200_RSPB20262014C20",
+				"doi-asserted-by": "crossref",
+				"first-page": "479",
+				"DOI": "10.1016\/S0022-5193(89)80046-3",
+				"article-title": "Understanding respirometry chambers: what goes in must come out",
+				"volume": "138",
+				"author": "Frappell",
+				"year": "1989",
+				"journal-title": "J. Theor. Biol."
+			},
+			{
+				"key": "2026121519290824200_RSPB20262014C21",
+				"doi-asserted-by": "crossref",
+				"first-page": "634",
+				"DOI": "10.1086\/662557",
+				"article-title": "Structural and functional development of the respiratory system in a newborn marsupial with cutaneous gas exchange",
+				"volume": "84",
+				"author": "Simpson",
+				"year": "2011",
+				"journal-title": "Physiol. Biochem. Zool."
+			},
+			{
+				"key": "2026121519290824200_RSPB20262014C22",
+				"first-page": "4242",
+				"article-title": "The ventilatory response to hypoxia and hypercapnia is absent in the neonatal fat-tailed dunnart",
+				"volume": "215",
+				"author": "Simpson",
+				"year": "2012",
+				"journal-title": "J. Exp. Biol."
+			},
+			{
+				"key": "2026121519290824200_RSPB20262014C23",
+				"first-page": "R712",
+				"article-title": "Neurokinin-1 receptor activation is sufficient to restore the hypercapnic ventilatory response in the substance P-deficient naked mole-rat",
+				"volume": "318",
+				"author": "Clayson",
+				"year": "2020",
+				"journal-title": "Am. J. Physiol."
+			},
+			{
+				"key": "2026121519290824200_RSPB20262014C24",
+				"doi-asserted-by": "crossref",
+				"first-page": "106",
+				"DOI": "10.1111\/jzo.12542",
+				"article-title": "Atypical behavioural, metabolic and thermoregulatory responses to hypoxia in the naked mole rat (Heterocephalus glaber)",
+				"volume": "305",
+				"author": "Kirby",
+				"year": "2018",
+				"journal-title": "J. Zool."
+			},
+			{
+				"key": "2026121519290824200_RSPB20262014C25",
+				"doi-asserted-by": "crossref",
+				"first-page": "269",
+				"DOI": "10.1007\/s42991-025-00517-8",
+				"article-title": "Succinate-driven cardiac mitochondrial respiration aligns with whole-animal hypoxia-tolerance in African mole-rats",
+				"volume": "106",
+				"author": "Munro",
+				"year": "2025",
+				"journal-title": "Mamm. Biol."
+			},
+			{
+				"key": "2026121519290824200_RSPB20262014C26",
+				"doi-asserted-by": "crossref",
+				"first-page": "303",
+				"DOI": "10.1016\/0034-5687(76)90025-6",
+				"article-title": "Blood respiratory properties in the naked mole rat Heterocephalus glaber, a mammal of low body temperature",
+				"volume": "28",
+				"author": "Johansen",
+				"year": "1976",
+				"journal-title": "Respir. Physiol."
+			},
+			{
+				"key": "2026121519290824200_RSPB20262014C27",
+				"first-page": "jeb191197",
+				"article-title": "Do naked mole rats accumulate a metabolic acidosis or an oxygen debt in severe hypoxia?",
+				"volume": "222",
+				"author": "Pamenter",
+				"year": "2019",
+				"journal-title": "J. Exp. Biol."
+			},
+			{
+				"key": "2026121519290824200_RSPB20262014C28",
+				"doi-asserted-by": "crossref",
+				"first-page": "jeb250397",
+				"DOI": "10.1242\/jeb.250397",
+				"article-title": "Severe acute hypoxia upregulates anaerobic metabolism in non-reproductive but not queen naked mole-rats",
+				"volume": "228",
+				"author": "Ojaghi",
+				"year": "2025",
+				"journal-title": "J. Exp. Biol."
+			},
+			{
+				"key": "2026121519290824200_RSPB20262014C29",
+				"doi-asserted-by": "crossref",
+				"first-page": "5685",
+				"DOI": "10.1113\/JP285002",
+				"article-title": "Enhanced mitochondrial buffering prevents Ca(2+) overload in naked mole-rat brain",
+				"volume": "602",
+				"author": "Cheng",
+				"year": "2024",
+				"journal-title": "J. Physiol."
+			},
+			{
+				"key": "2026121519290824200_RSPB20262014C30",
+				"doi-asserted-by": "crossref",
+				"first-page": "56",
+				"DOI": "10.3390\/metabo12010056",
+				"article-title": "Metabolomic analysis of carbohydrate and amino acid changes induced by hypoxia in naked mole-rat brain and liver",
+				"volume": "12",
+				"author": "Cheng",
+				"year": "2022",
+				"journal-title": "Metabolites"
+			},
+			{
+				"key": "2026121519290824200_RSPB20262014C31",
+				"doi-asserted-by": "crossref",
+				"first-page": "92",
+				"DOI": "10.1080\/23328940.2015.1088502",
+				"article-title": "Arterio-venous anastomoses in the human skin and their role in temperature control",
+				"volume": "3",
+				"author": "Wall\u00f8e",
+				"year": "2016",
+				"journal-title": "Temperature"
+			},
+			{
+				"key": "2026121519290824200_RSPB20262014C32",
+				"doi-asserted-by": "crossref",
+				"first-page": "1230.5",
+				"DOI": "10.1096\/fasebj.30.1_supplement.1230.5",
+				"article-title": "Oxygen binding affinities and effector sensitivities of hemoglobins of African mole rats inhabiting hypoxic and hypercapnic burrows",
+				"volume": "30",
+				"author": "Weber",
+				"year": "2016",
+				"journal-title": "FASEB J."
+			},
+			{
+				"key": "2026121519290824200_RSPB20262014C33",
+				"doi-asserted-by": "crossref",
+				"first-page": "228",
+				"DOI": "10.1016\/j.jtherbio.2019.07.011",
+				"article-title": "Evaporative cooling and vasodilation mediate thermoregulation in naked mole-rats during normoxia but not hypoxia",
+				"volume": "84",
+				"author": "Vandewint",
+				"year": "2019",
+				"journal-title": "J. Therm. Biol"
+			},
+			{
+				"key": "2026121519290824200_RSPB20262014C34",
+				"article-title": "Skin-breathing in naked mole-rats",
+				"author": "Dzal",
+				"year": "2026"
+			}
+		],
+		"container-title": [
+			"Proceedings of the Royal Society B: Biological Sciences"
+		],
+		"original-title": [],
+		"language": "en",
+		"link": [
+			{
+				"URL": "https:\/\/royalsocietypublishing.org\/rspb\/article-pdf\/doi\/10.1098\/rspb.2026.2014\/6183380\/rspb.2026.2014.pdf",
+				"content-type": "application\/pdf",
+				"content-version": "vor",
+				"intended-application": "syndication"
+			},
+			{
+				"URL": "https:\/\/royalsocietypublishing.org\/rspb\/article-pdf\/doi\/10.1098\/rspb.2026.2014\/6183380\/rspb.2026.2014.pdf",
+				"content-type": "unspecified",
+				"content-version": "vor",
+				"intended-application": "similarity-checking"
+			}
+		],
+		"deposited": {
+			"date-parts": [[2026, 12, 16]],
+			"date-time": "2026-12-16T00:29:20Z",
+			"timestamp": 1797380960000
+		},
+		"score": 1,
+		"resource": {
+			"primary": {
+				"URL": "https:\/\/royalsocietypublishing.org\/rspb\/article\/293\/2085\/20262014\/484565\/Skin-breathing-in-naked-mole-ratsSkin-breathing-in"
+			}
+		},
+		"subtitle": [],
+		"short-title": [],
+		"issued": { "date-parts": [[2026, 12, 16]] },
+		"references-count": 34,
+		"journal-issue": {
+			"issue": "2085",
+			"published-print": { "date-parts": [[2026, 12, 16]] }
+		},
+		"URL": "https:\/\/doi.org\/10.1098\/rspb.2026.2014",
+		"relation": {},
+		"ISSN": ["1471-2954"],
+		"issn-type": [{ "value": "1471-2954", "type": "electronic" }],
+		"subject": [],
+		"published": { "date-parts": [[2026, 12, 16]] },
+		"article-number": "20262014"
+	}
+}

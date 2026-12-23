@@ -11,6 +11,7 @@ import {
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { normalizeId } from "../../shared/arxiv-id.ts";
+import { cleanEntry } from "../../shared/clean-text.ts";
 import { readLines } from "../../shared/entry-checks.ts";
 import { errorCode } from "../../shared/narrow.ts";
 
@@ -59,10 +60,11 @@ export function appendDigestLine(
 	if (current.length > 0 && !current.endsWith("\n")) {
 		lineBreak = "\n";
 	}
-	appendFileSync(file, `${lineBreak}${digestLine(date, entries)}\n`);
+	const line = digestLine(date, entries.map(cleanEntry));
+	appendFileSync(file, `${lineBreak}${line}\n`);
 }
 
-export type DigestIds = { arxiv: Set<string>; other: Set<string> };
+type DigestIds = { arxiv: Set<string>; other: Set<string> };
 
 // Escaped quotes can't fake keys
 export function idsInText(text: string): DigestIds {

@@ -60,12 +60,12 @@ type OptionsRun = {
 
 type RunEnd = { finalMessage: string | null; failure: string | null };
 
-export type Outcome = {
+type Outcome = {
 	result: SDKResultMessage | null;
 	problem: string | null;
 };
 
-export function scoutInstructions(repo: string): string {
+function scoutInstructions(repo: string): string {
 	return readFileSync(join(repo, "scripts", "scout", "scout.md"), "utf8");
 }
 
@@ -424,7 +424,7 @@ export function logSection(
 	return `${lines.join("\n")}\n`;
 }
 
-export type RunSources = {
+type RunSources = {
 	refusals: string;
 	pool: Pool;
 	interests: string;

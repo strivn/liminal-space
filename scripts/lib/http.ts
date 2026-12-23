@@ -17,9 +17,9 @@ export type HttpAnswer = {
 	text(): string;
 };
 
-export type HttpFailure = { url: string; problem: string; error: unknown };
+type HttpFailure = { url: string; problem: string; error: unknown };
 
-export type HttpOptions = {
+type HttpOptions = {
 	method?: string;
 	headers?: Record<string, string>;
 	body?: string | null;

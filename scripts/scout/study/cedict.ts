@@ -28,7 +28,7 @@ const GZIP_MAGIC = [0x1f, 0x8b];
 export type Reading = { pinyin: string; senses: string[] };
 export type Dictionary = Map<string, Reading[]>;
 
-export function parseDictionary(text: string): Dictionary | string {
+function parseDictionary(text: string): Dictionary | string {
 	const dictionary: Dictionary = new Map();
 	for (const [index, line] of text.split(/\r?\n/).entries()) {
 		if (line === "" || line.startsWith("#")) {
