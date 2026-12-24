@@ -236,6 +236,7 @@ jobs:
     outputs:
       # True after a push attempt
       pushed: ${{ steps.push.outcome == 'success' || steps.push.outcome == 'failure' }}
+      monday: ${{ steps.day.outputs.monday }}
     steps:
       - name: Run only on main
         run: |
@@ -249,6 +250,16 @@ jobs:
           persist-credentials: false
 
       - uses: ./.github/actions/setup
+
+      # Mondays also look up older
+      - name: Note the weekday
+        id: day
+        run: |
+          if [ "$(TZ=Asia/Jakarta date +%u)" = 1 ]; then
+            echo "monday=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "monday=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Download the scout's files
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -305,23 +316,13 @@ jobs:
       - name: Link papers to their published versions
         if: always() && steps.unpack.outcome == 'success'
         continue-on-error: true
-        run: |
-          if [ "$(TZ=Asia/Jakarta date +%u)" = 1 ]; then
-            node scripts/scout/proceedings/camera-ready.ts site/digests.js --all
-          else
-            node scripts/scout/proceedings/camera-ready.ts site/digests.js
-          fi
+        run: node scripts/scout/proceedings/camera-ready.ts site/digests.js
 
       - name: Find papers' published and preprint versions
         if: always() && steps.unpack.outcome == 'success'
         continue-on-error: true
         timeout-minutes: 40
-        run: |
-          if [ "$(TZ=Asia/Jakarta date +%u)" = 1 ]; then
-            node scripts/scout/web/versions.ts site/digests.js --all
-          else
-            node scripts/scout/web/versions.ts site/digests.js
-          fi
+        run: node scripts/scout/web/versions.ts site/digests.js
 
       - name: Fill in the DOI papers' abstracts
         if: always() && steps.unpack.outcome == 'success'
@@ -333,12 +334,7 @@ jobs:
       - name: Add OpenAlex topics to papers
         if: always() && steps.unpack.outcome == 'success'
         continue-on-error: true
-        run: |
-          if [ "$(TZ=Asia/Jakarta date +%u)" = 1 ]; then
-            node scripts/scout/openalex/topics.ts site/digests.js --all
-          else
-            node scripts/scout/openalex/topics.ts site/digests.js
-          fi
+        run: node scripts/scout/openalex/topics.ts site/digests.js
 
       # Runs even after session failure
       - name: Push the scout's entries
@@ -456,6 +452,94 @@ jobs:
   deploy:
     needs: [publish, backfill]
     if: always() && (needs.publish.outputs.pushed == 'true' || needs.backfill.outputs.pushed == 'true')
+    uses: ./.github/workflows/deploy.yml
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      D1_DATABASE_ID: ${{ secrets.D1_DATABASE_ID }}
+      MCP_AUD: ${{ secrets.MCP_AUD }}
+
+  # Mondays, after the day's papers
+  older:
+    needs: [scout, publish, deploy]
+    if: "!cancelled() && needs.publish.outputs.monday == 'true' && needs.publish.outputs.pushed == 'true'"
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 60
+    # Failure leaves the run green
+    continue-on-error: true
+    outputs:
+      # True after a push attempt
+      pushed: ${{ steps.push.outcome == 'success' || steps.push.outcome == 'failure' }}
+    steps:
+      - name: Run only on main
+        run: |
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "This workflow changes production, which runs main: start it on main, not ${GITHUB_REF}." >&2
+            exit 1
+          fi
+
+      # Drop token from .git/config
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup
+
+      - name: Restore .cache/
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/
+          key: scout-cache-${{ github.run_id }}-${{ github.run_attempt }}-older
+          restore-keys: scout-cache-
+
+      # Public files: no database token
+      - name: Pull the published entries
+        id: pull
+        run: node scripts/deploy/sync.ts pull site/digests.js
+
+      - name: Link older papers to their published versions
+        continue-on-error: true
+        run: node scripts/scout/proceedings/camera-ready.ts site/digests.js --all
+
+      - name: Find older papers' published and preprint versions
+        continue-on-error: true
+        timeout-minutes: 40
+        run: node scripts/scout/web/versions.ts site/digests.js --all
+
+      - name: Add OpenAlex topics to older papers
+        continue-on-error: true
+        run: node scripts/scout/openalex/topics.ts site/digests.js --all
+
+      - name: Push the older papers' new fields
+        id: push
+        run: node scripts/deploy/sync.ts push site/digests.js
+        env:
+          ACCESS_SYNC_ID: ${{ secrets.ACCESS_SYNC_ID }}
+          ACCESS_SYNC_SECRET: ${{ secrets.ACCESS_SYNC_SECRET }}
+
+      # Adds to publish's cache
+      - name: Save .cache/
+        if: always() && needs.scout.outputs.scout == 'success' && steps.pull.outcome == 'success'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/
+          key: scout-cache-${{ github.run_id }}-${{ github.run_attempt }}-older
+
+      - name: Write the job summary
+        if: always()
+        run: |
+          if [ "$PUSH" = "success" ]; then
+            echo "The older papers were looked up and sent." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "The older papers' lookup failed: see the older job's step logs. The day's papers are already published." >> "$GITHUB_STEP_SUMMARY"
+          fi
+        env:
+          PUSH: ${{ steps.push.outcome }}
+
+  redeploy:
+    needs: older
+    if: "!cancelled() && needs.older.outputs.pushed == 'true'"
     uses: ./.github/workflows/deploy.yml
     secrets:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
