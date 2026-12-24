@@ -24,6 +24,7 @@ import {
 	deleteQuestion,
 	findPassage,
 	findThread,
+	mergeThreads,
 	removeComment,
 	threadList,
 	threadPlace,
@@ -34,7 +35,6 @@ import { railButton } from "./icons.ts";
 import { type Sender, UNREACHABLE } from "./owner.ts";
 import { PHONE_QUERY } from "./phone.ts";
 import { createPanel } from "./sheet.ts";
-import { takeSiteState } from "./state.ts";
 import type {
 	AllComments,
 	Entry,
@@ -134,6 +134,15 @@ export function createCommentBoard(
 	};
 	let lastDraftView: CommentView | null = null;
 	let sending = 0; // unanswered comment saves
+	// Changes on their way
+	type Outgoing = {
+		entryId: string;
+		save?: string[];
+		delete?: string[];
+		addThread?: string;
+		dropThread?: string;
+	};
+	const outgoing = new Set<Outgoing>();
 
 	let panelView: CommentView | null = null;
 	let panelThread: string | null = null;
@@ -267,7 +276,7 @@ export function createCommentBoard(
 		const earlier = store.asks.get(threadId);
 		if (asking) {
 			store.asks.set(threadId, { kind: "answering", text: "", done: false });
-		} else if (earlier !== undefined && earlier.kind === "refused") {
+		} else if (earlier?.kind === "refused" && question === null) {
 			store.asks.delete(threadId);
 		}
 
@@ -289,10 +298,13 @@ export function createCommentBoard(
 			delete: [],
 		};
 		sending += 1;
+		const onWay: Outgoing = { entryId: entryId, save: savedIds };
+		outgoing.add(onWay);
 		sender
 			.send("comments", entryId, body)
 			.then((failure) => {
 				sending -= 1;
+				outgoing.delete(onWay);
 				if (failure === null) {
 					// Redraw only after a warning
 					let clearedWarning = false;
@@ -353,9 +365,14 @@ export function createCommentBoard(
 			save: [],
 			delete: taken.map((item) => item.comment.id),
 		};
+		const onWay: Outgoing = { entryId: entryId, delete: body.delete };
+		if (index === 0 && findThread(store.memory, entryId, thread.id) === null)
+			onWay.dropThread = thread.id;
+		outgoing.add(onWay);
 		sender
 			.send("comments", entryId, body)
 			.then((failure) => {
+				outgoing.delete(onWay);
 				if (failure === null) {
 					// Gone comments need no warning
 					for (const item of taken) store.warnings.delete(item.comment.id);
@@ -432,9 +449,12 @@ export function createCommentBoard(
 			delete: [],
 			highlight: true,
 		};
+		const onWay: Outgoing = { entryId: entryId, addThread: thread.id };
+		outgoing.add(onWay);
 		sender
 			.send("comments", entryId, body)
 			.then((failure) => {
+				outgoing.delete(onWay);
 				if (failure === null) return;
 				const stored = findThread(store.memory, entryId, thread.id);
 				if (stored !== null && stored.comments.length === 0) {
@@ -459,9 +479,12 @@ export function createCommentBoard(
 			delete: [],
 			highlight: false,
 		};
+		const onWay: Outgoing = { entryId: entryId, dropThread: threadId };
+		outgoing.add(onWay);
 		sender
 			.send("comments", entryId, body)
 			.then((failure) => {
+				outgoing.delete(onWay);
 				if (failure === null) return;
 				if (findThread(store.memory, entryId, threadId) === null) {
 					const threads = threadList(store.memory, entryId).slice();
@@ -493,18 +516,35 @@ export function createCommentBoard(
 		}
 	}
 
-	// Keep pending local changes
+	// Keep what the site lacks
 	function replace(fresh: AllComments) {
-		const kept = new Set<string>();
-		for (const warning of store.warnings.values()) {
-			if (warning.text.startsWith("Not saved")) kept.add(warning.entryId);
+		const changing = new Set<string>();
+		for (const change of outgoing) changing.add(change.entryId);
+		for (const [id, warning] of store.warnings) {
+			if (unsaved(id)) changing.add(warning.entryId);
 		}
-		store.memory = takeSiteState(
-			fresh,
-			store.memory,
-			(entryId) => kept.has(entryId) || sender.pending("comments", entryId),
-			(threads) => threads,
-		);
+		const changes = [...outgoing];
+		const unstored = {
+			sending: (id: string) =>
+				unsaved(id) || changes.some((change) => change.save?.includes(id)),
+			deleting: (id: string) =>
+				changes.some((change) => change.delete?.includes(id)),
+			addingThread: (id: string) =>
+				changes.some((change) => change.addThread === id),
+			droppingThread: (id: string) =>
+				changes.some((change) => change.dropThread === id),
+		};
+		const next: AllComments = Object.assign(Object.create(null), fresh);
+		for (const entryId of changing) {
+			const merged = mergeThreads(
+				threadList(fresh, entryId),
+				threadList(store.memory, entryId),
+				unstored,
+			);
+			if (merged.length > 0) next[entryId] = merged;
+			else delete next[entryId];
+		}
+		store.memory = next;
 		settle(fresh);
 		drawAll();
 		watch();
