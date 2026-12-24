@@ -15,7 +15,8 @@ likes, comments, highlights and takeaways through the Worker.
 GitHub Actions: scout.yml (daily), add.yml (connector requests)
   scripts/scout/scout.ts ─► scripts/scout/arxiv/arxiv.ts, proceedings.ts, digests.ts, … ─► site/digests.js
   scripts/deploy/sync.ts push ─► Worker /liminal-space/api/sync/push ─► D1
-  scripts/deploy/build-site.ts ─► dist/liminal-space/ (page, the owner's copy, data/index.json + data/months/*.json
+  scripts/deploy/build-site.ts ─► dist/liminal-space/ (page, the owner's copy, data/index.json + data/newest.json
+                                                  (the newest 3 days) + data/months/*.json
                                                   + data/selected.json, the owner's marked papers with their public notes)
 Browser: site/app.ts + site/page/*.ts
   public page ─GET data/*.json (the index, the months, selected.json)

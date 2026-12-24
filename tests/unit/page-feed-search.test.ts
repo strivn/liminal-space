@@ -4,6 +4,7 @@ import { notesOfThreads } from "../../site/page/search.ts";
 import {
 	type FakeSite,
 	listedTitles,
+	monthFilesOnly,
 	newsEntry,
 	openPage,
 	paperEntry,
@@ -56,6 +57,10 @@ async function owner(site: FakeSite, saved: Saved = {}) {
 	};
 	await openPage(site, { owner: true });
 }
+
+// These tests load month files
+const monthSite = (lines: Parameters<typeof siteOf>[0]) =>
+	monthFilesOnly(siteOf(lines));
 
 const settle = () => new Promise((done) => setTimeout(done, 0));
 const blank = (name: string) => {
@@ -340,7 +345,7 @@ test("a sentence that shows nothing says so, and the note's Reset brings the Fee
 });
 
 test("the any time choice loads every month once and shows every day, and a month narrows to it", async () => {
-	const site = siteOf([
+	const site = monthSite([
 		{ date: TODAY, entries: papers(2) },
 		{ date: "2026-08-20", entries: papers(2, "2608") },
 	]);
@@ -398,7 +403,7 @@ test("an older month picked in the time blank is loaded and its days are shown",
 
 test("a month that loads only after a retry still shows only the entries the sentence describes", async () => {
 	vi.spyOn(console, "error").mockImplementation(() => {});
-	const site = siteOf([
+	const site = monthSite([
 		{ date: TODAY, entries: papers(1) },
 		{
 			date: "2026-08-20",
@@ -431,7 +436,7 @@ test("a month that loads only after a retry still shows only the entries the sen
 });
 
 test("a link to an entry the sentence hides brings back that entry's month", async () => {
-	const site = siteOf([
+	const site = monthSite([
 		{ date: TODAY, entries: papers(1) },
 		{ date: "2026-08-20", entries: papers(2, "2608") },
 	]);
@@ -447,7 +452,7 @@ test("a link to an entry the sentence hides brings back that entry's month", asy
 });
 
 test("a link to today's entry brings back this month after another month was chosen", async () => {
-	const site = siteOf([
+	const site = monthSite([
 		{ date: TODAY, entries: papers(2) },
 		{ date: "2026-08-20", entries: papers(2, "2608") },
 	]);

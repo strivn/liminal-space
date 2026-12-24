@@ -8,6 +8,7 @@ import {
 	type FakeSite,
 	holdFrames,
 	loadKatex,
+	monthFilesOnly,
 	newsEntry,
 	openPage,
 	paperEntry,
@@ -33,13 +34,17 @@ afterEach(() => {
 	document.body.replaceChildren();
 });
 
+// These tests load month files
+const monthSite = (lines: Parameters<typeof siteOf>[0]) =>
+	monthFilesOnly(siteOf(lines));
+
 const OCT = paperEntry("2610.00001", "October paper");
 const SEP_A = paperEntry("2609.00001", "September paper A");
 const SEP_B = paperEntry("2609.00002", "September paper B");
 const AUG = paperEntry("2608.00001", "August paper");
 
 function threeMonths() {
-	return siteOf([
+	return monthSite([
 		{ date: "2026-10-16", entries: [OCT] },
 		{ date: "2026-09-20", entries: [SEP_A] },
 		{ date: "2026-09-19", entries: [SEP_B] },
@@ -78,7 +83,7 @@ test("opening the page requests the index and the newest month, and no other mon
 	await openPage(site);
 	expect(
 		site.requested.filter(
-			(path) => path !== "data/selected.json" && path !== "data/search.json",
+			(path) => path === "data/index.json" || path.startsWith("data/months/"),
 		),
 	).toEqual(["data/index.json", "data/months/2026-10.json"]);
 	const rows = [...document.querySelectorAll("main details.day")].map((day) =>
@@ -194,7 +199,7 @@ for (const [problem, apply] of BROKEN) {
 }
 
 test("a page with no digests says so, with one centred column and no heatmap squares", async () => {
-	await openPage(siteOf([]));
+	await openPage(monthSite([]));
 	expect(texts("#digests")).toEqual(["No digests yet"]);
 	expect(
 		document.getElementById("page")?.classList.contains("page--with-contents"),
@@ -203,7 +208,7 @@ test("a page with no digests says so, with one centred column and no heatmap squ
 });
 
 test("every day is an h2 holding its date, the older ones inside their summary, and every entry title is an h3", async () => {
-	const site = siteOf([
+	const site = monthSite([
 		{ date: "2026-10-16", entries: [OCT] },
 		{ date: "2026-10-15", entries: [paperEntry("2610.00002", "Yesterday")] },
 		{ date: "2026-10-13", entries: [paperEntry("2610.00003", "Earlier")] },
@@ -238,7 +243,7 @@ for (const [problem, change, reason] of UNDRAWABLE) {
 			...newsEntry("9", "Broken news", { url: "https://example.com/news/9" }),
 			...change,
 		};
-		const site = siteOf([
+		const site = monthSite([
 			{
 				date: "2026-10-16",
 				entries: [
@@ -262,7 +267,7 @@ for (const [problem, change, reason] of UNDRAWABLE) {
 
 test("entries left out of an older month are added to the header's warning when that month loads", async () => {
 	vi.spyOn(console, "warn").mockImplementation(() => {});
-	const site = siteOf([
+	const site = monthSite([
 		{
 			date: "2026-10-16",
 			entries: [paperEntry("2610.00009", "Bad", { published: "x" })],
@@ -284,7 +289,7 @@ test("entries left out of an older month are added to the header's warning when 
 });
 
 test("a folded day's math is typeset when the day first unfolds", async () => {
-	const site = siteOf([
+	const site = monthSite([
 		{ date: "2026-10-16", entries: [OCT] },
 		{
 			date: "2026-10-15",
@@ -324,7 +329,7 @@ function listedDates() {
 }
 
 test("opening the page draws the newest 3 days first, and the rest of the newest month after the first paint", async () => {
-	const site = siteOf(SIX_DAYS);
+	const site = monthSite(SIX_DAYS);
 	await openPage(site, { firstPaint: true });
 	expect(listedDates()).toEqual(SIX_DATES);
 	expect(drawnDates()).toEqual(SIX_DATES.slice(0, 3));
@@ -336,7 +341,7 @@ test("opening the page draws the newest 3 days first, and the rest of the newest
 });
 
 test("Contents and the heatmap list every day of the month before all of them are drawn", async () => {
-	const site = siteOf(SIX_DAYS);
+	const site = monthSite(SIX_DAYS);
 	site.owner = {
 		read: {},
 		tags: {},
@@ -362,7 +367,7 @@ test("a permalink to a day not drawn yet opens on its entry", async () => {
 	const scrolled = vi.fn();
 	HTMLElement.prototype.scrollIntoView = scrolled;
 	try {
-		await openPage(siteOf(SIX_DAYS), {
+		await openPage(monthSite(SIX_DAYS), {
 			hash: "#arxiv:2610.00006",
 			firstPaint: true,
 		});
@@ -379,7 +384,7 @@ test("a permalink to a day not drawn yet opens on its entry", async () => {
 });
 
 test("the days of the newest month drawn after the first paint stay folded", async () => {
-	await openPage(siteOf(SIX_DAYS), { firstPaint: true });
+	await openPage(monthSite(SIX_DAYS), { firstPaint: true });
 	await vi.waitFor(() => expect(drawnDates()).toEqual(SIX_DATES));
 	expect(document.querySelectorAll("#digests > details.day")).toHaveLength(5);
 	expect(
@@ -388,7 +393,7 @@ test("the days of the newest month drawn after the first paint stay folded", asy
 });
 
 test("keys that move between entries reach the days drawn after the first paint", async () => {
-	await openPage(siteOf(SIX_DAYS), { firstPaint: true });
+	await openPage(monthSite(SIX_DAYS), { firstPaint: true });
 	await vi.waitFor(() => expect(drawnDates()).toEqual(SIX_DATES));
 	dayDetails("2026-10-13").open = true;
 	location.hash = "#arxiv:2610.00001";
@@ -468,7 +473,7 @@ const looking = () =>
 test("a search across months draws only the matching older days, one per frame", async () => {
 	const SEP_A2 = paperEntry("2609.00009", "September paper A2");
 	await ownerPage(
-		siteOf([
+		monthSite([
 			{ date: "2026-10-16", entries: [OCT] },
 			{ date: "2026-09-20", entries: [SEP_A, SEP_A2] },
 			{ date: "2026-09-19", entries: [SEP_B] },
@@ -507,7 +512,7 @@ test("a search across months draws only the matching older days, one per frame",
 test("a replaced search stops drawing the days it no longer wants", async () => {
 	const september = [SEP_A, SEP_B, SEP_C, SEP_D];
 	await ownerPage(
-		siteOf([
+		monthSite([
 			{ date: "2026-10-16", entries: [OCT] },
 			...september.map((entry, i) => ({
 				date: `2026-09-${20 - i}`,
@@ -538,7 +543,7 @@ test("a replaced search stops drawing the days it no longer wants", async () => 
 
 test("a month that fails to load shows Couldn't load this day on its matching days", async () => {
 	vi.spyOn(console, "error").mockImplementation(() => {});
-	const site = siteOf([
+	const site = monthSite([
 		{ date: "2026-10-16", entries: [OCT] },
 		{ date: "2026-09-20", entries: [SEP_A] },
 		{ date: "2026-09-19", entries: [SEP_B] },

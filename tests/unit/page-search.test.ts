@@ -128,6 +128,7 @@ function mount(entries: SearchEntry[], options: Mount = {}) {
 	const loaded: string[][] = [];
 	const marksCalls = new Map<string, number>();
 	const search = createSearch(root, TODAY, {
+		loading: () => false,
 		entries: () => entries,
 		marksOf:
 			marks === null

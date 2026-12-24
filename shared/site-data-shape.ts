@@ -12,6 +12,10 @@ export const STUDY_WORDS_PATH = /^study\/words\/[0-9a-f]{16}\.json$/;
 
 export type MonthLine = { date: string; entries: unknown[] };
 
+// Days drawn before the month
+export const FIRST_DAYS = 3;
+export type NewestFile = { lines: MonthLine[] };
+
 export type SearchFile = { entries: SearchEntry[] };
 export type SearchEntry = {
 	id: string;
@@ -28,6 +32,7 @@ export type SelectedPaper = { entry: unknown; date: string; note: string };
 export const SEARCH_PATH = "data/search.json";
 export const SELECTED_PATH = "data/selected.json";
 export const INDEX_PATH = "data/index.json";
+export const NEWEST_PATH = "data/newest.json";
 export const MONTHS_FOLDER = "data/months";
 export const STUDY_FOLDER = "study";
 export const STUDY_CHARS_FOLDER = `${STUDY_FOLDER}/chars`;

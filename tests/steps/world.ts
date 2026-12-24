@@ -71,6 +71,7 @@ export type World = {
 	today: string;
 	yesterday: string;
 	days: Map<string, Paper[]>;
+	newsDays: string[];
 	chinese: ChineseEntry | null;
 	// Hover time in milliseconds
 	hoveredAt: number;
@@ -163,9 +164,22 @@ function distOf(world: World): string {
 	return path.join(world.dir, "dist");
 }
 
+function newsOn(date: string) {
+	const url = `https://news.example.com/${date}`;
+	return {
+		id: `url:${url}`,
+		type: "news",
+		title: `News of ${date}`,
+		published: date,
+		source: "Example News",
+		url: url,
+	};
+}
+
 function seededDigests(world: World): string {
 	const file = path.join(world.dir, "digests.js");
-	const lines = [...world.days.entries()]
+	const news = world.newsDays.map((date) => [date, [newsOn(date)]] as const);
+	const lines = [...world.days.entries(), ...news]
 		.sort(([a], [b]) => a.localeCompare(b))
 		.map(([date, entries]) => {
 			const listed: object[] = [...entries];
@@ -389,6 +403,7 @@ export const test = base.extend<{ world: World }>({
 			today,
 			yesterday: daysBefore(today, 1),
 			days: new Map(),
+			newsDays: [],
 			chinese: null,
 			hoveredAt: 0,
 			digestsFile: null,
