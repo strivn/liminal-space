@@ -442,6 +442,7 @@
 		padding: 12px 0;
 	}
 	.label {
+		align-items: center;
 		min-height: 44px;
 	}
 	.standout {
