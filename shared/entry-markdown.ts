@@ -21,7 +21,16 @@ function inBlock(line: string): string {
 	return line.replace(BLOCK_TAG, "&lt;$1");
 }
 
-function oneLine(value: unknown): string {
+// Outside text stays in here
+export function publisherBlock(
+	lines: string[],
+	label: string = BLOCK_LABEL,
+): string[] {
+	// Blank lines isolate the tags
+	return [BLOCK_OPEN, "", label, "", ...lines.map(inBlock), "", BLOCK_CLOSE];
+}
+
+export function oneLine(value: unknown): string {
 	if (typeof value !== "string") {
 		return "";
 	}
@@ -191,17 +200,7 @@ export function entryMarkdown(
 		}
 	}
 	if (publisher.length > 0) {
-		// Blank lines isolate the tags
-		lines.push(
-			"",
-			BLOCK_OPEN,
-			"",
-			BLOCK_LABEL,
-			"",
-			...publisher.map(inBlock),
-			"",
-			BLOCK_CLOSE,
-		);
+		lines.push("", ...publisherBlock(publisher));
 	}
 	if (notes !== undefined) {
 		const threads: string[] = [];

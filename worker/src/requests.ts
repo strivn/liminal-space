@@ -27,6 +27,8 @@ const INSERT_IF_ROOM =
 	"WHERE (SELECT COUNT(*) FROM add_requests WHERE status = 'queued') < ?5";
 const SELECT_QUEUED =
 	"SELECT id, kind, payload FROM add_requests WHERE status IN ('queued', 'running') ORDER BY created, rowid";
+const SELECT_RECENT =
+	"SELECT id, kind, payload, status, created, finished, result FROM add_requests ORDER BY created DESC, rowid DESC LIMIT ?1";
 const SELECT_ANY_WAITING =
 	"SELECT id FROM add_requests WHERE status = 'queued' OR (status = 'running' AND created < ?1) LIMIT 1";
 const MARK_RUNNING =
@@ -155,6 +157,26 @@ export async function queued(
 		});
 	}
 	return { requests: list };
+}
+
+export async function recent(
+	db: D1Database,
+	limit: number,
+	count: (cost: QueryCost) => void,
+): Promise<AddRequest[]> {
+	const answer = await countOne(
+		db.prepare(SELECT_RECENT).bind(limit).all(),
+		count,
+	);
+	return answer.results.map((row) => ({
+		id: String(row.id),
+		kind: row.kind as AddKind,
+		payload: parsedColumn(row.payload) as AddPayload,
+		status: row.status as AddRequest["status"],
+		created: String(row.created),
+		finished: row.finished === null ? null : String(row.finished),
+		result: parsedColumn(row.result) as AddRequest["result"],
+	}));
 }
 
 async function anyWaiting(
