@@ -594,6 +594,18 @@ test("a reload starts again from the top: the hash is dropped and the browser's 
 	Reflect.deleteProperty(window, "navigation");
 });
 
+test("a reload stays in the view the address names", () => {
+	Object.defineProperty(window, "navigation", {
+		value: { activation: { navigationType: "reload" } },
+		configurable: true,
+	});
+	history.replaceState(null, "", "/liminal-space/#news");
+	startReloadAtTop();
+	expect(location.hash).toBe("#news");
+	window.dispatchEvent(new Event("pagehide"));
+	Reflect.deleteProperty(window, "navigation");
+});
+
 test("the hash stays when the page is opened by following a link, and when the browser has no navigation API", () => {
 	history.replaceState(null, "", "/liminal-space/#arxiv:2609.00002");
 	startReloadAtTop();
