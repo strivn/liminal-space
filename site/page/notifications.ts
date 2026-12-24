@@ -1,4 +1,5 @@
 import { isJsonObject } from "../../shared/narrow.ts";
+import { SERVICE_WORKER_POLICY } from "../../shared/notify-protocol.ts";
 import { fetchJson } from "./data.ts";
 import { el } from "./dom.ts";
 import { notice, OWNER_API, postChange } from "./owner.ts";
@@ -8,7 +9,7 @@ export const TURN_ON_NOTIFICATIONS = "Turn on notifications";
 export const PUSH_UNAVAILABLE = "This browser can't receive notifications";
 
 const SERVICE_WORKER = "sw.js";
-const PUSH_UNAVAILABLE_KEY = "liminal-push-unavailable";
+const PUSH_UNAVAILABLE_KEY = "liminal-push-refused";
 
 let latestUnread = 0;
 
@@ -26,6 +27,35 @@ async function holdsSubscription(): Promise<boolean> {
 	return (await registration.pushManager.getSubscription()) !== null;
 }
 
+// The one script address allowed
+function serviceWorkerOnly(input: string): string {
+	const address = (url: string) => new URL(url, location.href).href;
+	if (address(input) !== address(SERVICE_WORKER))
+		throw new TypeError("Only the page's service worker may load");
+	return input;
+}
+
+type ScriptPolicy = { createScriptURL: (input: string) => unknown };
+type PolicyFactory = {
+	createPolicy: (
+		name: string,
+		rules: { createScriptURL: (input: string) => string },
+	) => ScriptPolicy;
+};
+
+let policy: ScriptPolicy | null = null;
+
+function serviceWorkerAddress(): string {
+	// Missing from TypeScript's DOM types
+	const { trustedTypes } = window as { trustedTypes?: PolicyFactory };
+	if (trustedTypes === undefined) return SERVICE_WORKER;
+	policy ??= trustedTypes.createPolicy(SERVICE_WORKER_POLICY, {
+		createScriptURL: serviceWorkerOnly,
+	});
+	// register() is typed for strings
+	return policy.createScriptURL(SERVICE_WORKER) as string;
+}
+
 function keyBytes(key: string): Uint8Array<ArrayBuffer> {
 	const binary = atob(key.replaceAll("-", "+").replaceAll("_", "/"));
 	return Uint8Array.from(binary, (char) => char.charCodeAt(0));
@@ -40,9 +70,10 @@ async function subscribeThisDevice(): Promise<string | null> {
 	) {
 		return "the site can't send notifications";
 	}
-	const registration = await navigator.serviceWorker.register(SERVICE_WORKER, {
-		scope: "./",
-	});
+	const registration = await navigator.serviceWorker.register(
+		serviceWorkerAddress(),
+		{ scope: "./" },
+	);
 	await navigator.serviceWorker.ready;
 	const subscription = await registration.pushManager.subscribe({
 		userVisibleOnly: true,

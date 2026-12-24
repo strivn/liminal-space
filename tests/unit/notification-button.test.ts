@@ -275,6 +275,66 @@ test("when the site fails to save a push subscription, the browser unsubscribes 
 	expect(nextButton.isConnected).toBe(true);
 });
 
+type Rules = { createScriptURL: (input: string) => string };
+
+// The browser's policy factory
+function trustedTypesBrowser() {
+	const made: { name: string; rules: Rules }[] = [];
+	vi.stubGlobal("trustedTypes", {
+		createPolicy: (name: string, rules: Rules) => {
+			made.push({ name: name, rules: rules });
+			return {
+				createScriptURL: (input: string) => ({
+					trusted: rules.createScriptURL(input),
+				}),
+			};
+		},
+	});
+	return made;
+}
+
+test("security: the page's policy passes its own service worker's address and throws for every other", async () => {
+	history.replaceState(null, "", "/liminal-space/owner/");
+	vi.resetModules();
+	const fresh = await import("../../site/page/notifications.ts");
+	const device = browser({ permission: "default" });
+	site();
+	const made = trustedTypesBrowser();
+	const button = fresh.notificationButton() as HTMLButtonElement;
+	document.body.append(button);
+	button.click();
+	await vi.waitFor(() => expect(device.register).toHaveBeenCalled());
+
+	expect(device.register.mock.calls[0]).toEqual([
+		{ trusted: "sw.js" },
+		{ scope: "./" },
+	]);
+	expect(made.map((policy) => policy.name)).toEqual(["service-worker"]);
+	const rules = made[0]?.rules as Rules;
+	const own = new URL("sw.js", location.href).href;
+	expect(rules.createScriptURL(own)).toBe(own);
+	for (const other of [
+		"sw.js.evil",
+		"evil/sw.js",
+		"../sw.js",
+		"./sw.js?x=1",
+		"sw.js#x",
+		"//example.com/sw.js",
+		"https://example.com/sw.js",
+		"data:text/javascript,",
+		"app.js",
+		"",
+	]) {
+		expect(() => rules.createScriptURL(other), other).toThrow(TypeError);
+	}
+});
+
+test("a browser that remembered a failure to subscribe under the old policy is offered the button again", () => {
+	browser({ permission: "default" });
+	localStorage.setItem("liminal-push-unavailable", "1");
+	expect(notificationButton()).not.toBeNull();
+});
+
 async function failToSubscribe(): Promise<HTMLButtonElement> {
 	const device = browser({ permission: "default" });
 	device.subscribe.mockRejectedValue(new Error("no push service"));
