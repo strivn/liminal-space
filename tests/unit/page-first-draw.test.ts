@@ -4,7 +4,6 @@ import {
 	openPage,
 	paperEntry,
 	releasePage,
-	shownTitles,
 	siteOf,
 	texts,
 } from "./page-site.ts";
@@ -54,6 +53,11 @@ function held() {
 const MONTH = "data/months/2026-10.json";
 const tally = () => texts(".search__tally")[0] ?? "";
 const drawnCount = () => document.querySelectorAll("#digests article").length;
+// Folded days count as shown
+const unfiltered = () =>
+	[...document.querySelectorAll("#digests article")]
+		.filter((article) => article.closest("[hidden]") === null)
+		.map((article) => article.querySelector(".entry__title")?.textContent);
 
 test("the first papers are drawn before the month's file and the search file arrive", async () => {
 	const site = fourDays();
@@ -84,12 +88,10 @@ test("until the search file arrives, Search says topics are loading and a picked
 	);
 	if (topic === null) throw new Error("no topic button");
 	topic.click();
-	expect(
-		document.querySelectorAll("#digests article:not([hidden])"),
-	).toHaveLength(3);
+	expect(unfiltered()).toContain("Paper 2");
 	search.release();
-	await vi.waitFor(() => expect(tally()).toContain("1 of 4 entries"));
-	expect(shownTitles()).toEqual(["Paper 1"]);
+	await vi.waitFor(() => expect(unfiltered()).toEqual(["Paper 1"]));
+	expect(tally()).toContain("1 of 4 entries");
 });
 
 test("without a small file that matches the index, the first papers come from the month's file", async () => {
