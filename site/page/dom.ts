@@ -86,6 +86,8 @@ export function startStatusRegion(): void {
 	held = null;
 }
 
+export const NOTICE_MS = 5000;
+
 // VoiceOver skips repeated messages
 export function announce(
 	text: string,

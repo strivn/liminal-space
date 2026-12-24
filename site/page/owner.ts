@@ -1,6 +1,6 @@
 import { isJsonObject } from "../../shared/narrow.ts";
 import { fetchJson } from "./data.ts";
-import { announce, el, hold, release } from "./dom.ts";
+import { announce, el, hold, NOTICE_MS, release } from "./dom.ts";
 import {
 	feedbackOf,
 	readStateOf,
@@ -13,7 +13,6 @@ import type { AllComments, OwnerData } from "./types.ts";
 export const OWNER_API = "../api/owner/";
 export const UNREACHABLE = "couldn't reach the site";
 export const SIGNED_OUT = "your sign-in ended";
-const NOTICE_MS = 5000;
 
 // Why a save failed
 type Failure = typeof UNREACHABLE | typeof SIGNED_OUT;
