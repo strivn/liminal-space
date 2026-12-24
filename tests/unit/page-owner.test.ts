@@ -869,3 +869,20 @@ test("Reload asks nothing when nothing is unsaved", async () => {
 	noticeReload()?.click();
 	expect(asked).not.toHaveBeenCalled();
 });
+
+test("on a phone, Refresh keeps the view when the address names an entry", async () => {
+	// jsdom can't reload
+	vi.spyOn(console, "error").mockImplementation(() => {});
+	const item = newsEntry("n1", "A news item");
+	const site = siteOf([{ date: TODAY, entries: [...papers(1), item] }]);
+	site.owner = {
+		read: {},
+		tags: {},
+		comments: {},
+		feedback: {},
+		takeaways: {},
+	};
+	await openPage(site, { owner: true, phone: true, hash: `#${item.id}` });
+	document.querySelector<HTMLElement>(".phone-bar__refresh")?.click();
+	expect(location.hash).toBe("#news");
+});
