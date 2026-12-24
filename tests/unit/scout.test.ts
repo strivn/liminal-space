@@ -544,6 +544,28 @@ test("security: A command over two lines is refused, naming a newline", async ()
 	);
 });
 
+test("security: A command with a lone carriage return is refused, naming a newline", async () => {
+	const { shellSyntaxProblem }: typeof Scout = await import(SCRIPT.href);
+
+	assert.equal(
+		shellSyntaxProblem(
+			"node scripts/digests/digests.ts status site/digests.js\recho hi",
+		),
+		"a newline",
+	);
+});
+
+test("security: A command with a backslash inside double quotes is refused, naming the backslash", async () => {
+	const { shellSyntaxProblem }: typeof Scout = await import(SCRIPT.href);
+
+	assert.equal(
+		shellSyntaxProblem(
+			'node scripts/scout/web/describe.ts site/digests.js "https://example.com/a\\b"',
+		),
+		'a "\\" in quotes',
+	);
+});
+
 for (const command of INERT) {
 	test(`security: Text in quotes is not read as shell syntax: ${command}`, async () => {
 		const { shellSyntaxProblem }: typeof Scout = await import(SCRIPT.href);
