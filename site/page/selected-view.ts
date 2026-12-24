@@ -1,6 +1,6 @@
-import { hasText } from "../../shared/entry-checks.ts";
 import { isJsonObject } from "../../shared/narrow.ts";
 import { OWNER_TEXT_CHARS } from "../../shared/owner-protocol.ts";
+import { hasText } from "../../shared/text.ts";
 import { jakartaToday, SHORT_MONTHS } from "./days.ts";
 import { el, status } from "./dom.ts";
 import { titleLinksOf } from "./entry.ts";

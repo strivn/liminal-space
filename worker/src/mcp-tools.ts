@@ -8,12 +8,7 @@ import {
 	MAX_LINKS_PER_CALL,
 	MAX_PAPERS_PER_CALL,
 } from "../../shared/connector-protocol.ts";
-import {
-	entryProblems,
-	isDay,
-	linkLabel,
-	normalizeUrl,
-} from "../../shared/entry-checks.ts";
+import { entryProblems } from "../../shared/entry-checks.ts";
 import {
 	digestMarkdown,
 	entryMarkdown,
@@ -29,6 +24,7 @@ import {
 	type PaperClaim,
 	paperClaimOf,
 } from "../../shared/paper-claim.ts";
+import { isDay, linkLabel, normalizeUrl } from "../../shared/text.ts";
 import { countOne, type QueryCost, runBatch } from "./d1.ts";
 import type { Env, RequestLog } from "./env.ts";
 import { daysBefore, jakartaToday } from "./logs.ts";

@@ -1,9 +1,10 @@
 // Draws entries and the heatmap
-import { hasText } from "../../shared/entry-checks.ts";
+
 import { isLabFigure } from "../../shared/lab-figures.ts";
 import { isJsonObject } from "../../shared/narrow.ts";
 import type { Depth } from "../../shared/owner-protocol.ts";
 import { isRelayPdfUrl } from "../../shared/pdf-relay.ts";
+import { hasText } from "../../shared/text.ts";
 import SOURCE_ICONS from "../icons/index.json" with { type: "json" };
 import PREPRINT_ICONS from "../icons/preprint-servers.json" with {
 	type: "json",

@@ -108,8 +108,9 @@ pnpm exec bddgen && pnpm exec playwright test --grep "<scenario name>"
   and only `cli.ts` in `lib/` calls `process.exit`; `tests/unit/layout.test.ts` checks all four. Outside `scripts/`,
   only tests import from it.
 - `shared/`: the files the scripts, the Worker and the page all import, which import nothing from `scripts/`,
-  `site/` or `worker/` (`tests/unit/layout.test.ts` checks it): `narrow.ts`, `entry-checks.ts` (what a digest line and
-  an entry may hold), `clean-text.ts` (turns a source's entities and markup into plain text as an entry is appended),
+  `site/` or `worker/` (`tests/unit/layout.test.ts` checks it): `narrow.ts`, `entry-checks.ts` (what an entry may
+  hold), `digest-lines.ts` (reads the lines of `site/digests.js`), `text.ts` (checks and helpers for URLs, text and
+  days), `clean-text.ts` (turns a source's entities and markup into plain text as an entry is appended),
   `openalex.ts` (a paper's OpenAlex topics and what a stored one may hold), `entry-groups.ts`,
   `entry-markdown.ts`, `arxiv-id.ts`, `local-address.ts`, `site-data-shape.ts`
   and the Worker request shapes and limits in `owner-protocol.ts`, `push-protocol.ts`, `log-protocol.ts`,
@@ -145,8 +146,8 @@ pnpm exec bddgen && pnpm exec playwright test --grep "<scenario name>"
 
 Rules that hold across folders:
 
-- `site/digests.js` changes only through the scripts. Each line is `digest(<JSON>);` and is checked by
-  `shared/entry-checks.ts`; the Worker runs the same checks.
+- `site/digests.js` changes only through the scripts. Each line is `digest(<JSON>);`, read by
+  `shared/digest-lines.ts`, and its entries are checked by `shared/entry-checks.ts`; the Worker runs the same checks.
 - "Today" is the date in Asia/Jakarta, in the scripts (`scripts/lib/run-date.ts`) and on the page (`site/page/days.ts`).
 - A push never changes or removes a field a stored entry has: `worker/src/push.ts` adds a new entry, or adds the
   fields a stored entry of the same type lacks, if the result passes the checks and is at most 256 KB. The sync token

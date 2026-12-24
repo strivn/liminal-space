@@ -1,6 +1,6 @@
-import { isHttpUrl } from "../../../shared/entry-checks.ts";
 import { MAX_ID_LENGTH } from "../../../shared/owner-protocol.ts";
 import { isRelayPdfUrl } from "../../../shared/pdf-relay.ts";
+import { isHttpUrl } from "../../../shared/text.ts";
 import { counter, countOne } from "../d1.ts";
 import type { Env, RequestLog } from "../env.ts";
 import { refuse, tryAgain } from "../respond.ts";

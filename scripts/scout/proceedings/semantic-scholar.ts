@@ -1,8 +1,9 @@
 // Semantic Scholar abstract by DOI
 import { setTimeout as sleep } from "node:timers/promises";
 import { cleanText } from "../../../shared/clean-text.ts";
-import { cutAtWord, FIELD_CAPS } from "../../../shared/entry-checks.ts";
+import { FIELD_CAPS } from "../../../shared/entry-checks.ts";
 import { isJsonObject } from "../../../shared/narrow.ts";
+import { cutAtWord } from "../../../shared/text.ts";
 import { request } from "../../lib/http.ts";
 import { doiPath } from "./sites.ts";
 

@@ -1,8 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 import type * as Digests from "../../scripts/digests/digests.ts";
+import { isUsableDescription } from "../../scripts/scout/usable-description.ts";
 import type * as EntryChecks from "../../shared/entry-checks.ts";
 import type { JsonObject } from "../../shared/narrow.ts";
+import {
+	cutAtWord,
+	hasControlCharacter,
+	normalizeUrl,
+	withoutControlCharacters,
+} from "../../shared/text.ts";
 import { arxivPaper, digestLine, newsStory } from "../support/entries.ts";
 
 const SCRIPT = new URL("../../scripts/digests/digests.ts", import.meta.url);
@@ -641,7 +648,6 @@ test("security: A control character in a title, a source or an author's name is 
 // NormalizeUrl
 
 test("The same story's URL with tracking parameters, www, http, a trailing slash or a fragment counts as a repeat", async () => {
-	const { normalizeUrl }: typeof EntryChecks = await import(CHECKS.href);
 	const inFile = normalizeUrl(
 		"https://www.example.com/story/42?utm_source=rss",
 	);
@@ -661,7 +667,6 @@ test("The same story's URL with tracking parameters, www, http, a trailing slash
 });
 
 test("A different query is a different page", async () => {
-	const { normalizeUrl }: typeof EntryChecks = await import(CHECKS.href);
 	assert.notEqual(
 		normalizeUrl("https://example.com/item?id=2"),
 		normalizeUrl("https://example.com/item?id=1"),
@@ -681,7 +686,6 @@ test("A different query is a different page", async () => {
 });
 
 test("A paper's URL counts as a repeat too", async () => {
-	const { normalizeUrl }: typeof EntryChecks = await import(CHECKS.href);
 	assert.equal(
 		normalizeUrl("http://www.arxiv.org/abs/2507.11473/"),
 		normalizeUrl("https://arxiv.org/abs/2507.11473"),
@@ -1263,7 +1267,6 @@ test("A line that does not load does not fill its day", async () => {
 });
 
 test("A description is usable when it holds 8 or more words once links are taken out", async () => {
-	const { isUsableDescription }: typeof EntryChecks = await import(CHECKS.href);
 	const cases: [string, boolean][] = [
 		["Introduction", false],
 		[
@@ -1287,8 +1290,6 @@ test("A description is usable when it holds 8 or more words once links are taken
 });
 
 test('A text is cut at a word and ends in "…"; one that fits is left alone', async () => {
-	const { cutAtWord }: typeof EntryChecks = await import(CHECKS.href);
-
 	assert.equal(cutAtWord("Sparse probes", 13), "Sparse probes");
 	assert.equal(cutAtWord("Sparse probes find features", 13), "Sparse…");
 	assert.equal(cutAtWord("Sparse probes find features", 14), "Sparse…");
@@ -1298,10 +1299,6 @@ test('A text is cut at a word and ends in "…"; one that fits is left alone', a
 });
 
 test("security: Escape sequences and control characters are taken out of a text", async () => {
-	const { withoutControlCharacters }: typeof EntryChecks = await import(
-		CHECKS.href
-	);
-
 	assert.equal(withoutControlCharacters("Buoys\u001b[2J cut"), "Buoys cut");
 	assert.equal(
 		withoutControlCharacters(
@@ -1320,8 +1317,7 @@ test("security: Escape sequences and control characters are taken out of a text"
 });
 
 test("security: A control character is any of C0, DEL, C1, U+2028 and U+2029", async () => {
-	const { hasControlCharacter, entryProblems }: typeof EntryChecks =
-		await import(CHECKS.href);
+	const { entryProblems }: typeof EntryChecks = await import(CHECKS.href);
 	for (const character of [
 		"\n",
 		"\t",
@@ -1876,7 +1872,6 @@ test("An openalex field on news, an article or a report is refused", async () =>
 });
 
 test("a Chinese description of eight or more segmented words is usable without spaces", async () => {
-	const { isUsableDescription }: typeof EntryChecks = await import(CHECKS.href);
 	assert.equal(
 		isUsableDescription(
 			"研究人员今天公布了最新语言模型安全评估结果与详细实验数据。",

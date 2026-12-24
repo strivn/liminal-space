@@ -1,5 +1,5 @@
-import { isDay } from "../../shared/entry-checks.ts";
 import { isJsonObject } from "../../shared/narrow.ts";
+import { isDay } from "../../shared/text.ts";
 import { entryProblems } from "./check.ts";
 import { fetchJson } from "./data.ts";
 import type { MarkedPaper } from "./selected-view.ts";

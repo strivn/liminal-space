@@ -1,8 +1,8 @@
 import { decodeHTML } from "entities";
-import { isUsableDescription } from "../../../shared/entry-checks.ts";
 import { isJsonObject } from "../../../shared/narrow.ts";
 import { contentsOf, stripTags } from "../../lib/html.ts";
 import { request } from "../../lib/http.ts";
+import { isUsableDescription } from "../usable-description.ts";
 
 export const WINDOW_MS = 48 * 3600 * 1000;
 

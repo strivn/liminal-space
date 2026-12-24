@@ -2,7 +2,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { decodeHTML } from "entities";
 import { isArxivId } from "../../shared/arxiv-id.ts";
-import { readLines } from "../../shared/entry-checks.ts";
+import { readLines } from "../../shared/digest-lines.ts";
 import { errorCode, isJsonObject } from "../../shared/narrow.ts";
 import { idsInText } from "../digests/digests-file.ts";
 import { type Fail, failer } from "../lib/cli.ts";

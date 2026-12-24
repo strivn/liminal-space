@@ -1,5 +1,5 @@
 import { normalizeId } from "../../../shared/arxiv-id.ts";
-import { readLines } from "../../../shared/entry-checks.ts";
+import { readLines } from "../../../shared/digest-lines.ts";
 import { isJsonObject } from "../../../shared/narrow.ts";
 import { daysBefore } from "../../lib/run-date.ts";
 import type { Pool, PoolRecord } from "./pool.ts";
