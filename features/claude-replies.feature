@@ -14,7 +14,6 @@ Feature: Asking Claude in a comment
     Then Claude's reply shows under the question
     And Claude was asked once
 
-  @skip
   Scenario: A comment added while Claude answers doesn't lose the reply
     Given Claude is still answering "@Claude what is the loss?" on today's 5th paper
     When the owner adds "See section 3 too." to the same comments
