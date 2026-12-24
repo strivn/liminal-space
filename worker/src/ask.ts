@@ -4,12 +4,18 @@ import {
 	type AskRefusal,
 	MAX_ID_LENGTH,
 	MAX_OWNER_BODY_BYTES,
-	mentionsClaude,
+	openQuestion,
 } from "../../shared/owner-protocol.ts";
-import { type AnswerOutcome, type AskContext, streamAnswer } from "./claude.ts";
+import {
+	type AnswerOutcome,
+	type AskContext,
+	answerCutoff,
+	streamAnswer,
+} from "./claude.ts";
 import { counter, runBatch } from "./d1.ts";
 import type { Env, RequestLog } from "./env.ts";
 import { notifyReply } from "./notify.ts";
+import { threadOrder } from "./owner/notes.ts";
 import { BodyProblem, readJson } from "./respond.ts";
 
 const REFUSAL_STATUS: Record<AskRefusal, number> = {
@@ -20,13 +26,24 @@ const REFUSAL_STATUS: Record<AskRefusal, number> = {
 
 const SELECT_THREAD =
 	"SELECT field, passage FROM threads WHERE id = ?1 AND entry_id = ?2";
-const SELECT_COMMENTS =
-	"SELECT id, text, author FROM comments WHERE thread_id = ?1 ORDER BY rowid";
+const SELECT_COMMENTS = `SELECT id, text, author FROM comments c WHERE thread_id = ?1 ORDER BY ${threadOrder("c")}`;
 const SELECT_ENTRY = "SELECT json FROM entries WHERE id = ?1";
 const INSERT_REPLY =
-	"INSERT INTO comments (id, thread_id, text, created, edited, author) " +
-	"SELECT ?1, ?2, ?3, ?4, NULL, 'claude' " +
-	"WHERE (SELECT id FROM comments WHERE thread_id = ?2 ORDER BY rowid DESC LIMIT 1) = ?5";
+	"INSERT INTO comments (id, thread_id, text, created, edited, author, answers) " +
+	"SELECT ?1, ?2, ?3, ?4, NULL, 'claude', ?5 " +
+	"WHERE EXISTS (SELECT 1 FROM comments WHERE thread_id = ?2 AND id = ?5) " +
+	"AND NOT EXISTS (SELECT 1 FROM comments WHERE thread_id = ?2 AND answers = ?5)";
+
+// One call per question
+const CLAIM_QUESTION =
+	"UPDATE comments SET asked = ?1 WHERE thread_id = ?2 AND id = ?3 " +
+	"AND (asked IS NULL OR asked <= ?4) " +
+	"AND NOT EXISTS (SELECT 1 FROM comments WHERE thread_id = ?2 AND answers = ?3)";
+const RENEW_MS = 60_000;
+const RENEW_QUESTION =
+	"UPDATE comments SET asked = ?1 WHERE id = ?2 AND asked = ?3";
+const RELEASE_QUESTION =
+	"UPDATE comments SET asked = NULL WHERE id = ?1 AND asked = ?2";
 
 function plain(log: RequestLog, status: number, body: string, reason: string) {
 	log.reason = reason;
@@ -102,7 +119,7 @@ function contextOf(
 	place: Record<string, unknown> | undefined,
 	comments: Record<string, unknown>[],
 	entryJson: unknown,
-): AskContext | string {
+): { context: AskContext; questionId: string } | string {
 	if (place === undefined) {
 		return "no such thread";
 	}
@@ -113,15 +130,12 @@ function contextOf(
 	if (!isJsonObject(entry) || typeof entry.title !== "string") {
 		return "the entry can't be read";
 	}
-	const last = comments.at(-1);
-	if (last === undefined) {
+	if (comments.length === 0) {
 		return "the thread has no comment";
 	}
-	if (last.author === "claude") {
-		return "Claude already answered the thread's last comment";
-	}
-	if (!mentionsClaude(String(last.text))) {
-		return "the thread's last comment doesn't mention @Claude";
+	const question = openQuestion(comments);
+	if (question === null) {
+		return "the thread has no unanswered comment that mentions @Claude";
 	}
 	let passage: AskContext["passage"] = null;
 	if (
@@ -134,19 +148,23 @@ function contextOf(
 	if (Array.isArray(entry.authors)) {
 		authors = entry.authors.filter((name) => typeof name === "string");
 	}
-	return {
+	const context: AskContext = {
 		entryId: entryId,
 		title: entry.title,
 		authors: authors,
 		venue: textOrNull(entry.venue),
 		abstract: textOrNull(entry.abstract),
 		passage: passage,
-		thread: comments.map((comment) => ({
-			author: comment.author === "claude" ? "claude" : "owner",
-			text: String(comment.text),
-		})),
+		// Later comments aren't asked
+		thread: comments
+			.slice(0, comments.indexOf(question) + 1)
+			.map((comment) => ({
+				author: comment.author === "claude" ? "claude" : "owner",
+				text: String(comment.text),
+			})),
 		paperUrls: paperUrlsOf(entryId, entry),
 	};
+	return { context: context, questionId: String(question.id) };
 }
 
 async function saveReply(
@@ -154,8 +172,8 @@ async function saveReply(
 	threadId: string,
 	questionId: string,
 	text: string,
-): Promise<void> {
-	await env.DB.prepare(INSERT_REPLY)
+): Promise<boolean> {
+	const saved = await env.DB.prepare(INSERT_REPLY)
 		.bind(
 			crypto.randomUUID(),
 			threadId,
@@ -164,6 +182,59 @@ async function saveReply(
 			questionId,
 		)
 		.run();
+	return saved.meta.changes > 0;
+}
+
+// Renews the claim until released
+function holdQuestion(
+	env: Env,
+	questionId: string,
+	claimed: string,
+): () => Promise<void> {
+	let asked = claimed;
+	let renewing = Promise.resolve();
+	async function renew() {
+		const now = new Date().toISOString();
+		try {
+			await env.DB.prepare(RENEW_QUESTION).bind(now, questionId, asked).run();
+			asked = now;
+		} catch (error) {
+			let name = "Error";
+			if (error instanceof Error) {
+				name = error.name;
+			}
+			console.log(
+				JSON.stringify({ claude: "question not renewed", errorName: name }),
+			);
+		}
+	}
+	const timer = setInterval(() => {
+		renewing = renewing.then(renew);
+	}, RENEW_MS);
+	return async () => {
+		clearInterval(timer);
+		await renewing;
+		await releaseQuestion(env, questionId, asked);
+	};
+}
+
+// A failed release expires
+async function releaseQuestion(
+	env: Env,
+	questionId: string,
+	asked: string,
+): Promise<void> {
+	try {
+		await env.DB.prepare(RELEASE_QUESTION).bind(questionId, asked).run();
+	} catch (error) {
+		let name = "Error";
+		if (error instanceof Error) {
+			name = error.name;
+		}
+		console.log(
+			JSON.stringify({ claude: "question not released", errorName: name }),
+		);
+	}
 }
 
 async function tellOwner(
@@ -190,16 +261,20 @@ async function finish(
 	entry: { id: string; title: string },
 	threadId: string,
 	questionId: string,
+	release: () => Promise<void>,
 	writer: WritableStreamDefaultWriter<Uint8Array>,
 ): Promise<void> {
-	let told: ReplyOutcome = "failed";
+	let told: ReplyOutcome | null = "failed";
 	try {
 		const answer = await outcome;
 		if (!answer.ok) {
 			throw new Error(answer.refusal);
 		}
-		await saveReply(env, threadId, questionId, answer.text);
-		told = "replied";
+		const saved = await saveReply(env, threadId, questionId, answer.text);
+		// Nothing to announce unsaved
+		told = saved ? "replied" : null;
+		// The page reads state next
+		await release();
 		await writer.close();
 	} catch (error) {
 		let name = "Error";
@@ -207,9 +282,10 @@ async function finish(
 			name = error.name;
 		}
 		console.log(JSON.stringify({ claude: "not saved", errorName: name }));
+		await release();
 		await writer.abort(error).catch(() => {});
 	}
-	await tellOwner(env, entry, told);
+	if (told !== null) await tellOwner(env, entry, told);
 }
 
 export async function answerAsk(
@@ -264,15 +340,38 @@ export async function answerAsk(
 	}
 	const rows = (statement: number) => answers[statement]?.results ?? [];
 	const comments = rows(1);
-	const context = contextOf(
-		ids.entryId,
-		rows(0)[0],
-		comments,
-		rows(2)[0]?.json,
-	);
-	if (typeof context === "string") {
-		return plain(log, 400, context, context);
+	const found = contextOf(ids.entryId, rows(0)[0], comments, rows(2)[0]?.json);
+	if (typeof found === "string") {
+		return plain(log, 400, found, found);
 	}
+	const { context, questionId } = found;
+	const asked = new Date().toISOString();
+	let claimed: D1Result<Record<string, unknown>>[];
+	try {
+		claimed = await runBatch(
+			env.DB,
+			[
+				env.DB.prepare(CLAIM_QUESTION).bind(
+					asked,
+					ids.threadId,
+					questionId,
+					answerCutoff(),
+				),
+			],
+			count,
+		);
+	} catch (error) {
+		let reason = "question claim failed";
+		if (error instanceof Error) {
+			reason = `${reason}: ${error.message}`;
+		}
+		return refusal(log, "failed", reason);
+	}
+	if (!claimed[0]?.meta.changes) {
+		const reason = "an answer to this question is already on its way";
+		return plain(log, 409, "answering", reason);
+	}
+	const release = holdQuestion(env, questionId, asked);
 
 	const entry = { id: ids.entryId, title: context.title };
 	const encoder = new TextEncoder();
@@ -297,12 +396,14 @@ export async function answerAsk(
 	const ended = await Promise.race([started, outcome]);
 	if (ended !== null) {
 		const name = ended.ok ? "failed" : ended.refusal;
+		await release();
 		ctx.waitUntil(tellOwner(env, entry, "failed"));
 		return refusal(log, name, `Claude's answer ended with no text: ${name}`);
 	}
 
-	const questionId = String(comments.at(-1)?.id);
-	ctx.waitUntil(finish(outcome, env, entry, ids.threadId, questionId, writer));
+	ctx.waitUntil(
+		finish(outcome, env, entry, ids.threadId, questionId, release, writer),
+	);
 	return new Response(readable, {
 		headers: {
 			"Content-Type": "text/plain; charset=utf-8",

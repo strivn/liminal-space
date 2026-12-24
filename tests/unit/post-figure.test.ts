@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, test } from "vitest";
 import { listImages } from "../../scripts/scout/web/post-figure.ts";
+import { FIELD_CAPS } from "../../shared/entry-checks.ts";
 import { closeServers, serve, serveUnlisted } from "./local-server.ts";
 import {
 	digestText,
@@ -189,4 +190,22 @@ test("security: a post address that resolves to a private network address is nev
 	assert.equal(ran.code, 1);
 	assert.match(ran.stderr, /not read/);
 	assert.equal(requests, 0);
+});
+
+test("a post's caption over the limit is cut at a word with an ellipsis", async () => {
+	const long = "word ".repeat(FIELD_CAPS.caption);
+	const { base } = await standIn(
+		postPage(
+			`<p>Text.</p><figure><img src="${SPACE}/diagram.png" alt="Chart"><figcaption>${long}</figcaption></figure>`,
+		),
+	);
+	const file = digestsWith(post());
+	const ran = await runScript(SCRIPT, [file, POST, "--pick", "1"], {
+		LAB_PAGE_BASE: base,
+	});
+	assert.equal(ran.code, 0, ran.stderr);
+	const [entry] = entriesOfLine(readFileSync(file, "utf8").trim());
+	const { caption } = (entry as { figure: { caption: string } }).figure;
+	assert.ok(caption.length <= FIELD_CAPS.caption, String(caption.length));
+	assert.ok(caption.endsWith("word…"), caption.slice(-20));
 });

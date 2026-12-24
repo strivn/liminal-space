@@ -11,7 +11,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { plainText } from "../../scripts/scout/newsfeed/item.ts";
+import {
+	plainText,
+	usableDescription,
+} from "../../scripts/scout/newsfeed/item.ts";
+import { expectLinearReading } from "../support/growth.ts";
 import { closeServers, serve } from "./local-server.ts";
 
 const SCRIPT = new URL(
@@ -803,4 +807,8 @@ test("a feed item whose text is 200,000 unclosed tags is read in under one secon
 
 	expect(performance.now() - started).toBeLessThan(1000);
 	expect(text).toBe(`kept ${"<".repeat(200_000)}`);
+});
+
+test("a feed item of unclosed paragraphs takes time in step with its size", () => {
+	expectLinearReading("<p>", 256 * 1024, (page) => usableDescription([page]));
 });

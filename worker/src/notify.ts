@@ -8,6 +8,7 @@ import {
 } from "../../shared/notify-protocol.ts";
 import type {
 	PushKeyAnswer,
+	PushRemoval,
 	PushSubscriptionChange,
 } from "../../shared/owner-protocol.ts";
 import { countOne, type QueryCost, runBatch } from "./d1.ts";
@@ -180,6 +181,25 @@ export async function savePushSubscription(
 			"DELETE FROM push_subscriptions WHERE id NOT IN (SELECT id FROM push_subscriptions ORDER BY id DESC LIMIT ?)",
 		).bind(MAX_SUBSCRIPTIONS),
 	]);
+	return new Response(null, { status: 204 });
+}
+
+function removalOf(body: unknown): PushRemoval | null {
+	if (!isJsonObject(body) || typeof body.endpoint !== "string") return null;
+	return isPushEndpoint(body.endpoint) ? { endpoint: body.endpoint } : null;
+}
+
+export async function removePushSubscription(
+	body: unknown,
+	env: Env,
+): Promise<Response> {
+	const removal = removalOf(body);
+	if (removal === null) {
+		return refuseSubscription("body names no push subscription");
+	}
+	await env.DB.prepare("DELETE FROM push_subscriptions WHERE endpoint = ?")
+		.bind(removal.endpoint)
+		.run();
 	return new Response(null, { status: 204 });
 }
 

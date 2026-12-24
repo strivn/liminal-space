@@ -71,6 +71,7 @@ export type World = {
 	today: string;
 	yesterday: string;
 	days: Map<string, Paper[]>;
+	newsDays: string[];
 	chinese: ChineseEntry | null;
 	// Hover time in milliseconds
 	hoveredAt: number;
@@ -86,6 +87,11 @@ export type World = {
 	errors: string[];
 	ownerSignedIn: boolean;
 	signedOutRequests: Set<string>;
+	// Owner routes that cannot save
+	brokenSaves: Set<string>;
+	digestsDown: boolean;
+	// Set by a scenario
+	allowServiceWorkers: boolean;
 	// null for the project's own
 	windowWidth: number | null;
 	windowHeight: number;
@@ -161,9 +167,22 @@ function distOf(world: World): string {
 	return path.join(world.dir, "dist");
 }
 
+function newsOn(date: string) {
+	const url = `https://news.example.com/${date}`;
+	return {
+		id: `url:${url}`,
+		type: "news",
+		title: `News of ${date}`,
+		published: date,
+		source: "Example News",
+		url: url,
+	};
+}
+
 function seededDigests(world: World): string {
 	const file = path.join(world.dir, "digests.js");
-	const lines = [...world.days.entries()]
+	const news = world.newsDays.map((date) => [date, [newsOn(date)]] as const);
+	const lines = [...world.days.entries(), ...news]
 		.sort(([a], [b]) => a.localeCompare(b))
 		.map(([date, entries]) => {
 			const listed: object[] = [...entries];
@@ -258,6 +277,8 @@ async function contextFor(
 		return known;
 	}
 	const options: BrowserContextOptions = {};
+	// Otherwise the config blocks them
+	if (world.allowServiceWorkers) options.serviceWorkers = "allow";
 	if (world.windowWidth !== null) {
 		options.viewport = { width: world.windowWidth, height: world.windowHeight };
 	}
@@ -280,6 +301,18 @@ async function contextFor(
 		const harness = world.cloud.harness;
 		if (harness === null || world.cloud.workerUrl === null) {
 			throw new Error("the page asked for a file before the Worker started");
+		}
+		const owned = url.pathname.split("/api/owner/")[1];
+		if (request.method() === "POST" && world.brokenSaves.has(owned ?? "")) {
+			// Expected refusal, like signed-out
+			world.signedOutRequests.add(request.url());
+			await route.fulfill({ status: 500 });
+			return;
+		}
+		if (world.digestsDown && url.pathname.endsWith("/data/index.json")) {
+			world.signedOutRequests.add(request.url());
+			await route.fulfill({ status: 500 });
+			return;
 		}
 		const address = world.cloud.workerUrl + url.pathname + url.search;
 		const body = request.postDataBuffer();
@@ -342,7 +375,7 @@ export async function openPage(
 		response?.headers()["content-security-policy"],
 		"the page's Content-Security-Policy",
 	).toContain("default-src 'none'");
-	if (opening !== "own")
+	if (opening !== "own" && !world.digestsDown)
 		await expect(page.locator("article.entry:visible").first()).toBeVisible();
 	world.pages.set(reader, page);
 	return page;
@@ -380,6 +413,7 @@ export const test = base.extend<{ world: World }>({
 			today,
 			yesterday: daysBefore(today, 1),
 			days: new Map(),
+			newsDays: [],
 			chinese: null,
 			hoveredAt: 0,
 			digestsFile: null,
@@ -393,6 +427,9 @@ export const test = base.extend<{ world: World }>({
 			errors: [],
 			ownerSignedIn: true,
 			signedOutRequests: new Set(),
+			brokenSaves: new Set(),
+			digestsDown: false,
+			allowServiceWorkers: false,
 			windowWidth: null,
 			windowHeight: viewport.height,
 			requested: [],

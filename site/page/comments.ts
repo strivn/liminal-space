@@ -214,6 +214,52 @@ export function threadList(all: AllComments, entryId: string): unknown[] {
 	return [];
 }
 
+// Local changes the site lacks
+type Unstored = {
+	sending: (commentId: string) => boolean;
+	deleting: (commentId: string) => boolean;
+	addingThread: (threadId: string) => boolean;
+	droppingThread: (threadId: string) => boolean;
+};
+
+export function mergeThreads(
+	site: unknown[],
+	local: unknown[],
+	unstored: Unstored,
+): unknown[] {
+	const idOf = (value: unknown) =>
+		isJsonObject(value) ? String(value.id) : "";
+	const merged = site.flatMap((thread) => {
+		if (!isJsonObject(thread) || !Array.isArray(thread.comments))
+			return [thread];
+		if (unstored.droppingThread(idOf(thread))) return [];
+		const comments = thread.comments.filter(
+			(comment) => !unstored.deleting(idOf(comment)),
+		);
+		return [{ ...thread, comments: comments }];
+	});
+	for (const thread of local) {
+		if (!isJsonObject(thread) || !Array.isArray(thread.comments)) continue;
+		const mine = thread.comments.filter((comment) =>
+			unstored.sending(idOf(comment)),
+		);
+		const stored = merged.find((each) => idOf(each) === idOf(thread));
+		if (!isJsonObject(stored) || !Array.isArray(stored.comments)) {
+			if (mine.length > 0 || unstored.addingThread(idOf(thread)))
+				merged.push({ ...thread, comments: mine });
+			continue;
+		}
+		for (const comment of mine) {
+			const at = stored.comments.findIndex(
+				(each) => idOf(each) === idOf(comment),
+			);
+			if (at === -1) stored.comments.push(comment);
+			else stored.comments[at] = comment;
+		}
+	}
+	return merged;
+}
+
 // Slides down near page end
 export function readingLine(
 	windowHeight: number,

@@ -128,7 +128,12 @@ export function createSelection(needs: SelectionNeeds): {
 	menuRemove.addEventListener("click", () => {
 		const target = menuFor;
 		closeMenu();
-		if (target !== null) removeHighlight(target.view, target.threadId);
+		if (target === null) return;
+		removeHighlight(target.view, target.threadId);
+		// Highlight and menu are gone
+		target.view.article
+			?.querySelector<HTMLElement>(".entry__title a")
+			?.focus({ preventScroll: true });
 	});
 
 	function openMenu(view: CommentView, threadId: string, mark: HTMLElement) {
@@ -217,17 +222,29 @@ export function createSelection(needs: SelectionNeeds): {
 			else showThread(view, threadId);
 		});
 
+		// Keys act as a click
+		document.addEventListener("keydown", (event) => {
+			if (event.key !== "Enter" && event.key !== " ") return;
+			const mark = targetElement(event);
+			if (!(mark instanceof HTMLElement)) return;
+			if (!mark.matches("mark.comment-mark")) return;
+			event.preventDefault();
+			mark.click();
+		});
+
 		// Escape refocuses the highlight
 		highlightMenu.addEventListener("keydown", (event) => {
 			if (event.key !== "Escape") return;
+			const held = menuFor;
 			const mark = menuMark;
 			closeMenu();
-			if (mark === null || !mark.isConnected) return;
-			mark.setAttribute("tabindex", "-1");
-			mark.addEventListener("blur", () => mark.removeAttribute("tabindex"), {
-				once: true,
-			});
-			mark.focus();
+			if (held === null || mark === null) return;
+			mark
+				.closest("article")
+				?.querySelector<HTMLElement>(
+					`mark.comment-mark[data-thread="${CSS.escape(held.threadId)}"]`,
+				)
+				?.focus();
 		});
 	}
 

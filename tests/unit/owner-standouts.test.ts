@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import type { DatabaseSync } from "node:sqlite";
-import { afterAll, beforeAll, test } from "vitest";
+import { afterAll, beforeAll, test, vi } from "vitest";
 import {
 	OWNER_TEXT_CHARS,
 	type OwnerState,
@@ -180,5 +180,71 @@ test("security: a standout change without the owner's sign-in, email, the site's
 			0,
 			name,
 		);
+	}
+});
+
+async function markedPapers(db: DatabaseSync, options: OwnerRequest = {}) {
+	const worker = await loadWorker();
+	return worker.fetch(
+		await ownerRequest(access, "/liminal-space/api/owner/selected", {
+			method: "GET",
+			...options,
+		}),
+		workerEnv(access, db),
+	);
+}
+
+test("The owner's marked papers come back with their entry, day and note, unmarked ones left out", async () => {
+	const db = databaseWithEntries();
+	await post(db, mark(ENTRY));
+	await post(db, { id: ENTRY, note: "Changed how I read evals" });
+	await post(db, mark(OTHER));
+	await post(db, { id: OTHER, marked: false, date: "2026-11-25" });
+	const answer = await markedPapers(db);
+	assert.equal(answer.status, 200);
+	assert.deepEqual(await answer.json(), {
+		papers: [
+			{
+				entry: { id: ENTRY, title: "A paper" },
+				date: "2026-11-24",
+				note: "Changed how I read evals",
+			},
+		],
+	});
+});
+
+test("Any number of marked papers is read with one query", async () => {
+	const db = migratedDatabase();
+	const addEntry = db.prepare(
+		"INSERT INTO entries (id, date, seq, json, updated) VALUES (?, '2026-09-27', ?, ?, ?)",
+	);
+	const addMark = db.prepare(
+		"INSERT INTO standouts (entry_id, date) VALUES (?, '2026-11-24')",
+	);
+	// Over one statement's values
+	for (let seq = 1; seq <= 150; seq++) {
+		const id = `arxiv:2610.${String(seq).padStart(5, "0")}`;
+		addEntry.run(id, seq, JSON.stringify({ id: id }), STORED);
+		addMark.run(id);
+	}
+	const logged = vi.spyOn(console, "log").mockImplementation(() => {});
+	const answer = await markedPapers(db);
+	const line = JSON.parse(String(logged.mock.calls.at(-1)?.[0]));
+	logged.mockRestore();
+	const body = (await answer.json()) as { papers: unknown[] };
+	assert.equal(body.papers.length, 150);
+	assert.equal(line.queries, 1);
+});
+
+test("security: the marked papers are refused to a visitor and to another email", async () => {
+	const db = databaseWithEntries();
+	await post(db, mark(ENTRY));
+	for (const email of [null, "someone@example.com"]) {
+		const answer = await markedPapers(db, { email: email });
+		assert.ok(
+			answer.status === 401 || answer.status === 403,
+			`${email}: status ${answer.status}`,
+		);
+		assert.doesNotMatch(await answer.text(), /A paper/);
 	}
 });

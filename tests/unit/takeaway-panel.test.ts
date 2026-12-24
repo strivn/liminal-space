@@ -24,7 +24,7 @@ test("the takeaway button opens a panel titled Takeaways, and its close button c
 		this.removeAttribute("open");
 		this.dispatchEvent(new Event("close"));
 	};
-	const board = createTakeawayBoard({}, createSender());
+	const board = createTakeawayBoard({}, createSender(), () => {});
 	const dialog = document.querySelector("dialog");
 	if (dialog === null) throw new Error("the board added no dialog");
 	expect(dialog.getAttribute("aria-labelledby")).toBe(
@@ -76,7 +76,7 @@ test("dragging the takeaway sheet down by its handle on a phone closes it", () =
 	commentSheet.append(commentHandle);
 	document.body.append(bar, main, contents, commentSheet);
 
-	const board = createTakeawayBoard({}, createSender());
+	const board = createTakeawayBoard({}, createSender(), () => {});
 	startPhoneGestures({
 		main: main,
 		bar: bar,

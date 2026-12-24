@@ -15,7 +15,8 @@ likes, comments, highlights and takeaways through the Worker.
 GitHub Actions: scout.yml (daily), add.yml (connector requests)
   scripts/scout/scout.ts ─► scripts/scout/arxiv/arxiv.ts, proceedings.ts, digests.ts, … ─► site/digests.js
   scripts/deploy/sync.ts push ─► Worker /liminal-space/api/sync/push ─► D1
-  scripts/deploy/build-site.ts ─► dist/liminal-space/ (page, the owner's copy, data/index.json + data/months/*.json
+  scripts/deploy/build-site.ts ─► dist/liminal-space/ (page, the owner's copy, data/index.json + data/newest.json
+                                                  (the newest 3 days) + data/months/*.json
                                                   + data/selected.json, the owner's marked papers with their public notes)
 Browser: site/app.ts + site/page/*.ts
   public page ─GET data/*.json (the index, the months, selected.json)
@@ -37,22 +38,29 @@ The daily run, in the order `scout.yml` runs it:
    after the session. It packs `site/digests.js`, `site/study.jsonl`, their pulled copies, `.cache/` and
    `.scout-logs/` (regular files only) into one tar file, encrypts it for a key only `publish` holds, and uploads it as an
    artifact.
-6. The job `publish` runs on a fresh checkout and is the only one holding the sync, Semantic Scholar and study secrets.
-   It decrypts the tar file, unpacks it into a temporary folder, refuses it if it holds anything but files and folders, and copies
-   only those paths into place. `study.ts` studies the day's Chinese entries and `camera-ready.ts`
+6. The job `publish` runs on a fresh checkout and is the only one of the day's run that holds the Semantic Scholar and
+   study secrets. The only jobs that hold the sync secrets are `publish`, `older` (Mondays) and `backfill` (a run
+   started by hand with `since`). `publish` decrypts the tar file, unpacks it into a temporary folder, refuses it if it
+   holds anything but files and folders, and copies only those paths into place. `study.ts` studies the day's Chinese entries and `camera-ready.ts`
    links each of today's papers, venue or not, to its published version in the proceedings files of `interests.md`
-   (a match needs the normalised title and the first author's surname; on Mondays every paper with a venue and none
-   yet is checked too). `versions.ts` adds the published PDF and the preprint of today's papers (every paper that lacks
-   them on Mondays), newest first, and stops starting papers after 30 minutes. `abstracts.ts` then adds an abstract to the DOI papers of the last 7 days that
-   lack one, from the publisher's page, else the arXiv preprint, else Semantic Scholar. `topics.ts` adds OpenAlex's topics and keywords to the papers of the last 30 days (every
-   paper on Mondays). Then `sync.ts push` sends the new lines to D1, `push-study` the studies, `.cache/` is saved
-   (after a session that succeeded), `sync.ts log` sends the scout's log, and the artifact is deleted, since anyone
-   signed in to GitHub can download a public repository's artifacts. `add.yml` runs `versions.ts`, `abstracts.ts` and `topics.ts` on the papers a connector
-   request added, before its push.
-7. After a push was tried, a last job calls `deploy.yml`, which applies the D1 migrations (before the pull, so a table a migration adds can be
-   read at once), runs `sync.ts pull` and `build-site.ts`, and deploys the page. The pull also writes the marked papers
-   (`digests.standouts.json`, beside `digests.js`), which the build publishes with their notes as `data/selected.json`;
-   marks and notes reach the public page with the next deploy.
+   (a match needs the normalised title and the first author's surname). `versions.ts` adds the published PDF and the
+   preprint of today's papers, newest first, and stops starting papers after 30 minutes. `abstracts.ts` then adds an
+   abstract to the DOI papers of the last 7 days that lack one, from the publisher's page, else the arXiv preprint, else
+   Semantic Scholar. `topics.ts` adds OpenAlex's topics and keywords to the papers of the last 30 days. Then
+   `sync.ts push` sends the new lines to D1, `push-study` the studies, `.cache/` is saved (after a session that
+   succeeded), `sync.ts log` sends the scout's log, and the artifact is deleted, since anyone signed in to GitHub can
+   download a public repository's artifacts. `add.yml` runs `versions.ts`, `abstracts.ts` and `topics.ts` on the papers
+   a connector request added, before its push.
+7. After a push was tried, the job `deploy` calls `deploy.yml`, which applies the D1 migrations (before the pull, so a
+   table a migration adds can be read at once), runs `sync.ts pull` and `build-site.ts`, and deploys the page. The pull
+   also writes the marked papers (`digests.standouts.json`, beside `digests.js`), which the build publishes with their
+   notes as `data/selected.json`; marks and notes reach the public page with the next deploy.
+8. On Mondays, the job `older` then looks up every older paper: `sync.ts pull` reads the site's public files,
+   `camera-ready.ts --all` checks every paper with a venue and no published version, `versions.ts --all` every paper
+   that lacks a version (30 minutes at most), `topics.ts --all` every paper without topics, and `sync.ts push` sends
+   what they found. It runs on a fresh checkout with the sync secrets alone, and saves `.cache/` again after a session
+   that succeeded. If it pushed, `redeploy` calls `deploy.yml` once more. A failed `older` job leaves the run green and
+   says so in the job summary; the day's papers are already published.
 
 ## Commands
 
@@ -113,13 +121,14 @@ pnpm exec bddgen && pnpm exec playwright test --grep "<scenario name>"
   the owner's copy; it knows which from its address. `site/katex/` is vendored KaTeX for TeX in
   titles and abstracts. On a mouse, `site/page/study.ts` opens a tooltip for the word under the pointer in a Chinese
   entry's title or description, from the words file the index names; it changes none of the entry's text. The page has the views Selected (the papers the owner
-  selected, by main OpenAlex topic, each with its public note), Papers (the days' papers and reports), News (the days' news items and articles) and, on the owner's copy
+  selected, by main OpenAlex topic, each with its public note), Papers (the days' papers and the reports from outside the labs), News (the days' news items, articles and lab reports) and, on the owner's copy
   only, Logs (the scout's runs, read when Logs first shows). `site/page/selected.ts` names them and says which opens
   first (the public page on Selected, the owner's on Papers, `#feed` and `#papers` Papers, `#news` News, `#selected` either, `#logs` on the owner's;
   a link to an entry opens the view holding it); Papers and News draw the same days, filtered by kind;
-  `views.ts` shows one, `selected-view.ts` draws Selected, `scout-logs.ts` draws Logs and `standout-board.ts` saves
-  the owner's marks and notes. The public Selected
-  reads `data/selected.json`; the owner's reads their saved marks and loads the months that hold the marked papers.
+  `views.ts` shows one, `selected-page.ts` loads Selected and `selected-view.ts` draws it, `scout-logs.ts` draws Logs
+  and `standout-board.ts` saves the owner's marks and notes. Selected draws without waiting for the feed: the public
+  one reads `data/selected.json`; the owner's gets the marked papers from the owner API and draws them by their saved
+  marks.
 - `worker/src/`: the Cloudflare Worker (`wrangler.jsonc`): sync, owner, connector (MCP) and log routes, Access
   checks, and the crons that dispatch GitHub workflows. `index.ts` holds the route table (`ROUTES`), which
   `routes.ts` dispatches through the path, method, token and same-site checks in that order; each route's handler
@@ -139,7 +148,10 @@ Rules that hold across folders:
 - `site/digests.js` changes only through the scripts. Each line is `digest(<JSON>);` and is checked by
   `shared/entry-checks.ts`; the Worker runs the same checks.
 - "Today" is the date in Asia/Jakarta, in the scripts (`scripts/lib/run-date.ts`) and on the page (`site/page/days.ts`).
-- A push never changes or removes a stored entry: `worker/src/push.ts` inserts with `ON CONFLICT DO NOTHING`.
+- A push never changes or removes a field a stored entry has: `worker/src/push.ts` adds a new entry, or adds the
+  fields a stored entry of the same type lacks, if the result passes the checks and is at most 256 KB. The sync token
+  can also store or replace a study (`study.ts`), set an add request's status and result (`requests.ts`), and store or
+  replace a run's log (`logs.ts`).
 - `WORKER_PATHS` in `worker/src/index.ts` must equal `assets.run_worker_first` in `wrangler.jsonc`;
   `tests/unit/worker-routes.test.ts` checks it.
 - Every Worker route checks the Access token itself. Owner POSTs also need the owner's email, the site's Origin and

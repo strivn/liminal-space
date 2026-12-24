@@ -12,12 +12,16 @@ type FilterLayout = {
 	onFilter: () => void;
 };
 
-export function createFeedFilter(layout: FilterLayout, reset: () => void) {
+// Ways out of empty lists
+type WayOut = { reset: () => void; anyTime: () => void };
+
+export function createFeedFilter(layout: FilterLayout, wayOut: WayOut) {
 	let hidden = new Set<HTMLElement>();
 	let openBefore: boolean[] | null = null;
 	let emptyNote: HTMLElement | null = null;
 	let shownNow: ReadonlySet<string> = new Set();
 	let opensDaysNow = false;
+	let atStartNow = false;
 	const newestMonth = layout.newest.date.slice(0, 7);
 
 	function restoreOpen() {
@@ -119,9 +123,15 @@ export function createFeedFilter(layout: FilterLayout, reset: () => void) {
 			const button = el(
 				"button",
 				{ type: "button", class: "linklike" },
-				"Reset",
+				atStartNow ? "Show any time" : "Reset",
 			);
-			button.addEventListener("click", reset);
+			// Reset changes nothing at start
+			const act = atStartNow ? wayOut.anyTime : wayOut.reset;
+			button.addEventListener("click", () => {
+				act();
+				// New button, else the list
+				(emptyNote?.querySelector("button") ?? layout.main).focus();
+			});
 			emptyNote = el(
 				"p",
 				{ class: "empty search__empty" },
@@ -133,9 +143,14 @@ export function createFeedFilter(layout: FilterLayout, reset: () => void) {
 		layout.onFilter();
 	}
 
-	function show(shown: ReadonlySet<string>, opensDays: boolean) {
+	function show(
+		shown: ReadonlySet<string>,
+		opensDays: boolean,
+		atStart: boolean,
+	) {
 		shownNow = shown;
 		opensDaysNow = opensDays;
+		atStartNow = atStart;
 		apply();
 	}
 

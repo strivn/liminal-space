@@ -1,6 +1,7 @@
 // List a lab post's images
 import { existsSync } from "node:fs";
 import { decodeHTMLAttribute } from "entities";
+import { cutAtWord, FIELD_CAPS } from "../../../shared/entry-checks.ts";
 import {
 	isLabFigure,
 	LAB_FIGURE_ADDRESSES,
@@ -223,7 +224,9 @@ function writeFigure(
 ) {
 	const figure: JsonObject = { src: candidate.src, from: found.entry.url };
 	if (candidate.alt) figure.alt = candidate.alt;
-	if (candidate.caption) figure.caption = candidate.caption;
+	if (candidate.caption) {
+		figure.caption = cutAtWord(candidate.caption, FIELD_CAPS.caption);
+	}
 	found.entry.figure = figure;
 	writeChangedLines(file, found.read, new Set([found.index]), (path, code) =>
 		fail(`${path} not written: ${code ?? "unknown error"}`),

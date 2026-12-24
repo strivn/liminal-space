@@ -69,5 +69,32 @@ export function createPermalinks(model: PageModel, deps: PermalinkDeps) {
 		window.addEventListener("hashchange", followPermalink);
 	}
 
-	return { followPermalink: followPermalink, start: start };
+	// As the reply's address would
+	function openThread(entryId: string) {
+		const params = new URLSearchParams(location.search);
+		params.set(COMMENTS_PARAM, COMMENTS_OPEN);
+		history.replaceState(null, "", `${location.pathname}?${params}`);
+		// No hash yet: changes it
+		location.replace(`#${encodeURIComponent(entryId)}`);
+	}
+
+	// A missing paper loads once
+	function loadThread(entryId: string) {
+		const params = new URLSearchParams(location.search);
+		if (
+			params.get(COMMENTS_PARAM) === COMMENTS_OPEN &&
+			hashIds().includes(entryId)
+		)
+			return;
+		location.assign(
+			`?${COMMENTS_PARAM}=${COMMENTS_OPEN}#${encodeURIComponent(entryId)}`,
+		);
+	}
+
+	return {
+		followPermalink: followPermalink,
+		start: start,
+		openThread: openThread,
+		loadThread: loadThread,
+	};
 }

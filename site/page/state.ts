@@ -9,6 +9,7 @@ import {
 import type {
 	AllTakeaways,
 	FeedbackMarks,
+	OwnerData,
 	ReadCounts,
 	ReadState,
 	Standouts,
@@ -215,4 +216,16 @@ export function copyTags(tags: Tags): Tags {
 		copy[id] = entryTagsOf(tags[id]);
 	}
 	return copy;
+}
+
+// Stands in until loaded
+export function emptyState(): OwnerData {
+	return {
+		read: Object.create(null),
+		tags: Object.create(null),
+		comments: Object.create(null),
+		feedback: Object.create(null),
+		takeaways: Object.create(null),
+		standouts: Object.create(null),
+	};
 }

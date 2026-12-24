@@ -122,6 +122,10 @@ details.day:nth-last-child(1 of details.day:not([hidden])) {
 .entry__rail--paper {
 	--rail-left: 8;
 }
+/* Nothing saves until loaded */
+.page--stateless .entry__rail {
+	display: none;
+}
 @media (max-width: 1385px) {
 	.entry__rail:has(.comment-count:not([hidden])) {
 		--rail-count: 1;

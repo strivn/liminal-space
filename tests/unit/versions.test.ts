@@ -305,6 +305,7 @@ describe("the preprint", () => {
 			...routes,
 			"/openalex/works": openalexAnswer(
 				[
+					location("https://doi.org/10.1145/3442188.3445922", "conference"),
 					location(
 						"https://papers.ssrn.com/sol3/papers.cfm?abstract_id=3753145",
 						"repository",

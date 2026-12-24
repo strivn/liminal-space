@@ -8,7 +8,9 @@ import {
 	answerFeedback,
 	answerOwnerLogs,
 	answerOwnerPushKey,
+	answerOwnerSelected,
 	answerOwnerState,
+	answerPushRemoval,
 	answerPushSubscription,
 	answerRead,
 	answerStandout,
@@ -66,6 +68,11 @@ const ROUTES: Route[] = [
 		methods: { GET: { handler: answerOwnerState } },
 	},
 	{
+		path: "/liminal-space/api/owner/selected",
+		auth: "owner",
+		methods: { GET: { handler: answerOwnerSelected } },
+	},
+	{
 		path: "/liminal-space/api/owner/logs",
 		auth: "owner",
 		methods: { GET: { handler: answerOwnerLogs } },
@@ -117,6 +124,11 @@ const ROUTES: Route[] = [
 			GET: { handler: answerOwnerPushKey },
 			POST: { handler: answerPushSubscription },
 		},
+	},
+	{
+		path: "/liminal-space/api/owner/push/off",
+		auth: "owner",
+		methods: { POST: { handler: answerPushRemoval } },
 	},
 ];
 

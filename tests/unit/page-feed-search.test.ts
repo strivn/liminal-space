@@ -4,6 +4,7 @@ import { notesOfThreads } from "../../site/page/search.ts";
 import {
 	type FakeSite,
 	listedTitles,
+	monthFilesOnly,
 	newsEntry,
 	openPage,
 	paperEntry,
@@ -56,6 +57,10 @@ async function owner(site: FakeSite, saved: Saved = {}) {
 	};
 	await openPage(site, { owner: true });
 }
+
+// These tests load month files
+const monthSite = (lines: Parameters<typeof siteOf>[0]) =>
+	monthFilesOnly(siteOf(lines));
 
 const settle = () => new Promise((done) => setTimeout(done, 0));
 const blank = (name: string) => {
@@ -339,8 +344,21 @@ test("a sentence that shows nothing says so, and the note's Reset brings the Fee
 	expect(shownTitles()).toEqual(["P1", "P2"]);
 });
 
+test("News that is empty at the starting sentence offers Show any time in place of Reset, and it shows the older news", async () => {
+	const site = monthSite([
+		{ date: TODAY, entries: papers(2) },
+		{ date: "2026-08-20", entries: [newsEntry("old", "Old news")] },
+	]);
+	await openPage(site, { hash: "#news" });
+	expect(texts(".search__empty")).toEqual(["Nothing matches. Show any time"]);
+	document.querySelector<HTMLButtonElement>(".search__empty button")?.click();
+	await vi.waitFor(() => expect(shownTitles()).toEqual(["Old news"]));
+	expect(sentence()).toContain("any time");
+	expect(texts(".search__empty")).toEqual([]);
+});
+
 test("the any time choice loads every month once and shows every day, and a month narrows to it", async () => {
-	const site = siteOf([
+	const site = monthSite([
 		{ date: TODAY, entries: papers(2) },
 		{ date: "2026-08-20", entries: papers(2, "2608") },
 	]);
@@ -398,7 +416,7 @@ test("an older month picked in the time blank is loaded and its days are shown",
 
 test("a month that loads only after a retry still shows only the entries the sentence describes", async () => {
 	vi.spyOn(console, "error").mockImplementation(() => {});
-	const site = siteOf([
+	const site = monthSite([
 		{ date: TODAY, entries: papers(1) },
 		{
 			date: "2026-08-20",
@@ -431,7 +449,7 @@ test("a month that loads only after a retry still shows only the entries the sen
 });
 
 test("a link to an entry the sentence hides brings back that entry's month", async () => {
-	const site = siteOf([
+	const site = monthSite([
 		{ date: TODAY, entries: papers(1) },
 		{ date: "2026-08-20", entries: papers(2, "2608") },
 	]);
@@ -447,7 +465,7 @@ test("a link to an entry the sentence hides brings back that entry's month", asy
 });
 
 test("a link to today's entry brings back this month after another month was chosen", async () => {
-	const site = siteOf([
+	const site = monthSite([
 		{ date: TODAY, entries: papers(2) },
 		{ date: "2026-08-20", entries: papers(2, "2608") },
 	]);
@@ -758,4 +776,32 @@ test("pressing Left or Right arrow in a Search radio group moves the choice with
 	);
 	expect(document.activeElement).toBe(word("everything"));
 	expect(location.hash).toBe("#arxiv:2609.00002");
+});
+
+test("after the sidebar's Reset, which goes away, the focus is on the sentence's first blank", async () => {
+	await openPage(siteOf([{ date: TODAY, entries: papers(2) }]), {
+		hash: "#papers",
+	});
+	pick("time", "any time");
+	const reset = document.querySelector<HTMLButtonElement>(".search__reset");
+	reset?.focus();
+	reset?.click();
+	expect(reset?.isConnected).toBe(false);
+	expect(document.activeElement).toBe(blank("kind"));
+});
+
+test("after the empty list's button, which goes away, the focus is on the list", async () => {
+	const site = monthSite([
+		{ date: TODAY, entries: papers(2) },
+		{ date: "2026-08-20", entries: [newsEntry("old", "Old news")] },
+	]);
+	await openPage(site, { hash: "#news" });
+	const button = document.querySelector<HTMLButtonElement>(
+		".search__empty button",
+	);
+	button?.focus();
+	button?.click();
+	await vi.waitFor(() => expect(shownTitles()).toEqual(["Old news"]));
+	expect(button?.isConnected).toBe(false);
+	expect(document.activeElement?.id).toBe("digests");
 });

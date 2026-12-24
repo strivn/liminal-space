@@ -2,9 +2,11 @@ import { FIELD_CAPS, hasText, isDay } from "../../shared/entry-checks.ts";
 import { isJsonObject } from "../../shared/narrow.ts";
 import { OPENALEX_CAPS } from "../../shared/openalex.ts";
 import {
+	FIRST_DAYS,
 	INDEX_PATH,
 	type IndexDay,
 	type IndexEntry,
+	type MonthLine,
 	type SearchEntry,
 	type SearchFile,
 	type SiteIndex,
@@ -80,6 +82,32 @@ export function readIndex(json: unknown): SiteIndex | null {
 		days.push({ date: day.date, month: day.month, entries: entries });
 	}
 	return { days: days, months: months };
+}
+
+// Null unless index matches
+export function readNewestFile(
+	json: unknown,
+	days: IndexDay[],
+): MonthLine[] | null {
+	if (!isJsonObject(json) || !Array.isArray(json.lines)) return null;
+	const first = days.slice(0, FIRST_DAYS);
+	const dates = new Set(first.map((day) => day.date));
+	const ids = new Set<unknown>();
+	const lines: MonthLine[] = [];
+	const listed: unknown[] = json.lines;
+	for (const line of listed) {
+		if (!isJsonObject(line) || typeof line.date !== "string") return null;
+		if (!dates.has(line.date) || !Array.isArray(line.entries)) return null;
+		const entries: unknown[] = line.entries;
+		for (const entry of entries) {
+			if (isJsonObject(entry)) ids.add(entry.id);
+		}
+		lines.push({ date: line.date, entries: entries });
+	}
+	const complete = first.every((day) =>
+		day.entries.every((entry) => ids.has(entry.id)),
+	);
+	return complete ? lines : null;
 }
 
 export function createMonthLoader(index: SiteIndex): MonthLoader {

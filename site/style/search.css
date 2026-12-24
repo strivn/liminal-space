@@ -68,7 +68,7 @@
 	font-weight: 700;
 }
 .search__reset,
-.search .linklike {
+.linklike {
 	appearance: none;
 	margin: 0;
 	padding: 0;
@@ -81,7 +81,7 @@
 	cursor: pointer;
 }
 .search__reset:hover,
-.search .linklike:hover {
+.linklike:hover {
 	color: var(--link-hover);
 }
 .search__blank:focus-visible,

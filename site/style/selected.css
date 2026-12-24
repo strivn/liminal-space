@@ -42,7 +42,8 @@
 	font-weight: 600;
 }
 
-[data-key]::after,
+/* Only elements with shortcuts */
+:where(.views, .selection-float) [data-key]::after,
 .keycap {
 	display: inline-grid;
 	place-items: center;
@@ -57,7 +58,7 @@
 	font: 600 10px / 1 var(--font-sans);
 	vertical-align: middle;
 }
-[data-key]::after {
+:where(.views, .selection-float) [data-key]::after {
 	content: attr(data-key);
 	margin-left: 6px;
 }

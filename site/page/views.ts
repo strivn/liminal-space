@@ -17,15 +17,18 @@ const BOXES: Record<View, string> = {
 	logs: "logs-view",
 };
 
-export function createViews(
-	owner: boolean,
-	holding: (id: string) => FeedView | null,
-	onShow: (view: View) => void,
-): {
+// The menu works before entries
+export function createViews(owner: boolean): {
 	showOpening: () => void;
+	connect: (
+		holds: (id: string) => FeedView | null,
+		shows: (view: View) => void,
+	) => void;
 	show: (view: View) => void;
 	keys: ShortcutNeeds["views"];
 } {
+	let holding: (id: string) => FeedView | null = () => null;
+	let onShow: (view: View) => void = () => {};
 	const views: View[] = owner
 		? ["selected", "papers", "news", "logs"]
 		: ["selected", "papers", "news"];
@@ -58,9 +61,12 @@ export function createViews(
 	document
 		.querySelector<HTMLAnchorElement>(".skip-link")
 		?.addEventListener("click", (event) => {
-			if (showing === null || isFeedView(showing)) return;
+			if (showing === null) return;
+			// The address names the view
 			event.preventDefault();
-			boxes.get(BOXES[showing])?.focus();
+			const box = boxes.get(BOXES[showing]);
+			box?.focus();
+			box?.scrollIntoView();
 		});
 
 	// Links open their entry's view
@@ -78,6 +84,7 @@ export function createViews(
 			scrolls.set(showing, document.documentElement.scrollTop);
 		const first = showing === null;
 		showing = view;
+		document.title = `${VIEW_NAMES[view]} · Liminal Space`;
 		for (const [id, box] of boxes)
 			box.toggleAttribute("hidden", id !== BOXES[view]);
 		page?.classList.toggle("page--selected", view === "selected");
@@ -93,6 +100,13 @@ export function createViews(
 	window.addEventListener("hashchange", () => show(viewOfHash()));
 	return {
 		showOpening: () => show(viewOfHash()),
+		connect: (holds, shows) => {
+			holding = holds;
+			onShow = shows;
+			const view = viewOfHash();
+			if (view === showing) onShow(view);
+			else show(view);
+		},
 		show: (view: View) => {
 			location.hash = `#${view}`;
 			show(view);

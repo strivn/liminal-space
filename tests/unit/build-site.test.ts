@@ -13,6 +13,7 @@ import {
 } from "../../scripts/deploy/build-site.ts";
 import { FIELD_CAPS } from "../../shared/entry-checks.ts";
 import { readSearchFile } from "../../site/page/data.ts";
+import { startCloud, startWorker, stopCloud } from "../support/cloud.ts";
 import { closeServers, serve } from "./local-server.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
@@ -370,6 +371,23 @@ function filesUnder(folder: string): Record<string, string> {
 const MONTHS = () => (copy: Copy) =>
 	fs.readdirSync(path.join(dataOf(copy), "months")).sort();
 
+test("data/newest.json holds the lines of the newest 3 days, across months", () => {
+	const copy = siteCopy();
+	const dates = ["2026-09-28", "2026-10-02", "2026-09-30", "2026-10-01"];
+	fs.writeFileSync(
+		copy.digests,
+		dates.map((date, n) => line(date, [paperOn(n + 1, date)])).join(""),
+	);
+	build(copy);
+	const newest = JSON.parse(
+		fs.readFileSync(path.join(dataOf(copy), "newest.json"), "utf8"),
+	);
+	assert.deepEqual(
+		newest.lines.map((one: { date: string }) => one.date).sort(),
+		["2026-09-30", "2026-10-01", "2026-10-02"],
+	);
+});
+
 test("the build writes the index, month files and public Markdown, a pull of the built site rebuilds the same data, and a change renames only its month", async () => {
 	const copy = siteCopy();
 	const october = newsOn(4, "2026-10-04", {
@@ -707,11 +725,16 @@ test("privacy: the site data holds no comment, takeaway, tag, like or read mark 
 			disliked: [],
 		}),
 	);
+	const marked = { id: "arxiv:2610.00001", type: "paper", title: "Marked" };
+	fs.writeFileSync(
+		copy.digests,
+		`digest(${JSON.stringify({ date: "2026-11-01", entries: [marked] })});\n`,
+	);
 	const page = buildSelected(
 		copy,
 		[
 			{
-				entry: { id: "arxiv:2610.00001", type: "paper", title: "Marked" },
+				entry: marked,
 				date: "2026-11-02",
 				note: "A public note",
 				...owner,
@@ -727,6 +750,12 @@ test("privacy: the site data holds no comment, takeaway, tag, like or read mark 
 		"entry",
 		"note",
 	]);
+	const markdown = fs.readFileSync(
+		path.join(page, "digests", "2026-11-01.md"),
+		"utf8",
+	);
+	assert.match(markdown, /### Marked/);
+	assert.doesNotMatch(markdown, /The user's/);
 	const published = fs.readdirSync(copy.dist, {
 		recursive: true,
 		withFileTypes: true,
@@ -816,18 +845,6 @@ test("an entry whose venue is longer than the page reads stays in the search fil
 });
 
 test("a BuildFailure thrown while writing the build keeps its own message", async () => {
-	const withoutPreload = siteCopy();
-	fs.writeFileSync(
-		path.join(withoutPreload.site, "index.html"),
-		"<!doctype html><title>Liminal</title><body></body>\n",
-	);
-	const preloadFailed = await tryBuild(withoutPreload);
-	assert.notEqual(preloadFailed.code, 0);
-	assert.equal(
-		preloadFailed.stderr,
-		"build-site.ts: site/index.html has no font preload to put the month's beside\n",
-	);
-
 	const withoutTitle = siteCopy();
 	const indexPath = path.join(withoutTitle.site, "index.html");
 	fs.writeFileSync(
@@ -852,4 +869,42 @@ test("a BuildFailure thrown while writing the build keeps its own message", asyn
 		stagingStderr,
 		"build-site.ts: site/index.html has no <title> and <body> to mark as staging\n",
 	);
+});
+
+test("a wrong address under the site answers 404 with a page that names the site and links back, under the page's security policy; an address of the APIs answers in plain words", async () => {
+	const { cloud, server } = await startCloud();
+	cloud.assetsDir = builtFolder(siteCopy());
+	try {
+		await startWorker(cloud);
+		const ask = (address: string) => fetch(`${cloud.workerUrl}${address}`);
+		let page = "";
+		for (const address of [
+			"/liminal-space/nothing-here",
+			"/liminal-space/digest.html",
+			"/liminal-space/digests/2020-01-01.md",
+			"/liminal-space/owner/nothing",
+		]) {
+			const answer = await ask(address);
+			assert.equal(answer.status, 404, address);
+			page = await answer.text();
+			assert.match(page, /<h1>Liminal Space<\/h1>/, address);
+			assert.match(page, /<a [^>]*href="\/liminal-space\/"/, address);
+			assert.match(
+				answer.headers.get("content-security-policy") ?? "",
+				/^default-src 'none';/,
+				address,
+			);
+		}
+		const style = /href="(\/liminal-space\/style\.css\?v=[0-9a-f]+)"/.exec(
+			page,
+		)?.[1];
+		assert.ok(style, "the page links its stylesheet with its version");
+		assert.equal((await ask(style)).status, 200);
+
+		const api = await ask("/liminal-space/api/nothing");
+		assert.equal(api.status, 404);
+		assert.equal(await api.text(), "not found");
+	} finally {
+		await stopCloud(cloud, server);
+	}
 });

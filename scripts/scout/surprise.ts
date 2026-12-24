@@ -7,7 +7,7 @@ import { errorCode, isJsonObject } from "../../shared/narrow.ts";
 import { idsInText } from "../digests/digests-file.ts";
 import { type Fail, failer } from "../lib/cli.ts";
 import CONSTANTS from "../lib/constants.json" with { type: "json" };
-import { htmlToText } from "../lib/html.ts";
+import { contentsOf, htmlToText } from "../lib/html.ts";
 import { request } from "../lib/http.ts";
 import {
 	daysBefore,
@@ -162,21 +162,14 @@ export function quantaStories(posts: unknown[], startDate: string): Story[] {
 }
 
 function itemField(item: string, tag: string) {
-	const found = item.match(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`));
-	if (found === null) {
-		return "";
-	}
-	const text = (found[1] || "").replace(
-		/^\s*<!\[CDATA\[([\s\S]*)\]\]>\s*$/,
-		"$1",
-	);
+	const found = contentsOf(item, tag, (open) => open === `<${tag}>`)[0];
+	const text = (found || "").replace(/^\s*<!\[CDATA\[([\s\S]*)\]\]>\s*$/, "$1");
 	return oneLine(decodeHTML(text));
 }
 
 export function natureStories(xml: string, startDate: string): Story[] {
 	const stories: Story[] = [];
-	for (const match of xml.matchAll(/<item[\s>][\s\S]*?<\/item>/g)) {
-		const item = match[0];
+	for (const item of contentsOf(xml, "item")) {
 		const url = itemField(item, "link");
 		const date = itemField(item, "dc:date").slice(0, 10);
 		if (

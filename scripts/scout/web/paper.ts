@@ -27,7 +27,9 @@ import {
 import { normaliseTitle } from "../plan/title-match.ts";
 import {
 	type CrossrefAnswer,
+	citationPdf,
 	crossrefPaper,
+	metaTags,
 	pagePaper,
 	proceedingsEntry,
 	siteOf,
@@ -55,13 +57,20 @@ function surnameOf(name: string): string | undefined {
 	return nameWords(name.split(",")[0] || "").at(-1);
 }
 
-async function pageProblems(claim: PaperClaim): Promise<string[]> {
+type PageCheck = { problems: string[]; pdf: string | null };
+
+// Failed checks, and its PDF
+async function checkPage(claim: PaperClaim): Promise<PageCheck> {
 	const answer = await request(claim.url);
+	const refused = (why: string) => ({
+		problems: [`page check: ${claim.url} ${why}`],
+		pdf: null,
+	});
 	if ("problem" in answer) {
-		return [`page check: ${claim.url} ${answer.problem}`];
+		return refused(answer.problem);
 	}
 	if (!answer.ok) {
-		return [`page check: ${claim.url} answered HTTP ${answer.status}`];
+		return refused(`answered HTTP ${answer.status}`);
 	}
 	const html = answer.text();
 	const meta = pagePaper(html, claim.url);
@@ -84,7 +93,8 @@ async function pageProblems(claim: PaperClaim): Promise<string[]> {
 			`author check: the page doesn't hold the first author's surname "${surname ?? ""}"`,
 		);
 	}
-	return problems;
+	const pdf = citationPdf(metaTags(html), answer.finalUrl);
+	return { problems: problems, pdf: pdf };
 }
 
 function crossrefProblems(
@@ -170,16 +180,19 @@ function readAddress(url: string): string {
 	return new URL(address.pathname + address.search, base).href;
 }
 
-async function publishedProblems(
+async function checkPublished(
 	claim: PaperClaim,
 	published: PublishedClaim,
-): Promise<string[]> {
+): Promise<PageCheck> {
 	const address = await addressProblem(published.url);
-	const problems =
+	const page =
 		address === null
-			? await pageProblems({ ...claim, url: readAddress(published.url) })
-			: [address];
-	return problems.map((problem) => `published version ${problem}`);
+			? await checkPage({ ...claim, url: readAddress(published.url) })
+			: { problems: [address], pdf: null };
+	return {
+		problems: page.problems.map((problem) => `published version ${problem}`),
+		pdf: page.pdf,
+	};
 }
 
 async function paperProblems(
@@ -210,7 +223,7 @@ async function paperProblems(
 			crossref: answer,
 		};
 	}
-	return { problems: await pageProblems(claim), crossref: null };
+	return { problems: (await checkPage(claim)).problems, crossref: null };
 }
 
 // Failed checks; [] when none
@@ -218,19 +231,18 @@ export async function claimProblems(claim: PaperClaim): Promise<string[]> {
 	return (await claimEvidence(claim)).problems;
 }
 
-// Problems plus Crossref's answer
-async function claimEvidence(
-	claim: PaperClaim,
-): Promise<{ problems: string[]; crossref: CrossrefAnswer | null }> {
+// Problems, Crossref's answer, published PDF
+async function claimEvidence(claim: PaperClaim) {
 	const [own, published] = await Promise.all([
 		paperProblems(claim),
 		claim.published === undefined
-			? []
-			: publishedProblems(claim, claim.published),
+			? { problems: [], pdf: null }
+			: checkPublished(claim, claim.published),
 	]);
 	return {
-		problems: own.problems.concat(published),
+		problems: own.problems.concat(published.problems),
 		crossref: own.crossref,
+		publishedPdf: published.pdf,
 	};
 }
 
@@ -326,7 +338,7 @@ async function main(args: string[]): Promise<void> {
 		fail(`already in ${file}, skipped: ${id}`);
 	}
 
-	const { problems, crossref } = await claimEvidence(claim);
+	const { problems, crossref, publishedPdf } = await claimEvidence(claim);
 	if (problems.length > 0) {
 		fail(`refused ${id}: ${problems.join("; ")}`);
 	}
@@ -364,8 +376,11 @@ async function main(args: string[]): Promise<void> {
 			venue: claim.published.venue,
 			from: claim.published.url,
 		};
-		if (claim.published.pdf !== undefined) {
-			entry.camera_ready_pdf = claim.published.pdf;
+		const { pdf } = claim.published;
+		if (pdf !== undefined && URL.parse(pdf)?.href === publishedPdf) {
+			entry.camera_ready_pdf = pdf;
+		} else if (pdf !== undefined) {
+			console.log(`left out ${pdf}: the published page doesn't name it`);
 		}
 	}
 	if (pick !== undefined) {

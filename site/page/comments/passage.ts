@@ -1,9 +1,7 @@
 // Finds and highlights passages
 
-import { mentionsClaude } from "../../../shared/owner-protocol.ts";
 import { occurrenceOf } from "../comments.ts";
 import { el } from "../dom.ts";
-import type { SavedComment, Thread } from "../types.ts";
 
 export type SelectedPassage = {
 	field: Element;
@@ -15,14 +13,6 @@ export type SelectedPassage = {
 
 export function newId(): string {
 	return Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
-}
-
-export function questionOf(thread: Thread): SavedComment | null {
-	const last = thread.comments.at(-1);
-	if (last === undefined) return null;
-	if ((last.author || "owner") !== "owner") return null;
-	if (!mentionsClaude(last.text)) return null;
-	return last;
 }
 
 type TextPiece = { node: Text; start: number };

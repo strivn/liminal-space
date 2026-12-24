@@ -12,7 +12,7 @@ type Shown = {
 	title: string;
 	options: { body?: string; tag?: string; data?: unknown };
 };
-type OpenWindow = { url: string; focused: boolean };
+type OpenWindow = { url: string; focused: boolean; posted?: unknown[] };
 
 let listeners: Map<string, Listener>;
 let shown: Shown[];
@@ -50,13 +50,8 @@ beforeEach(async () => {
 					focus: async () => {
 						each.focused = true;
 					},
-					navigate: async (url: string) => {
-						each.url = url;
-						return {
-							focus: async () => {
-								each.focused = true;
-							},
-						};
+					postMessage: (message: unknown) => {
+						each.posted = [...(each.posted ?? []), message];
 					},
 				})),
 			openWindow: async (url: string) => {
@@ -204,5 +199,9 @@ test("Opening a reply notification opens the owner's page on that paper with its
 		windows.map((each) => each.focused),
 		[false, true],
 	);
-	assert.equal(windows[1]?.url, address);
+	// Asked, not reloaded
+	assert.deepEqual(
+		windows.map((each) => each.posted),
+		[undefined, [{ kind: "open-thread", entryId: entryId }]],
+	);
 });

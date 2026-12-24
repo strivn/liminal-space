@@ -1,7 +1,11 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { vi } from "vitest";
-import type { IndexDay, SiteIndex } from "../../shared/site-data-shape.ts";
+import {
+	FIRST_DAYS,
+	type IndexDay,
+	type SiteIndex,
+} from "../../shared/site-data-shape.ts";
 import { PHONE_QUERY } from "../../site/page/phone.ts";
 import { start } from "../../site/page/render.ts";
 
@@ -16,6 +20,8 @@ export type FakeSite = {
 	owner?: unknown;
 	raw: Record<string, string>;
 	statuses: Record<string, number>;
+	// Answers wait for these
+	holds: Record<string, Promise<void>>;
 	requested: string[];
 	posts: { path: string; body: unknown }[];
 };
@@ -74,15 +80,49 @@ export function siteOf(lines: { date: string; entries: Entry[] }[]): FakeSite {
 			}),
 		),
 	};
+	const first = new Set(
+		[...new Set(days.map((day) => day.date))].slice(0, FIRST_DAYS),
+	);
+	files["data/newest.json"] = {
+		lines: sorted.filter((line) => first.has(line.date)),
+	};
 	const index: SiteIndex = { days: days, months: months };
 	return {
 		index: index,
 		files: files,
 		raw: {},
 		statuses: {},
+		holds: {},
 		requested: [],
 		posts: [],
 	};
+}
+
+// Every day past today's month file
+export function monthFilesOnly(site: FakeSite): FakeSite {
+	delete site.files["data/newest.json"];
+	return site;
+}
+
+// As the Worker answers them
+function markedPapersOf(site: FakeSite) {
+	const owner = site.owner as {
+		standouts?: Record<string, { date: string | null; note: string }>;
+	};
+	const entries = new Map<string, Entry>();
+	for (const [name, file] of Object.entries(site.files)) {
+		if (!name.startsWith("data/months/")) continue;
+		const lines = (file as { lines: { entries: Entry[] }[] }).lines;
+		for (const line of lines)
+			for (const entry of line.entries) entries.set(entry.id, entry);
+	}
+	const papers = [];
+	for (const [id, mark] of Object.entries(owner.standouts ?? {})) {
+		const entry = entries.get(id);
+		if (entry !== undefined && mark.date !== null)
+			papers.push({ entry: entry, date: mark.date, note: mark.note });
+	}
+	return { papers: papers };
 }
 
 function serve(site: FakeSite) {
@@ -92,9 +132,11 @@ function serve(site: FakeSite) {
 			const clean = path.replace(/^\.\.\//, "");
 			if (init?.method === "POST") {
 				site.posts.push({ path: clean, body: JSON.parse(init.body ?? "null") });
+				await site.holds[clean];
 				return new Response("{}", { status: site.statuses[clean] ?? 200 });
 			}
 			site.requested.push(clean);
+			await site.holds[clean];
 			const status = site.statuses[clean];
 			if (status !== undefined && status !== 200)
 				return new Response("", { status: status });
@@ -107,6 +149,10 @@ function serve(site: FakeSite) {
 			if (clean === "api/owner/state") {
 				if (site.owner === undefined) return new Response("", { status: 403 });
 				return Response.json(site.owner);
+			}
+			if (clean === "api/owner/selected") {
+				if (site.owner === undefined) return new Response("", { status: 403 });
+				return Response.json(markedPapersOf(site));
 			}
 			const file = site.files[clean];
 			if (file === undefined) return new Response("", { status: 404 });
@@ -146,6 +192,9 @@ export function stubBrowser(wide = false, phone = false) {
 		configurable: true,
 	});
 	HTMLDialogElement.prototype.showModal = function () {
+		// As browsers refuse one
+		if (!this.isConnected)
+			throw new DOMException("Not in the document", "InvalidStateError");
 		this.setAttribute("open", "");
 	};
 	HTMLDialogElement.prototype.close = function () {

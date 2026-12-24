@@ -1,3 +1,5 @@
+import { reloadPage } from "./owner.ts";
+
 type ReadingPlace = { entryId: string; offset: number; savedAt: number };
 
 export const PLACE_MAX_AGE_MS = 30 * 60 * 1000;
@@ -145,13 +147,25 @@ export function startSavingPlace(
 
 export function refreshKeepingPlace(
 	keepPlace: () => void,
-	reload: () => void = () => location.reload(),
+	reload: () => void = reloadPage,
 ): void {
 	keepPlace();
 	try {
 		sessionStorage.setItem(REFRESH_KEY, "1");
 	} catch {
 		// Refresh starts at the top
+	}
+	reload();
+}
+
+// Nothing restores the old place
+export function reloadAtTop(
+	reload: () => void = () => location.reload(),
+): void {
+	try {
+		localStorage.removeItem(LEFT_KEY);
+	} catch {
+		// No storage, no mark
 	}
 	reload();
 }

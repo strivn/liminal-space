@@ -6,6 +6,8 @@ import {
 	loadOwnerState,
 	type OwnerRoute,
 	refreshOnReturn,
+	SIGNED_OUT,
+	UNREACHABLE,
 } from "../../site/page/owner.ts";
 import type { OwnerData } from "../../site/page/types.ts";
 
@@ -180,7 +182,7 @@ describe("the order of changes", () => {
 		expect(pending("tags", "arxiv:1")).toBe(false);
 		await vi.waitFor(() => expect(answer).not.toBeNull());
 		(answer as unknown as (status: number) => void)(500);
-		expect(await sent).toBe(false);
+		expect(await sent).toBe(UNREACHABLE);
 		expect(pending("comments", "arxiv:1")).toBe(false);
 	});
 
@@ -194,8 +196,8 @@ describe("the order of changes", () => {
 		const sender = createSender();
 		const first = sender.send("comments", "arxiv:1", { n: 1 });
 		const second = sender.send("comments", "arxiv:1", { n: 2 });
-		expect(await first).toBe(false);
-		expect(await second).toBe(true);
+		expect(await first).toBe(UNREACHABLE);
+		expect(await second).toBeNull();
 		expect(bodies).toEqual(['{"n":1}', '{"n":2}']);
 	});
 
@@ -211,5 +213,25 @@ describe("the order of changes", () => {
 		change.text = "after";
 		await sent;
 		expect(bodies).toEqual(['{"text":"before"}']);
+	});
+});
+
+describe("why a change wasn't saved", () => {
+	const send = () => createSender().send("comments", "arxiv:1", {});
+
+	test("a 403 is an ended sign-in, and other refusals are not", async () => {
+		vi.stubGlobal("fetch", async () => new Response(null, { status: 403 }));
+		expect(await send()).toBe(SIGNED_OUT);
+		vi.stubGlobal("fetch", async () => new Response(null, { status: 400 }));
+		expect(await send()).toBe(UNREACHABLE);
+	});
+
+	test("the sign-in service's redirect is an ended sign-in, not a lost connection", async () => {
+		// A followed redirect throws
+		vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+			if (init.redirect !== "manual") throw new TypeError("blocked by CORS");
+			return { type: "opaqueredirect", status: 0 };
+		});
+		expect(await send()).toBe(SIGNED_OUT);
 	});
 });

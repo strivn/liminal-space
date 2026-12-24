@@ -5,9 +5,14 @@ import type {
 	TakeawaySource,
 } from "../../shared/owner-protocol.ts";
 import { commentTime } from "./comments.ts";
-import { el, status } from "./dom.ts";
+import { el, status, withdraw } from "./dom.ts";
 import { railButton, showRailIcon, withIcon } from "./icons.ts";
-import { type Sender, UNREACHABLE } from "./owner.ts";
+import {
+	needsSignIn,
+	reloadButton,
+	type Sender,
+	UNREACHABLE,
+} from "./owner.ts";
 import { PHONE_QUERY } from "./phone.ts";
 import { createPanel } from "./sheet.ts";
 import { newestFirst } from "./state.ts";
@@ -16,6 +21,7 @@ import type { AllTakeaways, Entry } from "./types.ts";
 export type TakeawayBoard = {
 	button: (entry: Entry) => HTMLElement;
 	replace: (fresh: AllTakeaways) => void;
+	holdsUnsaved: () => boolean;
 	sheet: HTMLDialogElement;
 	sheetHandle: HTMLElement;
 	dismissSheet: () => void;
@@ -39,10 +45,12 @@ function newId() {
 export function createTakeawayBoard(
 	saved: AllTakeaways,
 	sender: Sender,
+	notice: (text: string) => void,
 ): TakeawayBoard {
 	const phoneQuery = window.matchMedia(PHONE_QUERY);
 	let memory: AllTakeaways = saved;
 	const warnings = new Map<string, string>();
+	let sending = 0; // unanswered takeaway saves
 	const drafts = new Map<string, Draft>();
 	const counts: (() => void)[] = [];
 	let shown: Entry | null = null;
@@ -184,6 +192,21 @@ export function createTakeawayBoard(
 			shownWarning.classList.add("takeaway-card__warning");
 			node.append(shownWarning);
 		}
+		const actions = el("div", { class: "comment__actions" });
+		if (warning?.startsWith("Not saved")) {
+			const retry = el(
+				"button",
+				{ type: "button", class: "comment-action" },
+				"Retry",
+			);
+			retry.addEventListener("click", () => {
+				save(entry, takeaway);
+				draw();
+			});
+			actions.append(retry);
+		}
+		if (warning !== undefined && needsSignIn(warning))
+			actions.append(reloadButton());
 		const edit = withIcon(
 			el("button", { type: "button", class: "comment-action" }),
 			"Edit",
@@ -202,7 +225,8 @@ export function createTakeawayBoard(
 			"Delete",
 		);
 		remove.addEventListener("click", () => deleteTakeaway(entry, takeaway));
-		node.append(el("div", { class: "comment__actions" }, edit, remove));
+		actions.append(edit, remove);
+		node.append(actions);
 		return node;
 	}
 
@@ -236,17 +260,41 @@ export function createTakeawayBoard(
 		}
 		memory[entry.id] = newestFirst(others.concat([takeaway]));
 		drafts.delete(entry.id);
-		warnings.delete(takeaway.id);
-		const save: PageTakeaway = {
+		save(entry, takeaway);
+		redrawCounts();
+		draw();
+	}
+
+	function save(entry: Entry, takeaway: Takeaway) {
+		const resent = warnings.delete(takeaway.id);
+		const sent: PageTakeaway = {
 			id: takeaway.id,
 			text: takeaway.text,
 			question: takeaway.question,
 			created: takeaway.created,
 			edited: takeaway.edited,
 		};
-		send(entry, { entryId: entry.id, save: save }, takeaway.id, "Not saved");
-		redrawCounts();
-		draw();
+		const change = { entryId: entry.id, save: sent };
+		send(entry, change, takeaway.id, "Not saved", undefined, resent);
+	}
+
+	function halfWritten([entryId, draft]: [string, Draft]) {
+		if (draft.id === null)
+			return draft.text.trim() !== "" || draft.question.trim() !== "";
+		// Deleted takeaways show no box
+		const stored = takeawaysOn(entryId).find((each) => each.id === draft.id);
+		if (stored === undefined) return false;
+		return (
+			draft.text !== stored.text || draft.question !== (stored.question || "")
+		);
+	}
+
+	function anyUnsaved() {
+		return [...warnings.values()].some((text) => text.startsWith("Not saved"));
+	}
+
+	function holdsUnsaved() {
+		return sending > 0 || anyUnsaved() || [...drafts].some(halfWritten);
 	}
 
 	function deleteTakeaway(entry: Entry, takeaway: Takeaway) {
@@ -277,15 +325,27 @@ export function createTakeawayBoard(
 		takeawayId: string,
 		what: string,
 		undo?: () => void,
+		resent = false,
 	) {
+		const saving = what === "Not saved";
+		if (saving) sending += 1;
 		sender
 			.send("takeaways", entry.id, change)
-			.then((stored) => {
-				if (stored) return;
+			.then((failure) => {
+				if (saving) sending -= 1;
+				if (failure === null) {
+					// A later save landed
+					const landed = warnings.delete(takeawayId);
+					if (landed && shown?.id === entry.id) draw();
+					if ((resent || landed) && !anyUnsaved())
+						withdraw(`Not saved: ${UNREACHABLE}`);
+					return;
+				}
 				if (undo !== undefined) undo();
-				warnings.set(takeawayId, `${what}: ${UNREACHABLE}`);
+				warnings.set(takeawayId, `${what}: ${failure}`);
 				redrawCounts();
 				if (shown !== null && shown.id === entry.id) draw();
+				if (saving) notice(`${what}: ${failure}`);
 			})
 			.catch((error) => console.error("A takeaway not drawn:", error));
 	}
@@ -343,6 +403,7 @@ export function createTakeawayBoard(
 	return {
 		button: button,
 		replace: replace,
+		holdsUnsaved: holdsUnsaved,
 		sheet: panel.dialog,
 		sheetHandle: panel.handle,
 		dismissSheet: () => panel.dialog.close(),

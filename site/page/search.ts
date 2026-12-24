@@ -1,5 +1,6 @@
 import type { SearchEntry } from "../../shared/site-data-shape.ts";
 import { venueOf } from "../../shared/venue.ts";
+import { entryWord } from "./days.ts";
 import { el } from "./dom.ts";
 import { PHONE_QUERY } from "./phone.ts";
 import {
@@ -151,23 +152,29 @@ export type SearchDeps = {
 	entries: () => SearchEntry[];
 	marksOf: ((id: string) => EntryMarks) | null;
 	loadMonths: (months: string[], wanted: ReadonlySet<string>) => Promise<void>;
+	// Topics, venues still loading
+	loading: () => boolean;
 	onChange: (
 		shown: Set<string>,
 		opensDays: boolean,
 		subjects: readonly string[],
+		atStart: boolean,
 	) => void;
 };
 
-export type Search = {
+type Search = {
 	focusOn: (subject: string) => void;
 	reset: () => void;
+	showAnyTime: () => void;
 	showDay: (date: string) => void;
 	refresh: () => void;
 	rescope: () => void;
+	arrived: () => void;
 };
 
 const WIDE_QUERY = "(min-width: 1080px)";
 const COUNT_SPOKEN_AFTER_MS = 600;
+const STILL_LOADING = "Topics and venues are still loading…";
 const PANEL_MARGIN = 16;
 const PANEL_WIDTH = 440;
 const SUBJECT_PANEL_WIDTH = 520;
@@ -285,17 +292,21 @@ export function createSearch(
 	const shownCount = new Text();
 	const totalCount = new Text();
 	const listCount = new Text();
-	const tally = el(
-		"p",
-		{ class: "search__tally" },
-		el("span", null, el("b", null, shownCount), totalCount),
-	);
+	const listNoun = new Text();
+	const counts = el("span", null, el("b", null, shownCount), totalCount);
+	const stillLoading = el("span", null, STILL_LOADING);
+	// Same line, so nothing moves
+	const tally = el("p", { class: "search__tally" }, counts);
 	const resetButton = el(
 		"button",
 		{ type: "button", class: "search__reset" },
 		"Reset",
 	);
-	resetButton.addEventListener("click", reset);
+	resetButton.addEventListener("click", () => {
+		reset();
+		// Reset removes its own button
+		blanks.kind.button.focus();
+	});
 	// Shown while older months load
 	const looking = el(
 		"p",
@@ -334,10 +345,14 @@ export function createSearch(
 		return marks;
 	}
 
+	// Unknown topics can't exclude yet
+	const judged = (of: Sentence): Sentence =>
+		deps.loading() ? { ...of, subjects: [], venue: "" } : of;
 	function showing(of: Sentence): Set<string> {
 		const ids = new Set<string>();
+		const asked = judged(of);
 		for (const entry of deps.entries()) {
-			if (matchesSentence(entry, of, today, marksFor(entry.id)))
+			if (matchesSentence(entry, asked, today, marksFor(entry.id)))
 				ids.add(entry.id);
 		}
 		return ids;
@@ -376,12 +391,15 @@ export function createSearch(
 
 	function drawTally(shown = showing(sentence).size) {
 		shownCount.data = String(shown);
-		totalCount.data = ` of ${deps.entries().length} entries`;
+		const total = deps.entries().length;
+		totalCount.data = ` of ${total} ${entryWord(total)}`;
+		const line = deps.loading() ? stillLoading : counts;
+		if (!line.isConnected) tally.replaceChildren(line);
 		if (sameAsStart()) resetButton.remove();
 		else if (!resetButton.isConnected) tally.append(resetButton);
 		clearTimeout(spoken);
 		spoken = setTimeout(() => {
-			live.textContent = `${shown} ${shown === 1 ? "entry" : "entries"}`;
+			live.textContent = `${shown} ${entryWord(shown)}`;
 		}, COUNT_SPOKEN_AFTER_MS);
 	}
 
@@ -409,6 +427,12 @@ export function createSearch(
 		const subjects = subjectPanel(context());
 		drawWords = subjects.drawWords;
 		return subjects.nodes;
+	}
+
+	function drawListCount() {
+		const found = countWith({});
+		listCount.data = String(found);
+		listNoun.data = ` ${entryWord(found)}`;
 	}
 
 	function drawPanel() {
@@ -442,12 +466,14 @@ export function createSearch(
 				"span",
 				{ class: "search__count" },
 				el("b", null, listCount),
-				" entries",
+				listNoun,
 			),
 			done,
 		);
-		listCount.data = String(countWith({}));
+		drawListCount();
 		panel.replaceChildren(head, ...panelBody(open));
+		if (deps.loading() && (open === "subject" || open === "venue"))
+			head.after(el("p", { class: "search__looking" }, STILL_LOADING));
 		panel.setAttribute("aria-labelledby", "search-choices-title");
 		if (isPhone()) {
 			panel.setAttribute("role", "dialog");
@@ -536,7 +562,12 @@ export function createSearch(
 		drawSentence();
 		drawTally(shown.size);
 		drawPanel();
-		deps.onChange(shown, opensDays(sentence), sentence.subjects);
+		deps.onChange(
+			shown,
+			opensDays(judged(sentence)),
+			sentence.subjects,
+			sameAsStart(),
+		);
 		const wanted = sentence.marks.adHoc
 			? showing({ ...sentence, marks: { ...sentence.marks, adHoc: false } })
 			: shown;
@@ -557,6 +588,7 @@ export function createSearch(
 					showing(sentence),
 					opensDays(sentence),
 					sentence.subjects,
+					sameAsStart(),
 				);
 				redrawCounts();
 			},
@@ -582,6 +614,10 @@ export function createSearch(
 		apply();
 	}
 
+	function showAnyTime() {
+		pick({ time: "any" }, false);
+	}
+
 	function showDay(date: string) {
 		sentence = { ...startingSentence(today), time: `m:${date.slice(0, 7)}` };
 		typed = "";
@@ -597,7 +633,7 @@ export function createSearch(
 	function redrawCounts() {
 		drawTally();
 		if (open === null) return;
-		listCount.data = String(countWith({}));
+		drawListCount();
 		recountChoices(panel);
 		place();
 	}
@@ -651,7 +687,15 @@ export function createSearch(
 	window.addEventListener("scroll", place, { passive: true });
 
 	apply();
-	return { focusOn, reset, showDay, refresh, rescope };
+	return {
+		focusOn,
+		reset,
+		showAnyTime,
+		showDay,
+		refresh,
+		rescope,
+		arrived: apply,
+	};
 }
 
 type EntryNotes = { commented: boolean; highlighted: boolean };

@@ -131,7 +131,16 @@ type Page = {
 	moveTo: (screen: Screen) => void;
 };
 
-const comment = (id: string, text: string) => ({
+const comment = (
+	id: string,
+	text: string,
+): {
+	id: string;
+	text: string;
+	created: string;
+	edited: null;
+	author?: string;
+} => ({
 	id: id,
 	text: text,
 	created: "2026-09-27T16:20:00.000Z",
@@ -165,7 +174,12 @@ const highlightOn = (id: string, passage: string, occurrence = 1) => ({
 });
 
 function openPage(
-	options: { saved?: AllComments; screen?: Screen; ids?: string[] } = {},
+	options: {
+		saved?: AllComments;
+		screen?: Screen;
+		ids?: string[];
+		readAgain?: () => Promise<boolean>;
+	} = {},
 ): Page {
 	let screen: Screen = options.screen || "wide";
 	const columnListeners: (() => void)[] = [];
@@ -207,7 +221,7 @@ function openPage(
 		structuredClone(options.saved || {}),
 		createSender(),
 		(text) => notices.push(text),
-		async () => true,
+		options.readAgain ?? (async () => true),
 	);
 	const main = document.createElement("main");
 	document.body.append(main);
@@ -443,6 +457,26 @@ describe("writing a comment", () => {
 		expect(reachedPanel).not.toHaveBeenCalled();
 		expect(view.draft).toBeNull();
 		expect(page.posted).toHaveLength(0);
+	});
+
+	test("cancelling the only draft in an empty comment panel closes the panel", () => {
+		const page = openPage({ screen: "narrow" });
+		const view = page.views[0] as CommentView;
+		view.addButton.click();
+		expect(page.board.sheet.hasAttribute("open")).toBe(true);
+		press(page.board.sheet, "Cancel");
+		expect(page.board.sheet.hasAttribute("open")).toBe(false);
+	});
+
+	test("cancelling a draft in a panel with other comments keeps the panel open", () => {
+		const page = openPage({
+			screen: "narrow",
+			saved: { [ENTRY_ID]: [wholeThread("t1", comment("c1", "Kept"))] },
+		});
+		const view = page.views[0] as CommentView;
+		view.addButton.click();
+		press(page.board.sheet, "Cancel");
+		expect(page.board.sheet.hasAttribute("open")).toBe(true);
 	});
 
 	test("security: a comment shows its text as written, with HTML as plain text, line breaks kept and web addresses as links", () => {
@@ -703,6 +737,171 @@ describe("replies, edits and deletes", () => {
 	});
 });
 
+describe("an answer the page isn't streaming", () => {
+	const earlier = comment("c0", "A note to self.");
+	const question = comment("c1", "@Claude what is the loss?");
+	const claudes = {
+		...comment("c2", "The saved answer."),
+		author: "claude",
+	};
+	const asked = () => ({
+		[ENTRY_ID]: [wholeThread("t1", earlier, question)],
+	});
+	const busy = () => ({
+		[ENTRY_ID]: [{ ...wholeThread("t1", earlier, question), answering: true }],
+	});
+	const answered = () => ({
+		[ENTRY_ID]: [wholeThread("t1", earlier, question, claudes)],
+	});
+
+	// The site behind the page
+	function siteOf(first: AllComments, reply: () => Response) {
+		const site = { comments: first, asks: 0, reads: 0, redraws: 0 };
+		const holder: { page: Page | null } = { page: null };
+		const readAgain = async () => {
+			site.redraws += 1;
+			holder.page?.board.replace(structuredClone(site.comments));
+			return true;
+		};
+		const open = (saved: AllComments) => {
+			const page = openPage({ saved: saved, readAgain: readAgain });
+			holder.page = page;
+			vi.stubGlobal("fetch", async (url: string) => {
+				if (url.endsWith("/ask")) {
+					site.asks += 1;
+					return reply();
+				}
+				if (url.endsWith("/comments")) return new Response("{}");
+				site.reads += 1;
+				return Response.json({
+					read: {},
+					tags: {},
+					comments: site.comments,
+					feedback: {},
+					takeaways: {},
+				});
+			});
+			return page;
+		};
+		return { site, open };
+	}
+
+	function cutAfter(text: string): () => Response {
+		return () => {
+			let sent = false;
+			return new Response(
+				new ReadableStream({
+					pull(controller) {
+						if (sent) {
+							controller.error(new Error("the connection broke"));
+							return;
+						}
+						sent = true;
+						controller.enqueue(new TextEncoder().encode(text));
+					},
+				}),
+			);
+		};
+	}
+
+	const note = (page: Page) =>
+		page.views[0]?.column.querySelector(".comment-ask")?.textContent ?? "";
+	const wait = () => vi.advanceTimersByTimeAsync(3000);
+
+	function ask(page: Page) {
+		const view = page.views[0] as CommentView;
+		press(view.column, "Reply");
+		type(box(page, view), question.text);
+		saveBox(box(page, view));
+	}
+
+	beforeEach(() => {
+		// Streams keep the real clock
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+	});
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	test("a question the site is answering shows that until the saved reply comes, and is not asked again", async () => {
+		const { site, open } = siteOf(busy(), () => new Response("unwanted"));
+		const page = open(busy());
+		expect(note(page)).toBe("Claude is answering…");
+		await wait();
+		await wait();
+		expect(site.reads).toBe(2);
+		expect(site.redraws).toBe(0);
+
+		site.comments = answered();
+		await wait();
+		expect(note(page)).toBe("");
+		expect(page.views[0]?.column.textContent).toContain("The saved answer.");
+		await wait();
+		expect(site.reads).toBe(3);
+		expect(site.asks).toBe(0);
+	});
+
+	test("a connection that breaks keeps the text shown, says so, then shows the saved reply", async () => {
+		const { site, open } = siteOf(busy(), cutAfter("Half an ans"));
+		const page = open({ [ENTRY_ID]: [wholeThread("t1", earlier)] });
+		ask(page);
+		await vi.waitFor(() =>
+			expect(note(page)).toContain("The connection broke."),
+		);
+		expect(note(page)).toContain("Half an ans");
+
+		await wait();
+		expect(note(page)).toContain("Half an ans");
+		site.comments = answered();
+		await wait();
+		expect(note(page)).toBe("");
+		expect(page.views[0]?.column.textContent).toContain("The saved answer.");
+		expect(site.asks).toBe(1);
+	});
+
+	test("a broken answer that was never saved offers Retry, keeps its text and waits for a press", async () => {
+		const { site, open } = siteOf(asked(), cutAfter("Half an ans"));
+		const page = open({ [ENTRY_ID]: [wholeThread("t1", earlier)] });
+		ask(page);
+		await vi.waitFor(() =>
+			expect(note(page)).toContain("The connection broke."),
+		);
+		await wait();
+		expect(note(page)).toContain("Half an ans");
+		expect(note(page)).toContain("Claude couldn't answer.");
+		expect(note(page)).toContain("Retry");
+		await wait();
+		expect(site.asks).toBe(1);
+	});
+
+	test("a request the site refuses because it is answering waits for the reply", async () => {
+		const { site, open } = siteOf(
+			busy(),
+			() => new Response("answering", { status: 409 }),
+		);
+		const page = open({ [ENTRY_ID]: [wholeThread("t1", earlier)] });
+		ask(page);
+		await vi.waitFor(() => expect(site.asks).toBe(1));
+		expect(note(page)).toBe("Claude is answering…");
+		site.comments = answered();
+		await wait();
+		expect(note(page)).toBe("");
+		expect(site.asks).toBe(1);
+	});
+
+	test("while Claude answers a saved question, nothing counts as unsaved", async () => {
+		const { site, open } = siteOf(
+			asked(),
+			() => new Response(new ReadableStream()),
+		);
+		const page = open({ [ENTRY_ID]: [wholeThread("t1", earlier)] });
+		ask(page);
+		await vi.waitFor(() => expect(site.asks).toBe(1));
+		expect(note(page)).toBe("Claude is answering…");
+		expect(page.board.holdsUnsaved()).toBe(false);
+	});
+});
+
 describe("a comment being written is not lost", () => {
 	test("opening another entry's comment box keeps the text in the first", () => {
 		const page = openPage({ ids: [ENTRY_ID, OTHER_ID] });
@@ -948,9 +1147,85 @@ describe("highlights", () => {
 		);
 		expect(menu.hidden).toBe(true);
 		expect(document.activeElement).toBe(mark);
-		expect(mark.getAttribute("tabindex")).toBe("-1");
-		mark.blur();
-		expect(mark.hasAttribute("tabindex")).toBe(false);
+	});
+
+	test("Tab reaches a highlight, it has a name, and Enter opens its menu", () => {
+		const page = openPage({
+			saved: { [ENTRY_ID]: [highlightOn("h1", "steering vectors fail")] },
+		});
+		const view = page.views[0] as CommentView;
+		const mark = markIn(view);
+		expect(mark.tabIndex).toBe(0);
+		expect(mark.getAttribute("role")).toBe("button");
+		expect(mark.getAttribute("aria-label")).toBe(
+			"Highlight: steering vectors fail",
+		);
+		const menu = document.querySelector<HTMLElement>(
+			".highlight-menu",
+		) as HTMLElement;
+		for (const key of ["Enter", " "]) {
+			mark.focus();
+			const down = new KeyboardEvent("keydown", {
+				key: key,
+				bubbles: true,
+				cancelable: true,
+			});
+			mark.dispatchEvent(down);
+			expect(down.defaultPrevented, key).toBe(true);
+			expect(menu.hidden, key).toBe(false);
+			expect(document.activeElement?.textContent, key).toBe("Comment");
+			menu.dispatchEvent(
+				new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+			);
+		}
+	});
+
+	test("a commented passage is named as commented", () => {
+		const page = openPage({
+			saved: {
+				[ENTRY_ID]: [
+					passageThread("t1", "steering vectors fail", 1, comment("c1", "A")),
+				],
+			},
+		});
+		expect(
+			markIn(page.views[0] as CommentView).getAttribute("aria-label"),
+		).toBe("Commented: steering vectors fail");
+	});
+
+	test("closing the panel a commented passage opened puts the focus back on it", () => {
+		const page = openPage({
+			screen: "narrow",
+			saved: {
+				[ENTRY_ID]: [
+					passageThread("t1", "steering vectors fail", 1, comment("c1", "A")),
+				],
+			},
+		});
+		const view = page.views[0] as CommentView;
+		markIn(view).focus();
+		markIn(view).dispatchEvent(
+			new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+		);
+		expect(page.board.sheet.contains(document.activeElement)).toBe(true);
+		page.board.sheet.close();
+		expect(document.activeElement).toBe(markIn(view));
+	});
+
+	test("after Remove highlight the focus stays on the entry's title", () => {
+		const page = openPage({
+			saved: { [ENTRY_ID]: [highlightOn("h1", "steering vectors fail")] },
+		});
+		const view = page.views[0] as CommentView;
+		const link = document.createElement("a");
+		link.href = "https://example.org/paper";
+		view.article?.querySelector(".entry__title")?.append(link);
+		markIn(view).click();
+		press(
+			document.querySelector(".highlight-menu") as HTMLElement,
+			"Remove highlight",
+		);
+		expect(document.activeElement).toBe(link);
 	});
 
 	test("a click outside the highlight menu closes it", () => {
@@ -1357,7 +1632,7 @@ describe("folded threads", () => {
 			wholeThread(
 				"t1",
 				comment("c1", "@Claude what is the loss?"),
-				comment("c2", "The sum of the errors."),
+				{ ...comment("c2", "The sum of the errors."), author: "claude" },
 				comment("c3", "And the baseline?"),
 				comment("c4", "It is in table 2."),
 			),
