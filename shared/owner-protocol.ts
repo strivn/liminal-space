@@ -120,3 +120,14 @@ export function isDepth(value: unknown): value is Depth {
 export const MAX_ID_LENGTH = 2000;
 export const OWNER_TEXT_CHARS = 10000;
 export const MAX_OWNER_BODY_BYTES = 1_000_000;
+
+// The comment awaiting Claude
+export function openQuestion<T extends { author?: unknown; text?: unknown }>(
+	comments: readonly T[],
+): T | null {
+	for (const comment of comments.toReversed()) {
+		if (comment.author === "claude") return null;
+		if (mentionsClaude(String(comment.text))) return comment;
+	}
+	return null;
+}

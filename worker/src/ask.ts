@@ -4,7 +4,7 @@ import {
 	type AskRefusal,
 	MAX_ID_LENGTH,
 	MAX_OWNER_BODY_BYTES,
-	mentionsClaude,
+	openQuestion,
 } from "../../shared/owner-protocol.ts";
 import {
 	type AnswerOutcome,
@@ -119,7 +119,7 @@ function contextOf(
 	place: Record<string, unknown> | undefined,
 	comments: Record<string, unknown>[],
 	entryJson: unknown,
-): AskContext | string {
+): { context: AskContext; questionId: string } | string {
 	if (place === undefined) {
 		return "no such thread";
 	}
@@ -130,15 +130,12 @@ function contextOf(
 	if (!isJsonObject(entry) || typeof entry.title !== "string") {
 		return "the entry can't be read";
 	}
-	const last = comments.at(-1);
-	if (last === undefined) {
+	if (comments.length === 0) {
 		return "the thread has no comment";
 	}
-	if (last.author === "claude") {
-		return "Claude already answered the thread's last comment";
-	}
-	if (!mentionsClaude(String(last.text))) {
-		return "the thread's last comment doesn't mention @Claude";
+	const question = openQuestion(comments);
+	if (question === null) {
+		return "the thread has no unanswered comment that mentions @Claude";
 	}
 	let passage: AskContext["passage"] = null;
 	if (
@@ -151,19 +148,23 @@ function contextOf(
 	if (Array.isArray(entry.authors)) {
 		authors = entry.authors.filter((name) => typeof name === "string");
 	}
-	return {
+	const context: AskContext = {
 		entryId: entryId,
 		title: entry.title,
 		authors: authors,
 		venue: textOrNull(entry.venue),
 		abstract: textOrNull(entry.abstract),
 		passage: passage,
-		thread: comments.map((comment) => ({
-			author: comment.author === "claude" ? "claude" : "owner",
-			text: String(comment.text),
-		})),
+		// Later comments aren't asked
+		thread: comments
+			.slice(0, comments.indexOf(question) + 1)
+			.map((comment) => ({
+				author: comment.author === "claude" ? "claude" : "owner",
+				text: String(comment.text),
+			})),
 		paperUrls: paperUrlsOf(entryId, entry),
 	};
+	return { context: context, questionId: String(question.id) };
 }
 
 async function saveReply(
@@ -339,17 +340,11 @@ export async function answerAsk(
 	}
 	const rows = (statement: number) => answers[statement]?.results ?? [];
 	const comments = rows(1);
-	const context = contextOf(
-		ids.entryId,
-		rows(0)[0],
-		comments,
-		rows(2)[0]?.json,
-	);
-	if (typeof context === "string") {
-		return plain(log, 400, context, context);
+	const found = contextOf(ids.entryId, rows(0)[0], comments, rows(2)[0]?.json);
+	if (typeof found === "string") {
+		return plain(log, 400, found, found);
 	}
-
-	const questionId = String(comments.at(-1)?.id);
+	const { context, questionId } = found;
 	const asked = new Date().toISOString();
 	let claimed: D1Result<Record<string, unknown>>[];
 	try {

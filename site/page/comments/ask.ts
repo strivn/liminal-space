@@ -1,6 +1,6 @@
 // Asks Claude about a thread
 
-import { ASK_MESSAGES } from "../../../shared/owner-protocol.ts";
+import { ASK_MESSAGES, openQuestion } from "../../../shared/owner-protocol.ts";
 import { askClaude } from "../claude-ask.ts";
 import type { Ask, CommentStore } from "../comment-board.ts";
 import { usableThreads } from "../comments.ts";
@@ -9,7 +9,6 @@ import { loadOwnerState } from "../owner.ts";
 import type { AllComments, Thread } from "../types.ts";
 import { linkAddresses, typeset } from "../typeset.ts";
 import { foldButton } from "./cards.ts";
-import { questionOf } from "./passage.ts";
 
 const ANSWER_CHECK_MS = 3000;
 const MAX_FAILED_CHECKS = 50;
@@ -152,7 +151,7 @@ export function createAsks(needs: AsksNeeds): {
 			if (ask.kind !== "awaiting") continue;
 			const thread = threads.get(threadId);
 			if (thread?.answering) continue;
-			if (thread === undefined || questionOf(thread) === null) {
+			if (thread === undefined || openQuestion(thread.comments) === null) {
 				store.asks.delete(threadId);
 			} else {
 				store.asks.set(threadId, {
@@ -167,15 +166,15 @@ export function createAsks(needs: AsksNeeds): {
 	function askOf(thread: Thread): Ask | null {
 		const known = store.asks.get(thread.id);
 		const answering: Ask = { kind: "answering", text: "", done: false };
-		if (questionOf(thread) === null) {
+		const question = openQuestion(thread.comments);
+		if (question === null) {
 			if (known === undefined) return thread.answering ? answering : null;
 			if (known.kind === "awaiting") return known;
 			return known.kind === "answering" && !known.done ? known : null;
 		}
 		if (known !== undefined) return known;
 		if (thread.answering) return answering;
-		const last = thread.comments.at(-1);
-		if (last === undefined || unsaved(last.id)) return null;
+		if (unsaved(question.id)) return null;
 		return { kind: "refused", refusal: "failed" };
 	}
 

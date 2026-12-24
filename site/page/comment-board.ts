@@ -5,6 +5,7 @@ import {
 	type AskRefusal,
 	type CommentsChange,
 	mentionsClaude,
+	openQuestion,
 	type ThreadPlace,
 } from "../../shared/owner-protocol.ts";
 import type { renderClaudeMarkdown } from "./claude-markdown.ts";
@@ -14,7 +15,6 @@ import { createEditor } from "./comments/editor.ts";
 import {
 	fieldText,
 	newId,
-	questionOf,
 	unwrapPassages,
 	wrapPassage,
 } from "./comments/passage.ts";
@@ -259,14 +259,11 @@ export function createCommentBoard(
 		if (thread === null) return;
 
 		// A mention asks Claude
-		let asking = false;
 		const shown = usableThreads(store.memory[entryId]).find(
 			(each) => each.id === threadId,
 		);
-		if (shown !== undefined) {
-			const question = questionOf(shown);
-			asking = question !== null && question.id === commentId;
-		}
+		const question = shown === undefined ? null : openQuestion(shown.comments);
+		const asking = question?.id === commentId;
 		const earlier = store.asks.get(threadId);
 		if (asking) {
 			store.asks.set(threadId, { kind: "answering", text: "", done: false });
