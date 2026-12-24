@@ -167,9 +167,14 @@ When(
 	/^(?:the owner )?opens yesterday on the heatmap$/,
 	async ({ world, browser }) => {
 		const page = await pageOf(world, browser, "owner");
-		await page
-			.locator(`.heatmap .heatmap__day[data-date="${world.yesterday}"]`)
-			.click();
+		const day = page.locator(
+			`.heatmap .heatmap__day[data-date="${world.yesterday}"]`,
+		);
+		await expect(day).toBeAttached();
+		// Unfold in a short window
+		const fold = page.getByRole("checkbox", { name: "Show heatmap" });
+		if (await fold.isVisible()) await fold.check();
+		await day.click();
 		await expect(
 			entryOf(page, nthPaper(world, world.yesterday, 1)),
 		).toBeVisible();
