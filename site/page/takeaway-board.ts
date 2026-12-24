@@ -7,7 +7,12 @@ import type {
 import { commentTime } from "./comments.ts";
 import { el, status, withdraw } from "./dom.ts";
 import { railButton, showRailIcon, withIcon } from "./icons.ts";
-import { type Sender, UNREACHABLE } from "./owner.ts";
+import {
+	needsSignIn,
+	reloadButton,
+	type Sender,
+	UNREACHABLE,
+} from "./owner.ts";
 import { PHONE_QUERY } from "./phone.ts";
 import { createPanel } from "./sheet.ts";
 import { newestFirst } from "./state.ts";
@@ -200,6 +205,8 @@ export function createTakeawayBoard(
 			});
 			actions.append(retry);
 		}
+		if (warning !== undefined && needsSignIn(warning))
+			actions.append(reloadButton());
 		const edit = withIcon(
 			el("button", { type: "button", class: "comment-action" }),
 			"Edit",
@@ -324,9 +331,9 @@ export function createTakeawayBoard(
 		if (saving) sending += 1;
 		sender
 			.send("takeaways", entry.id, change)
-			.then((stored) => {
+			.then((failure) => {
 				if (saving) sending -= 1;
-				if (stored) {
+				if (failure === null) {
 					// A later save landed
 					const landed = warnings.delete(takeawayId);
 					if (landed && shown?.id === entry.id) draw();
@@ -335,10 +342,10 @@ export function createTakeawayBoard(
 					return;
 				}
 				if (undo !== undefined) undo();
-				warnings.set(takeawayId, `${what}: ${UNREACHABLE}`);
+				warnings.set(takeawayId, `${what}: ${failure}`);
 				redrawCounts();
 				if (shown !== null && shown.id === entry.id) draw();
-				if (saving) notice(`${what}: ${UNREACHABLE}`);
+				if (saving) notice(`${what}: ${failure}`);
 			})
 			.catch((error) => console.error("A takeaway not drawn:", error));
 	}

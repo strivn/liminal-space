@@ -11,7 +11,7 @@ function run(
 	failingStep?: "stored" | "rollBack",
 ) {
 	const sender: Sender = {
-		send: async () => stored,
+		send: async () => (stored ? null : UNREACHABLE),
 		pending: () => false,
 		moves: () => 0,
 	};

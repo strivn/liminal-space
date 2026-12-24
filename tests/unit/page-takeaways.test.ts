@@ -504,3 +504,18 @@ test("leaving asks first while a takeaway is half written or unsaved, and not on
 	retry()?.click();
 	await vi.waitFor(() => expect(leaving()).toBe(false));
 });
+
+test("a takeaway refused because the sign-in ended offers Reload on its card", async () => {
+	const site = await ownerWith();
+	site.statuses["api/owner/takeaways"] = 403;
+	button().click();
+	typed("Takeaway", "Monitorability is fragile");
+	save().click();
+	await vi.waitFor(() =>
+		expect(cards()[0]?.warning).toContain("Not saved: your sign-in ended"),
+	);
+	const onCard = [...panel().querySelectorAll(".comment-action")].map(
+		(one) => one.textContent,
+	);
+	expect(onCard).toContain("Reload");
+});

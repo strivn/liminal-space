@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import type { Sender } from "../../site/page/owner.ts";
+import { type Sender, UNREACHABLE } from "../../site/page/owner.ts";
 import { createReadBoard } from "../../site/page/read-board.ts";
 import type { ReadState } from "../../site/page/types.ts";
 
@@ -10,9 +10,7 @@ function fakeSender(answers: boolean[], pendingIds: string[] = []) {
 	const sender: Sender = {
 		send: async (route, entryId, change) => {
 			sent.push({ route, entryId, change });
-			const answer = answers.shift();
-			if (answer === undefined) return true;
-			return answer;
+			return answers.shift() === false ? UNREACHABLE : null;
 		},
 		pending: (_route, entryId) => pendingIds.includes(entryId),
 		moves: () => 0,
