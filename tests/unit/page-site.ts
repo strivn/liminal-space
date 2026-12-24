@@ -104,6 +104,27 @@ export function monthFilesOnly(site: FakeSite): FakeSite {
 	return site;
 }
 
+// As the Worker answers them
+function markedPapersOf(site: FakeSite) {
+	const owner = site.owner as {
+		standouts?: Record<string, { date: string | null; note: string }>;
+	};
+	const entries = new Map<string, Entry>();
+	for (const [name, file] of Object.entries(site.files)) {
+		if (!name.startsWith("data/months/")) continue;
+		const lines = (file as { lines: { entries: Entry[] }[] }).lines;
+		for (const line of lines)
+			for (const entry of line.entries) entries.set(entry.id, entry);
+	}
+	const papers = [];
+	for (const [id, mark] of Object.entries(owner.standouts ?? {})) {
+		const entry = entries.get(id);
+		if (entry !== undefined && mark.date !== null)
+			papers.push({ entry: entry, date: mark.date, note: mark.note });
+	}
+	return { papers: papers };
+}
+
 function serve(site: FakeSite) {
 	vi.stubGlobal(
 		"fetch",
@@ -127,6 +148,10 @@ function serve(site: FakeSite) {
 			if (clean === "api/owner/state") {
 				if (site.owner === undefined) return new Response("", { status: 403 });
 				return Response.json(site.owner);
+			}
+			if (clean === "api/owner/selected") {
+				if (site.owner === undefined) return new Response("", { status: 403 });
+				return Response.json(markedPapersOf(site));
 			}
 			const file = site.files[clean];
 			if (file === undefined) return new Response("", { status: 404 });

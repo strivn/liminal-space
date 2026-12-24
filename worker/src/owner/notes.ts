@@ -10,8 +10,9 @@ import type {
 	Takeaway,
 	TakeawaySource,
 } from "../../../shared/owner-protocol.ts";
+import type { SelectedFile } from "../../../shared/site-data-shape.ts";
 import { answerCutoff } from "../claude.ts";
-import { MAX_BOUND_VALUES, type QueryCost, runBatch } from "../d1.ts";
+import { countOne, MAX_BOUND_VALUES, type QueryCost, runBatch } from "../d1.ts";
 
 type Row = Record<string, unknown>;
 
@@ -186,6 +187,29 @@ export async function readState(
 		}
 	}
 	return state;
+}
+
+// Every marked paper, one query
+export async function readSelected(
+	db: D1Database,
+	count: (cost: QueryCost) => void,
+): Promise<SelectedFile> {
+	const answer = await countOne(
+		db
+			.prepare(
+				"SELECT standouts.date, standouts.note, entries.json FROM standouts " +
+					"JOIN entries ON entries.id = standouts.entry_id WHERE standouts.date IS NOT NULL",
+			)
+			.all<Row>(),
+		count,
+	);
+	return {
+		papers: answer.results.map((row) => ({
+			entry: JSON.parse(String(row.json)),
+			date: String(row.date),
+			note: String(row.note),
+		})),
+	};
 }
 
 export async function notesFor(

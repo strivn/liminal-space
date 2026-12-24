@@ -17,15 +17,18 @@ const BOXES: Record<View, string> = {
 	logs: "logs-view",
 };
 
-export function createViews(
-	owner: boolean,
-	holding: (id: string) => FeedView | null,
-	onShow: (view: View) => void,
-): {
+// The menu works before entries
+export function createViews(owner: boolean): {
 	showOpening: () => void;
+	connect: (
+		holds: (id: string) => FeedView | null,
+		shows: (view: View) => void,
+	) => void;
 	show: (view: View) => void;
 	keys: ShortcutNeeds["views"];
 } {
+	let holding: (id: string) => FeedView | null = () => null;
+	let onShow: (view: View) => void = () => {};
 	const views: View[] = owner
 		? ["selected", "papers", "news", "logs"]
 		: ["selected", "papers", "news"];
@@ -93,6 +96,13 @@ export function createViews(
 	window.addEventListener("hashchange", () => show(viewOfHash()));
 	return {
 		showOpening: () => show(viewOfHash()),
+		connect: (holds, shows) => {
+			holding = holds;
+			onShow = shows;
+			const view = viewOfHash();
+			if (view === showing) onShow(view);
+			else show(view);
+		},
 		show: (view: View) => {
 			location.hash = `#${view}`;
 			show(view);

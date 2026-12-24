@@ -1,7 +1,7 @@
 import { hasText } from "../../shared/entry-checks.ts";
 import { isJsonObject } from "../../shared/narrow.ts";
 import { OWNER_TEXT_CHARS } from "../../shared/owner-protocol.ts";
-import { SHORT_MONTHS } from "./days.ts";
+import { jakartaToday, SHORT_MONTHS } from "./days.ts";
 import { el, status } from "./dom.ts";
 import { titleLinksOf } from "./entry.ts";
 import { needsSignIn, reloadButton } from "./owner.ts";
@@ -46,9 +46,12 @@ function newestMarkFirst(papers: MarkedPaper[]): MarkedPaper[] {
 	return papers.slice().sort((a, b) => b.date.localeCompare(a.date));
 }
 
-function shortDay(date: string): string {
+function shortDay(date: string, today: string): string {
 	const month = SHORT_MONTHS[Number(date.slice(5, 7)) - 1] ?? "";
-	return `${Number(date.slice(8))} ${month}`;
+	const day = `${Number(date.slice(8))} ${month}`;
+	const year = date.slice(0, 4);
+	if (year === today.slice(0, 4)) return day;
+	return `${day} ${year}`;
 }
 
 function authorsLine(authors: string[]): string {
@@ -66,7 +69,7 @@ function metaOf(entry: Entry): string {
 }
 
 // The owner's copy only
-export type Notes = Pick<StandoutBoard, "setNote" | "warning">;
+type Notes = Pick<StandoutBoard, "setNote" | "warning">;
 
 type Typing = { drafts: Map<string, string>; redrawing: boolean };
 
@@ -148,6 +151,7 @@ function noteCard(
 function paperRow(
 	paper: MarkedPaper,
 	position: number,
+	today: string,
 	notes: Notes | null,
 	typing: Typing,
 ) {
@@ -168,7 +172,7 @@ function paperRow(
 	return el(
 		"article",
 		{ class: "standout" },
-		el("p", { class: "standout__date" }, shortDay(paper.date)),
+		el("p", { class: "standout__date" }, shortDay(paper.date, today)),
 		el(
 			"div",
 			null,
@@ -189,7 +193,9 @@ export function markKicker(article: HTMLElement): void {
 }
 
 type SelectedView = {
-	draw: (papers: MarkedPaper[]) => void;
+	// A retry means loading failed
+	draw: (papers: MarkedPaper[], retry: (() => void) | null) => void;
+	wait: () => void;
 	holdsTyped: () => boolean;
 };
 
@@ -200,8 +206,32 @@ export function createSelectedView(
 	let picked: string | null = null;
 	let shown: MarkedPaper[] = [];
 	const typing: Typing = { drafts: new Map(), redrawing: false };
+	let refocusRetry = false;
 
-	function draw(papers: MarkedPaper[]) {
+	function failure(retry: () => void): HTMLElement[] {
+		const button = el(
+			"button",
+			{ type: "button", class: "comment-action" },
+			SELECTED_TEXT.retry,
+		);
+		button.addEventListener("click", () => {
+			refocusRetry = document.activeElement === button;
+			retry();
+		});
+		return [
+			status("danger", SELECTED_TEXT.failed),
+			el("div", { class: "comment__actions" }, button),
+		];
+	}
+
+	function wait() {
+		root.replaceChildren(
+			el("h2", null, VIEW_NAMES.selected),
+			el("p", { class: "empty loading" }, SELECTED_TEXT.loading),
+		);
+	}
+
+	function draw(papers: MarkedPaper[], retry: (() => void) | null) {
 		const active = document.activeElement;
 		const focused =
 			active instanceof HTMLTextAreaElement &&
@@ -230,13 +260,19 @@ export function createSelectedView(
 			);
 			button.addEventListener("click", () => {
 				picked = one.label === picked ? null : one.label;
-				draw(shown);
+				draw(shown, retry);
 			});
 			return button;
 		});
+		const today = jakartaToday(new Date());
 		const rows = shown
 			.filter((paper) => picked === null || topicOf(paper.entry) === picked)
-			.map((paper, position) => paperRow(paper, position, notes, typing));
+			.map((paper, position) =>
+				paperRow(paper, position, today, notes, typing),
+			);
+		let list: HTMLElement[] = [el("div", { class: "standouts" }, ...rows)];
+		if (shown.length === 0 && retry === null)
+			list = [el("p", { class: "empty" }, SELECTED_TEXT.none)];
 		const filter: HTMLElement[] = [];
 		if (buttons.length > 0)
 			filter.push(
@@ -259,13 +295,17 @@ export function createSelectedView(
 					),
 				),
 			);
+		const failing = retry === null ? [] : failure(retry);
 		typing.redrawing = true;
 		root.replaceChildren(
 			el("h2", null, VIEW_NAMES.selected),
+			...failing,
 			...filter,
-			el("div", { class: "standouts" }, ...rows),
+			...list,
 		);
 		typing.redrawing = false;
+		if (refocusRetry) failing[1]?.querySelector("button")?.focus();
+		refocusRetry = false;
 		if (focused !== null) {
 			const restored = [
 				...root.querySelectorAll<HTMLTextAreaElement>(".standout__note"),
@@ -277,5 +317,5 @@ export function createSelectedView(
 		}
 	}
 
-	return { draw: draw, holdsTyped: () => typing.drafts.size > 0 };
+	return { draw: draw, wait: wait, holdsTyped: () => typing.drafts.size > 0 };
 }
