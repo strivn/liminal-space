@@ -35,6 +35,7 @@ import {
 } from "./owner-worker.ts";
 
 const PUSH_ROUTE = "/liminal-space/api/owner/push";
+const REMOVE_ROUTE = `${PUSH_ROUTE}/off`;
 const VAPID_PUBLIC_KEY = `BPublic${"A".repeat(80)}`;
 const VAPID_PRIVATE_SECRET = `private-${crypto.randomUUID()}`;
 
@@ -79,6 +80,7 @@ function subscription(n: number, host = "web.push.apple.com") {
 async function askWorker(
 	options: Parameters<typeof ownerRequest>[2],
 	extra: Record<string, unknown> = {},
+	route = PUSH_ROUTE,
 ) {
 	const worker = await loadWorker();
 	const env = workerEnv(access, db, {
@@ -86,7 +88,7 @@ async function askWorker(
 		VAPID_PRIVATE_KEY: VAPID_PRIVATE_SECRET,
 		...extra,
 	});
-	const request = await ownerRequest(access, PUSH_ROUTE, options);
+	const request = await ownerRequest(access, route, options);
 	return await worker.fetch(request, env);
 }
 
@@ -189,6 +191,49 @@ test("security: at most 4 subscriptions are kept with the oldest replaced first,
 		.prepare("SELECT p256dh, auth FROM push_subscriptions WHERE endpoint = ?")
 		.get(again.endpoint);
 	assert.deepEqual({ ...keys }, again.keys);
+});
+
+async function removeDevice(options: Parameters<typeof ownerRequest>[2]) {
+	return askWorker(options, {}, REMOVE_ROUTE);
+}
+
+test("security: a device is removed from the list only by the owner, with the site's Origin and the X-Liminal header", async () => {
+	await askWorker({ body: JSON.stringify(subscription(1)) });
+	const body = JSON.stringify({ endpoint: subscription(1).endpoint });
+	const refused: [string, Parameters<typeof ownerRequest>[2]][] = [
+		["no Access token", { body, email: null }],
+		["another person's token", { body, email: "someone@example.com" }],
+		["another site's Origin", { body, origin: "https://example.org" }],
+		["no Origin", { body, origin: null }],
+		["no X-Liminal header", { body, liminal: null }],
+	];
+	for (const [what, options] of refused) {
+		const answer = await removeDevice(options);
+		assert.equal(answer.status, 403, what);
+		assert.equal(savedEndpoints().length, 1, `${what} removed the device`);
+	}
+	assert.equal((await removeDevice({ body })).status, 204);
+	assert.deepEqual(savedEndpoints(), []);
+});
+
+test("removing a device leaves the other devices, and removing it again succeeds", async () => {
+	for (const n of [1, 2, 3])
+		await askWorker({ body: JSON.stringify(subscription(n)) });
+	const body = JSON.stringify({ endpoint: subscription(2).endpoint });
+	assert.equal((await removeDevice({ body })).status, 204);
+	assert.equal((await removeDevice({ body })).status, 204);
+	assert.deepEqual(
+		savedEndpoints(),
+		[1, 3].map((n) => subscription(n).endpoint),
+	);
+});
+
+test("a removal that names no device is refused, and nothing is removed", async () => {
+	await askWorker({ body: JSON.stringify(subscription(1)) });
+	for (const body of ["{}", '{"endpoint":7}', '{"endpoint":""}', "[]"]) {
+		assert.equal((await removeDevice({ body })).status, 400, body);
+	}
+	assert.equal(savedEndpoints().length, 1);
 });
 
 // Sending

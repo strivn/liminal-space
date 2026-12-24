@@ -2,7 +2,11 @@ import { MAX_OWNER_BODY_BYTES } from "../../../shared/owner-protocol.ts";
 import { counter } from "../d1.ts";
 import type { Env, RequestLog } from "../env.ts";
 import { readLogs } from "../logs.ts";
-import { answerPushKey, savePushSubscription } from "../notify.ts";
+import {
+	answerPushKey,
+	removePushSubscription,
+	savePushSubscription,
+} from "../notify.ts";
 import {
 	BodyProblem,
 	json,
@@ -126,10 +130,17 @@ export const answerComments = ownerChange(async (body, env, log) => {
 	return json({});
 });
 
-export const answerPushSubscription = ownerChange(async (body, env, log) => {
-	const answer = await savePushSubscription(body, env);
-	if (answer.status === 400) {
-		log.reason = await answer.clone().text();
-	}
-	return answer;
-});
+function pushChange(
+	change: (body: unknown, env: Env) => Promise<Response>,
+): Handler {
+	return ownerChange(async (body, env, log) => {
+		const answer = await change(body, env);
+		if (answer.status === 400) {
+			log.reason = await answer.clone().text();
+		}
+		return answer;
+	});
+}
+
+export const answerPushSubscription = pushChange(savePushSubscription);
+export const answerPushRemoval = pushChange(removePushSubscription);

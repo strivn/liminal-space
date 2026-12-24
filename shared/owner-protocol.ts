@@ -75,6 +75,7 @@ export type PushSubscriptionChange = {
 	endpoint: string;
 	keys: { p256dh: string; auth: string };
 };
+export type PushRemoval = { endpoint: string };
 export type PushKeyAnswer = { publicKey: string };
 
 export type TakeawayChange =
