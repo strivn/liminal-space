@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 import CONSTANTS from "../../scripts/lib/constants.json" with { type: "json" };
 import type * as Surprise from "../../scripts/scout/surprise.ts";
+import { expectLinearReading } from "../support/growth.ts";
 
 const SCRIPT = new URL("../../scripts/scout/surprise.ts", import.meta.url);
 
@@ -337,4 +338,12 @@ test("A recent paper with no field is marked field unknown, one with an AI field
 test("limit: Story pages of one site are a second apart by default", async () => {
 	const { PAGE_PAUSE_MS }: typeof Surprise = await import(SCRIPT.href);
 	assert.equal(PAGE_PAUSE_MS, CONSTANTS.burstDelayMs);
+});
+
+test("a Nature feed of unclosed items takes time in step with its size", async () => {
+	const { natureStories }: typeof Surprise = await import(SCRIPT.href);
+	expectLinearReading("<item><link>", 256 * 1024, (page) => {
+		natureStories(page, "2026-01-01");
+		natureStories(`<item>${page}</item>`, "2026-01-01");
+	});
 });

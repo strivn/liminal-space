@@ -56,11 +56,15 @@ export function tagCursor(tags: Tag[]) {
 }
 
 // Opening to next closing tag
-export function contentsOf(html: string, name: string): string[] {
+export function contentsOf(
+	html: string,
+	name: string,
+	opens: (tag: string) => boolean = () => true,
+): string[] {
 	const next = tagCursor(tagsNamed(html, [name]));
 	const contents: string[] = [];
 	for (;;) {
-		const open = next((tag) => !tag.closing);
+		const open = next((tag) => !tag.closing && opens(tag.text));
 		const close = next((tag) => tag.closing);
 		if (open === undefined || close === undefined) {
 			return contents;

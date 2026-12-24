@@ -11,6 +11,7 @@ import type { DocumentInitParameters } from "pdfjs-dist/types/src/display/api.js
 import { isArxivId, normalizeId } from "../../../shared/arxiv-id.ts";
 import { errorCode } from "../../../shared/narrow.ts";
 import CONSTANTS from "../../lib/constants.json" with { type: "json" };
+import { contentsOf, stripTags, tagCursor, tagsNamed } from "../../lib/html.ts";
 import { request } from "../../lib/http.ts";
 import { readStoredPage, storePage } from "./html-store.ts";
 
@@ -33,22 +34,69 @@ const BURST_DELAY_MS = Number(
 );
 const CHUNK_BYTES = 65536;
 
-const AUTHORS_BLOCK =
-	/<div class="ltx_authors">([\s\S]*?)<\/div>\s*(?:<div[^>]*class="ltx_(?:dates|abstract)|<section)/;
-const TITLE = /<h1 class="ltx_title ltx_title_document">([\s\S]*?)<\/h1>/;
-const LABEL = /<span class="ltx_contact_name">[\s\S]*?<\/span>/g;
-const AFFILIATION =
-	/class="[^"]*\bltx_role_affiliation\b[^"]*"[^>]*>([\s\S]*?)<\/span>/g;
-const TAG = /<[^>]+>/g;
+const AUTHORS = '<div class="ltx_authors">';
+const AUTHORS_END = /^(?:<div[^>]*class="ltx_(?:dates|abstract)|<section)/;
+const TITLE = '<h1 class="ltx_title ltx_title_document">';
+const LABEL = '<span class="ltx_contact_name">';
+const AFFILIATION = /class="[^"]*\bltx_role_affiliation\b[^"]*"/;
 
 let lastHtmlEnd = 0;
 let burstCount = 0;
 let burstEnd = 0;
 
 function textOf(html: string) {
-	return decodeHTML(html.replace(TAG, " "))
+	return decodeHTML(stripTags(html, " "))
 		.replace(/[ \t\r\n]+/g, " ")
 		.trim();
+}
+
+function withoutLabels(html: string) {
+	const next = tagCursor(tagsNamed(html, ["span"]));
+	let kept = "";
+	let from = 0;
+	for (;;) {
+		const open = next((tag) => tag.text === LABEL);
+		const close = next((tag) => tag.text === "</span>");
+		if (open === undefined || close === undefined) {
+			return kept + html.slice(from);
+		}
+		kept += `${html.slice(from, open.start)} `;
+		from = close.end;
+	}
+}
+
+function affiliationsIn(html: string) {
+	const next = tagCursor(tagsNamed(html, ["span"]));
+	const found: string[] = [];
+	for (;;) {
+		const open = next((tag) => !tag.closing && AFFILIATION.test(tag.text));
+		const close = next((tag) => tag.text === "</span>");
+		if (open === undefined || close === undefined) {
+			return found;
+		}
+		const inner = html.slice(open.end, close.start);
+		const text = textOf(inner).replace(/^Affiliation:\s*/i, "");
+		if (text !== "") {
+			found.push(text);
+		}
+	}
+}
+
+// Up to the dates or abstract
+function authorsBlock(html: string) {
+	const next = tagCursor(tagsNamed(html, ["div", "section"]));
+	const open = next((tag) => tag.text === AUTHORS);
+	const close = next(
+		(tag, after) =>
+			tag.text === "</div>" &&
+			after !== undefined &&
+			AUTHORS_END.test(after.text) &&
+			html.slice(tag.end, after.start).trim() === "",
+	);
+	if (open === undefined || close === undefined) {
+		return undefined;
+	}
+	return html.slice(open.end, close.start);
 }
 
 async function get(url: string, headers: Record<string, string> = {}) {
@@ -107,25 +155,24 @@ async function fromHtml(id: string) {
 			lastHtmlEnd = Date.now();
 		}
 	}
-	html = html.replace(LABEL, " ");
-	const affiliations: string[] = [];
-	for (const match of html.matchAll(AFFILIATION)) {
-		const text = textOf(match[1] || "").replace(/^Affiliation:\s*/i, "");
-		if (text !== "") {
-			affiliations.push(text);
-		}
-	}
+	return headingLines(html);
+}
+
+// Title, authors and affiliations
+export function headingLines(page: string) {
+	const html = withoutLabels(page);
+	const affiliations = affiliationsIn(html);
 	if (affiliations.length === 0) {
 		return null;
 	}
 	const lines: string[] = [];
-	const title = html.match(TITLE);
-	if (title) {
-		lines.push(textOf(title[1] || ""));
+	const title = contentsOf(html, "h1", (open) => open === TITLE)[0];
+	if (title !== undefined) {
+		lines.push(textOf(title));
 	}
-	const authors = html.match(AUTHORS_BLOCK);
-	if (authors) {
-		lines.push(textOf(authors[1] || ""));
+	const authors = authorsBlock(html);
+	if (authors !== undefined) {
+		lines.push(textOf(authors));
 	} else {
 		lines.push(affiliations.join("; "));
 	}

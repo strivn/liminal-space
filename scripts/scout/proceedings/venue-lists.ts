@@ -1,6 +1,6 @@
 import { decodeHTML } from "entities";
 import CONSTANTS from "../../lib/constants.json" with { type: "json" };
-import { htmlToText } from "../../lib/html.ts";
+import { contentsOf, htmlToText, tagsNamed } from "../../lib/html.ts";
 import { request, sourceLimit } from "../../lib/http.ts";
 import type { ListTitle, ReadList, Run } from "../arxiv/search.ts";
 import type { ConferenceList, Topic } from "../plan/interests.ts";
@@ -103,18 +103,11 @@ function wordpressTitles(body: string, path: string) {
 		column = 2; // third cell
 	}
 	const titles = [];
-	for (const table of body.matchAll(
-		/<table class="has-fixed-layout"[\s\S]*?<\/table>/g,
-	)) {
-		for (const row of table[0].matchAll(/<tr(?:\s[^>]*)?>([\s\S]*?)<\/tr>/g)) {
-			const rowContent = row[1] || "";
-			const cells = [];
-			for (const cell of rowContent.matchAll(
-				/<td(?:\s[^>]*)?>([\s\S]*?)<\/td>/g,
-			)) {
-				cells.push(cell[1] || "");
-			}
-			const titleCell = cells[column];
+	const isList = (tag: string) =>
+		tag.startsWith('<table class="has-fixed-layout"');
+	for (const table of contentsOf(body, "table", isList)) {
+		for (const row of contentsOf(table, "tr")) {
+			const titleCell = contentsOf(row, "td")[column];
 			if (titleCell !== undefined) {
 				titles.push(htmlText(titleCell));
 			}
@@ -126,12 +119,17 @@ function wordpressTitles(body: string, path: string) {
 // PETS accepted-list items
 function petsTitles(body: string) {
 	const titles = [];
-	for (const list of body.matchAll(
-		/<div class="accepted-list"[^>]*>([\s\S]*?)<\/div>/g,
-	)) {
-		const listContent = list[1] || "";
-		for (const item of listContent.matchAll(/<li(?:\s[^>]*)?>([^<]*)/g)) {
-			titles.push(plainText(item[1] || ""));
+	const isList = (tag: string) => tag.startsWith('<div class="accepted-list"');
+	for (const list of contentsOf(body, "div", isList)) {
+		for (const item of tagsNamed(list, ["li"])) {
+			if (item.closing) {
+				continue;
+			}
+			// Text before the next tag
+			const end = list.indexOf("<", item.end);
+			titles.push(
+				plainText(list.slice(item.end, end === -1 ? list.length : end)),
+			);
 		}
 	}
 	return titles;
@@ -145,10 +143,7 @@ function jekyllTitles(body: string) {
 		end = body.length;
 	}
 	const titles = [];
-	for (const item of body
-		.slice(start, end)
-		.matchAll(/<li(?:\s[^>]*)?>([\s\S]*?)<\/li>/g)) {
-		const content = item[1] || "";
+	for (const content of contentsOf(body.slice(start, end), "li")) {
 		const beforeBreak = content.split(/<br/i)[0] || "";
 		titles.push(htmlText(beforeBreak));
 	}

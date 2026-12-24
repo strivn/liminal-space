@@ -6,6 +6,7 @@ import type * as Proceedings from "../../scripts/scout/proceedings/sites.ts";
 import { cleanEntry } from "../../shared/clean-text.ts";
 import { FIELD_CAPS } from "../../shared/entry-checks.ts";
 import { isJsonObject } from "../../shared/narrow.ts";
+import { expectLinearReading } from "../support/growth.ts";
 
 const SCRIPT = new URL(
 	"../../scripts/scout/proceedings/sites.ts",
@@ -557,4 +558,19 @@ test("A proceedings entry's venue over the limit is cut at a word with an ellips
 	const venue = String(entry.venue);
 	assert.ok(venue.length <= FIELD_CAPS.venue, String(venue.length));
 	assert.ok(venue.endsWith("word…"), venue.slice(-20));
+});
+
+test("an index of unclosed title links takes time in step with its size", async () => {
+	const { indexPapers, ojsIssues }: typeof Proceedings = await import(
+		SCRIPT.href
+	);
+	const openings =
+		'<li><b><a href="x.php"><strong><a class=align-middle href=x>' +
+		'<h3 class="title"><a href="x"><a class="title" href="x">';
+	expectLinearReading(openings, 1024 * 1024, (page) => {
+		for (const format of ["popets", "anthology", "ojs"] as const) {
+			indexPapers(format, page, "https://example.org/");
+		}
+		ojsIssues(page, "https://example.org/", "a");
+	});
 });
