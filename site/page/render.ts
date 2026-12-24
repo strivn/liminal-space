@@ -118,6 +118,10 @@ async function readSiteFile(path: string): Promise<unknown> {
 	return answer.json;
 }
 
+function removeLoading(main: HTMLElement) {
+	main.querySelector(".loading")?.remove();
+}
+
 async function fetchSearchEntries(): Promise<SearchEntry[] | null> {
 	const answer = await fetchJson(siteFile(SEARCH_PATH));
 	const file = answer.status === 200 ? readSearchFile(answer.json) : null;
@@ -134,6 +138,7 @@ export async function start(): Promise<Drawn> {
 	const main = document.getElementById("digests");
 	if (main === null) throw new Error("index.html has no #digests");
 	const failed = () => {
+		removeLoading(main);
 		narrowPage();
 		main.append(status("danger", "Couldn't load digests"));
 	};
@@ -143,6 +148,7 @@ export async function start(): Promise<Drawn> {
 	try {
 		return await drawFromData(main, failed);
 	} finally {
+		removeLoading(main);
 		main.removeAttribute("aria-busy");
 	}
 }
@@ -198,6 +204,7 @@ async function drawFromData(
 		} catch {}
 	}
 	const marked = { index: index, papers: await markedLoad };
+	removeLoading(main);
 	const drawn = render(
 		main,
 		lines,

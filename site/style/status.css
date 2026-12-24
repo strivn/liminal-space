@@ -36,6 +36,15 @@ main > .status,
 .empty {
 	margin-top: 32px;
 }
+/* Only after a slow second */
+.loading {
+	animation: loading-appear 0s 1s backwards;
+}
+@keyframes loading-appear {
+	from {
+		visibility: hidden;
+	}
+}
 .skipped {
 	overflow-wrap: anywhere;
 	margin-top: 8px;

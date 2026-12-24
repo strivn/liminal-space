@@ -67,6 +67,7 @@ test("the first papers are drawn before the month's file and the search file arr
 		"Paper 2",
 		"Paper 3",
 	]);
+	expect(texts("#digests .loading")).toEqual([]);
 	month.release();
 	await vi.waitFor(() => expect(drawnCount()).toBe(4));
 	search.release();
@@ -135,4 +136,12 @@ test("entries left out of the rest of the newest month join the warning, each on
 		"first: it has no title",
 		"later: it has no title",
 	]);
+});
+
+test("a page that can't load shows no loading line", async () => {
+	const site = fourDays();
+	site.statuses["data/index.json"] = 503;
+	await openPage(site);
+	expect(texts("#digests .loading")).toEqual([]);
+	expect(texts("#digests")[0]).toContain("Couldn't load digests");
 });
