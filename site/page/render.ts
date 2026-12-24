@@ -50,6 +50,7 @@ import { createFeedFilter } from "./feed-filter.ts";
 import { createFeedbackBoard } from "./feedback-board.ts";
 import { refreshIcon } from "./icons.ts";
 import { createMonths, skippedWarning } from "./months.ts";
+import { holdNewDay, loadNewDayOnReturn, newestDayOf } from "./new-day.ts";
 import {
 	listenForThreadRequests,
 	notificationButton,
@@ -63,6 +64,7 @@ import {
 	askBeforeLeaving,
 	createSender,
 	createStateRefresh,
+	holdsUnsavedText,
 	loadOwnerState,
 	OWNER_API,
 	notice as ownerNotice,
@@ -798,8 +800,19 @@ function render(
 			}
 			permalinks.openThread(entryId);
 		};
-		onThreadRequest((entryId) => void openReplied(entryId));
+		onThreadRequest((entryId) => {
+			holdNewDay();
+			void openReplied(entryId);
+		});
 	}
+	loadNewDayOnReturn(
+		newestDayOf(marked.index),
+		() =>
+			holdsUnsavedText() ||
+			board.answering() ||
+			// Any writing box open
+			document.querySelector(".comment-editor") !== null,
+	);
 	startStudy(main, wordsFiles, readSiteFile);
 	redraw();
 	startReadingPlace(main, setRefresh);

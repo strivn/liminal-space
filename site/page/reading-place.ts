@@ -158,6 +158,18 @@ export function refreshKeepingPlace(
 	reload();
 }
 
+// Nothing restores the old place
+export function reloadAtTop(
+	reload: () => void = () => location.reload(),
+): void {
+	try {
+		localStorage.removeItem(LEFT_KEY);
+	} catch {
+		// No storage, no mark
+	}
+	reload();
+}
+
 function takeRefreshMark(): boolean {
 	try {
 		const asked = sessionStorage.getItem(REFRESH_KEY) !== null;

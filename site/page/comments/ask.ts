@@ -31,6 +31,7 @@ type AsksNeeds = {
 };
 
 export function createAsks(needs: AsksNeeds): {
+	answering: () => boolean;
 	askAbout: (entryId: string, threadId: string) => Promise<void>;
 	askOf: (thread: Thread) => Ask | null;
 	fillAsk: (
@@ -254,7 +255,17 @@ export function createAsks(needs: AsksNeeds): {
 		}
 	}
 
+	function answering(): boolean {
+		return (
+			waiting().length > 0 ||
+			[...store.asks.values()].some(
+				(ask) => ask.kind === "answering" && !ask.done,
+			)
+		);
+	}
+
 	return {
+		answering: answering,
 		askAbout: askAbout,
 		askOf: askOf,
 		fillAsk: fillAsk,
