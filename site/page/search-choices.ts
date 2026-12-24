@@ -58,7 +58,7 @@ function monthsOf(entries: readonly SearchEntry[], today: string) {
 }
 
 export function timeWord(time: string, today: string): string {
-	if (time === "today") return "today";
+	if (time === "today") return "newest day";
 	if (time === "week") return "in the last week";
 	if (time === "any") return "any time";
 	const month = time.slice(2);
