@@ -58,6 +58,7 @@ const SITE_FOLDER =
 	fileURLToPath(new URL("../../site/", import.meta.url));
 const PAGE_FILES = [
 	"index.html",
+	"404.html",
 	"app.js",
 	"claude-markdown.js",
 	"study-strokes.js",
@@ -444,6 +445,16 @@ function keywordsOf(openalex: unknown): string[] {
 	);
 }
 
+// Served at any depth
+function writeNotFound(page: string) {
+	const file = join(page, "404.html");
+	const html = readFileSync(file, "utf8");
+	writeFileSync(file, html.replace(RELATIVE_ADDRESS, `$1="/${PAGE_PATH}/`));
+	// The APIs answer in words
+	mkdirSync(join(page, "api"));
+	writeFileSync(join(page, "api", "404.html"), "not found");
+}
+
 function writeBuild(
 	folder: string,
 	data: ReturnType<typeof siteData>,
@@ -467,6 +478,8 @@ function writeBuild(
 	versionReferences(page, "style.css", CSS_REFERENCE);
 	versionReferences(page, "app.js", SCRIPT_REFERENCE);
 	versionReferences(page, "index.html", HTML_REFERENCE);
+	versionReferences(page, "404.html", HTML_REFERENCE);
+	writeNotFound(page);
 	if (staging !== null) {
 		markStaging(join(page, "index.html"), staging);
 	}
