@@ -90,3 +90,7 @@ h1 {
 	line-height: 20px;
 	color: var(--text-secondary);
 }
+/* Holds day and progress */
+.page--owner .masthead__meta {
+	min-height: 52px;
+}
