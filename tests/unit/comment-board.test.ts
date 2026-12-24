@@ -879,6 +879,18 @@ describe("an answer the page isn't streaming", () => {
 		expect(note(page)).toBe("");
 		expect(site.asks).toBe(1);
 	});
+
+	test("while Claude answers a saved question, nothing counts as unsaved", async () => {
+		const { site, open } = siteOf(
+			asked(),
+			() => new Response(new ReadableStream()),
+		);
+		const page = open({ [ENTRY_ID]: [wholeThread("t1", earlier)] });
+		ask(page);
+		await vi.waitFor(() => expect(site.asks).toBe(1));
+		expect(note(page)).toBe("Claude is answering…");
+		expect(page.board.holdsUnsaved()).toBe(false);
+	});
 });
 
 describe("a comment being written is not lost", () => {
