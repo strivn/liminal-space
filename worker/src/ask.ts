@@ -39,6 +39,9 @@ const CLAIM_QUESTION =
 	"UPDATE comments SET asked = ?1 WHERE thread_id = ?2 AND id = ?3 " +
 	"AND (asked IS NULL OR asked <= ?4) " +
 	"AND NOT EXISTS (SELECT 1 FROM comments WHERE thread_id = ?2 AND answers = ?3)";
+const RENEW_MS = 60_000;
+const RENEW_QUESTION =
+	"UPDATE comments SET asked = ?1 WHERE id = ?2 AND asked = ?3";
 const RELEASE_QUESTION =
 	"UPDATE comments SET asked = NULL WHERE id = ?1 AND asked = ?2";
 
@@ -179,6 +182,39 @@ async function saveReply(
 		)
 		.run();
 	return saved.meta.changes > 0;
+}
+
+// Renews the claim until released
+function holdQuestion(
+	env: Env,
+	questionId: string,
+	claimed: string,
+): () => Promise<void> {
+	let asked = claimed;
+	let renewing = Promise.resolve();
+	async function renew() {
+		const now = new Date().toISOString();
+		try {
+			await env.DB.prepare(RENEW_QUESTION).bind(now, questionId, asked).run();
+			asked = now;
+		} catch (error) {
+			let name = "Error";
+			if (error instanceof Error) {
+				name = error.name;
+			}
+			console.log(
+				JSON.stringify({ claude: "question not renewed", errorName: name }),
+			);
+		}
+	}
+	const timer = setInterval(() => {
+		renewing = renewing.then(renew);
+	}, RENEW_MS);
+	return async () => {
+		clearInterval(timer);
+		await renewing;
+		await releaseQuestion(env, questionId, asked);
+	};
 }
 
 // A failed release expires
@@ -340,7 +376,7 @@ export async function answerAsk(
 		const reason = "an answer to this question is already on its way";
 		return plain(log, 409, "answering", reason);
 	}
-	const release = () => releaseQuestion(env, questionId, asked);
+	const release = holdQuestion(env, questionId, asked);
 
 	const entry = { id: ids.entryId, title: context.title };
 	const encoder = new TextEncoder();

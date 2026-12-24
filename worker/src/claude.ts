@@ -28,6 +28,7 @@ const MAX_SEARCHES = 2;
 const MAX_FETCHES = 4;
 const MAX_PAGE_TOKENS = 50_000;
 const MAX_RESUMES = 2;
+// Headers, or silence mid-stream
 const REQUEST_TIMEOUT_MS = 120_000;
 // How long an answer is awaited
 export const ANSWER_WAIT_MS = REQUEST_TIMEOUT_MS + 30_000;
@@ -126,6 +127,7 @@ export async function streamAnswer(
 		apiKey: access.apiKey,
 		maxRetries: 0,
 		timeout: REQUEST_TIMEOUT_MS,
+		streamIdleTimeout: REQUEST_TIMEOUT_MS,
 	});
 	const webSearch: BetaWebSearchTool20260318 = {
 		type: "web_search_20260318",
