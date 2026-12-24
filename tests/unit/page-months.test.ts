@@ -653,6 +653,7 @@ function monthsAlone(deps: Partial<MonthsDeps>) {
 		dayEntries: articlesOf,
 		drawComments: () => {},
 		collectContents: () => {},
+		countDays: () => {},
 		redraw: () => {},
 		refilter: () => {},
 		filterDay: () => {},
