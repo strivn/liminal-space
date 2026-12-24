@@ -90,6 +90,8 @@ export type World = {
 	// Owner routes that cannot save
 	brokenSaves: Set<string>;
 	digestsDown: boolean;
+	// Set by a scenario
+	allowServiceWorkers: boolean;
 	// null for the project's own
 	windowWidth: number | null;
 	windowHeight: number;
@@ -275,6 +277,8 @@ async function contextFor(
 		return known;
 	}
 	const options: BrowserContextOptions = {};
+	// Otherwise the config blocks them
+	if (world.allowServiceWorkers) options.serviceWorkers = "allow";
 	if (world.windowWidth !== null) {
 		options.viewport = { width: world.windowWidth, height: world.windowHeight };
 	}
@@ -425,6 +429,7 @@ export const test = base.extend<{ world: World }>({
 			signedOutRequests: new Set(),
 			brokenSaves: new Set(),
 			digestsDown: false,
+			allowServiceWorkers: false,
 			windowWidth: null,
 			windowHeight: viewport.height,
 			requested: [],
