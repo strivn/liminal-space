@@ -190,6 +190,22 @@ async function storedReplies(world: World): Promise<unknown[]> {
 	return answer.results;
 }
 
+Then(
+	"the comment says that Claude is answering",
+	async ({ world, browser }) => {
+		const page = await pageOf(world, browser, "owner");
+		if (world.paper === null) {
+			throw new Error("no comment was made");
+		}
+		await entryOf(page, world.paper).locator(".comment-count").click();
+		await expect(commentPanel(page)).toContainText(ASK_MESSAGES.answering);
+	},
+);
+
+Then("Claude was asked once", async ({ world }) => {
+	expect(world.cloud.anthropicRequests).toHaveLength(1);
+});
+
 Then("Claude's reply shows under the question", async ({ world, browser }) => {
 	const page = await pageOf(world, browser, "owner");
 	const reply = await claudesReply(page, world);
