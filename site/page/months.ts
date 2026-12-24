@@ -3,7 +3,7 @@ import { checkDigests } from "./check.ts";
 import { contentsTitles } from "./contents.ts";
 import type { MonthLoader } from "./data.ts";
 import { dayLabel, itemCount, mergeDays, shortDayLabel } from "./days.ts";
-import { el, status } from "./dom.ts";
+import { announce, el, NOTICE_MS, status } from "./dom.ts";
 import { type Typesetting, typesetFolded } from "./entry.ts";
 import type { OlderDay } from "./older-day.ts";
 import type { PageModel } from "./page-model.ts";
@@ -139,6 +139,7 @@ export function createMonths(model: PageModel, deps: MonthsDeps): Months {
 		const folded = pair.month === newestMonth && !pair.details.open;
 		const nodes = deps.dayEntries(day, folded ? "on unfold" : "now");
 		pair.ids = null;
+		clearLoading(pair);
 		if (pair.error !== null) {
 			pair.error.remove();
 			pair.error = null;
@@ -158,6 +159,10 @@ export function createMonths(model: PageModel, deps: MonthsDeps): Months {
 		if (pair.titles) pair.titles.replaceChildren(...contentsTitles(entries));
 		pair.details.append(...nodes);
 		if (!folded) deps.drawComments(pair.details);
+	}
+
+	function clearLoading(pair: OlderDay) {
+		pair.details.querySelector(".day__loading")?.remove();
 	}
 
 	function waitingDays(month: string) {
@@ -338,7 +343,9 @@ export function createMonths(model: PageModel, deps: MonthsDeps): Months {
 
 	// Also marks drawn days
 	function markError(pair: OlderDay) {
+		clearLoading(pair);
 		if (pair.error !== null) return;
+		announce("Couldn't load this day", "quiet", NOTICE_MS);
 		const error = status("danger", "Couldn't load this day");
 		error.classList.add("day__error");
 		const summary = pair.details.querySelector("summary");
@@ -357,6 +364,13 @@ export function createMonths(model: PageModel, deps: MonthsDeps): Months {
 			pair.error.remove();
 			pair.error = null;
 		}
+		// Shows while the month arrives
+		if (pair.details.querySelector(".day__loading") === null)
+			pair.details
+				.querySelector("summary")
+				?.after(
+					el("p", { class: "empty loading day__loading" }, "Loading this day…"),
+				);
 		// Unqueued day goes first
 		if (!queue.includes(pair)) {
 			queue.unshift(pair);
