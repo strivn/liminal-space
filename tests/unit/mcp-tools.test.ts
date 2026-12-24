@@ -1029,8 +1029,10 @@ test("a search result shows the owner's marks and comments, and an untouched ent
 		touched?.includes("read: paper (2026-10-20), tags: To read, liked"),
 		text,
 	);
-	assert.ok(touched?.includes('On "An abstract" (abstract)'), text);
-	assert.ok(touched?.includes("compare with debate"), text);
+	assert.match(
+		touched ?? "",
+		/On the passage below \(abstract\):\n\n<publisher-text>\n\n[^\n]+\n\n> An abstract\n\n<\/publisher-text>\n\n {2}- 2026-10-20: compare with debate/,
+	);
 	assert.ok(plain, text);
 	assert.equal(plain.includes("marks"), false, plain);
 	assert.equal(plain.includes("comments"), false, plain);
