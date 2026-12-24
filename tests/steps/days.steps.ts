@@ -1,3 +1,4 @@
+import { daysBefore } from "../../scripts/lib/run-date.ts";
 import {
 	dateOf,
 	Given,
@@ -24,6 +25,9 @@ Given(
 			paperOn(date, idBlock, i + 1),
 		);
 		world.days.set(date, papers);
+		// Keeps its month unloaded
+		if (day === "the day 2 months ago")
+			world.newsDays = [2, 3].map((back) => daysBefore(world.today, back));
 	},
 );
 
