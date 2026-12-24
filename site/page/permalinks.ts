@@ -78,9 +78,23 @@ export function createPermalinks(model: PageModel, deps: PermalinkDeps) {
 		location.replace(`#${encodeURIComponent(entryId)}`);
 	}
 
+	// A missing paper loads once
+	function loadThread(entryId: string) {
+		const params = new URLSearchParams(location.search);
+		if (
+			params.get(COMMENTS_PARAM) === COMMENTS_OPEN &&
+			hashIds().includes(entryId)
+		)
+			return;
+		location.assign(
+			`?${COMMENTS_PARAM}=${COMMENTS_OPEN}#${encodeURIComponent(entryId)}`,
+		);
+	}
+
 	return {
 		followPermalink: followPermalink,
 		start: start,
 		openThread: openThread,
+		loadThread: loadThread,
 	};
 }

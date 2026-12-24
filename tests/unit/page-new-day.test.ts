@@ -52,17 +52,36 @@ function publish(site: FakeSite) {
 }
 
 // Keeps what the page reads
-function standInReload() {
-	const reload = vi.fn();
+function standInLocation() {
+	const loads = { reload: vi.fn(), assign: vi.fn() };
 	vi.stubGlobal("location", {
 		href: location.href,
 		pathname: location.pathname,
 		search: location.search,
 		hash: location.hash,
-		reload: reload,
 		replace: () => {},
+		...loads,
 	});
-	return reload;
+	return loads;
+}
+
+const standInReload = () => standInLocation().reload;
+
+// Sends what the service worker sends
+function standInWorker(): (entryId: string) => void {
+	const container = new EventTarget();
+	Object.defineProperty(navigator, "serviceWorker", {
+		value: container,
+		configurable: true,
+	});
+	return (entryId) => {
+		const tapped = new MessageEvent("message", {
+			data: { kind: "open-thread", entryId },
+		});
+		const scriptURL = new URL("sw.js", location.href).href;
+		Object.defineProperty(tapped, "source", { value: { scriptURL } });
+		container.dispatchEvent(tapped);
+	};
 }
 
 function turn(state: "hidden" | "visible") {
@@ -198,22 +217,13 @@ test("a typed comment in a closed panel holds the new day", async () => {
 });
 
 test("a tapped reply holds the new day until the next return", async () => {
-	const container = new EventTarget();
-	Object.defineProperty(navigator, "serviceWorker", {
-		value: container,
-		configurable: true,
-	});
+	const tap = standInWorker();
 	const site = ownerSite({ [PAPER]: [SAVED_THREAD] });
 	await openPage(site, { owner: true });
 	const reload = standInReload();
 	publish(site);
 	turn("hidden");
-	const tapped = new MessageEvent("message", {
-		data: { kind: "open-thread", entryId: PAPER },
-	});
-	const scriptURL = new URL("sw.js", location.href).href;
-	Object.defineProperty(tapped, "source", { value: { scriptURL } });
-	container.dispatchEvent(tapped);
+	tap(PAPER);
 	turn("visible");
 	await settle();
 	expect(reload).not.toHaveBeenCalled();
@@ -221,6 +231,84 @@ test("a tapped reply holds the new day until the next return", async () => {
 	await leaveAndReturn();
 
 	expect(reload).toHaveBeenCalledOnce();
+});
+
+// Published after the page loaded
+const UNKNOWN = "arxiv:2609.00009";
+
+test("a tapped reply on a paper the page lacks loads the reply's address", async () => {
+	const tap = standInWorker();
+	const site = ownerSite();
+	await openPage(site, { owner: true });
+	const { reload, assign } = standInLocation();
+	publish(site);
+	turn("hidden");
+
+	tap(UNKNOWN);
+	turn("visible");
+	await settle();
+
+	expect(assign).toHaveBeenCalledExactlyOnceWith(
+		"?comments=open#arxiv%3A2609.00009",
+	);
+	expect(reload).not.toHaveBeenCalled();
+});
+
+test("while a comment is being written, that reply is only announced", async () => {
+	const tap = standInWorker();
+	const site = ownerSite();
+	await openPage(site, { owner: true });
+	const { reload, assign } = standInLocation();
+	publish(site);
+	button("Comment").click();
+	const box = document.querySelector<HTMLTextAreaElement>(
+		".comment-editor textarea",
+	);
+	if (box === null) throw new Error("no comment box");
+	box.value = "Half a thought";
+	box.dispatchEvent(new Event("input"));
+
+	tap(UNKNOWN);
+	await settle();
+
+	expect(assign).not.toHaveBeenCalled();
+	expect(document.body.textContent).toContain(
+		"Claude replied on a newer paper. Reload to see it.",
+	);
+	// Redrawn with the saved state
+	expect(
+		document.querySelector<HTMLTextAreaElement>(".comment-editor textarea")
+			?.value,
+	).toBe("Half a thought");
+	document.querySelector<HTMLButtonElement>(".comment-editor__cancel")?.click();
+	await leaveAndReturn();
+	expect(reload).toHaveBeenCalledOnce();
+});
+
+test("a tapped reply on a paper the page has loads nothing", async () => {
+	const tap = standInWorker();
+	const site = ownerSite({ [PAPER]: [SAVED_THREAD] });
+	await openPage(site, { owner: true });
+	const { reload, assign } = standInLocation();
+
+	tap(PAPER);
+	await settle();
+
+	expect(assign).not.toHaveBeenCalled();
+	expect(reload).not.toHaveBeenCalled();
+});
+
+test("a paper still missing at the reply's address isn't loaded again", async () => {
+	const tap = standInWorker();
+	const site = ownerSite();
+	await openPage(site, { owner: true });
+	history.replaceState(null, "", `?comments=open#${UNKNOWN}`);
+	const { assign } = standInLocation();
+
+	tap(UNKNOWN);
+	await settle();
+
+	expect(assign).not.toHaveBeenCalled();
 });
 
 test("the public page loads a new day too", async () => {
