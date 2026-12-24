@@ -67,7 +67,7 @@ import {
 	startSavingPlace,
 } from "./reading-place.ts";
 import { showScoutLogs } from "./scout-logs.ts";
-import { createSearch, notesOfThreads, type Search } from "./search.ts";
+import { createSearch, notesOfThreads, type SearchDeps } from "./search.ts";
 import {
 	type FeedView,
 	feedViewOf,
@@ -84,7 +84,7 @@ import {
 } from "./selected-view.ts";
 import { createShelf } from "./shelf.ts";
 import { listenForShortcuts } from "./shortcuts.ts";
-import { createStandoutBoard } from "./standout-board.ts";
+import { createStandoutBoard, type StandoutBoard } from "./standout-board.ts";
 import { startStudy } from "./study.ts";
 import { createTagBoard } from "./tag-board.ts";
 import { createTakeawayBoard } from "./takeaway-board.ts";
@@ -205,6 +205,131 @@ async function drawFromData(
 	return drawn;
 }
 
+function drawHeader(
+	header: HTMLElement,
+	days: Day[],
+	today: string,
+	owner: boolean,
+	warning: HTMLElement | null,
+): HTMLElement | null {
+	const named = headerDay(days, today);
+	if (named === null) throw new Error("No header day for a page with days");
+	header.append(named.day);
+	if (named.warning !== null) header.append(status("warning", named.warning));
+	let progressLine: HTMLElement | null = null;
+	if (owner) {
+		progressLine = el("div", { class: "progress" });
+		header.append(progressLine);
+		const turnOnNotifications = notificationButton();
+		if (turnOnNotifications !== null) header.append(turnOnNotifications);
+	}
+	if (warning) header.append(warning);
+	return progressLine;
+}
+
+function createSelected(
+	owner: boolean,
+	standoutBoard: StandoutBoard,
+	marked: { index: SiteIndex; papers: MarkedPaper[] },
+	loadMonth: MonthLoader,
+): { holdsTyped: () => boolean; draw: () => void } {
+	const root = document.getElementById("selected-view");
+	if (root === null) throw new Error("index.html has no #selected-view");
+	let notes: Notes | null = null;
+	if (owner) notes = standoutBoard;
+	const view = createSelectedView(root, notes);
+	let drawing = 0;
+	async function draw() {
+		const drawn = ++drawing;
+		let papers = marked.papers;
+		if (owner)
+			papers = await ownerMarkedPapers(
+				standoutBoard.marks(),
+				marked.index,
+				loadMonth,
+			);
+		if (drawn === drawing) view.draw(papers);
+	}
+	return {
+		holdsTyped: view.holdsTyped,
+		draw: () => {
+			draw().catch((error) => console.error("Selected not drawn:", error));
+		},
+	};
+}
+
+function startSearch(
+	main: HTMLElement,
+	model: PageModel,
+	contents: ReturnType<typeof renderContents>,
+	onFilter: () => void,
+	deps: Pick<SearchDeps, "entries" | "marksOf" | "loadMonths">,
+) {
+	const root = document.getElementById("search");
+	if (root === null) throw new Error("index.html has no #search");
+	searchInBarMenu(root, contents);
+	let shownNow: ReadonlySet<string> = new Set();
+	let subjectsNow: readonly string[] = [];
+	const filter = createFeedFilter(
+		{
+			main: main,
+			newest: model.newest,
+			newestSection: model.newestSection,
+			older: model.olderPairs,
+			contents: contents,
+			onFilter: onFilter,
+		},
+		() => search.reset(),
+	);
+	const search = createSearch(root, model.newestDate, {
+		...deps,
+		onChange: (shown, opensDays, subjects) => {
+			shownNow = shown;
+			const same =
+				subjects.length === subjectsNow.length &&
+				subjects.every((subject, at) => subject === subjectsNow[at]);
+			subjectsNow = subjects;
+			if (!same) showSubjects(main, subjects);
+			filter.show(shown, opensDays);
+		},
+	});
+
+	main.addEventListener("click", (event) => {
+		const button = targetElement(event).closest<HTMLElement>("[data-subject]");
+		const article = button?.closest("article.entry");
+		const subject = button?.dataset.subject;
+		if (article === null || article === undefined || subject === undefined)
+			return;
+		const before = article.getBoundingClientRect().top;
+		search.focusOn(subject);
+		if (window.matchMedia(PHONE_QUERY).matches) contents.open = true;
+		if (article.closest("[hidden]") !== null) return;
+		const moved = article.getBoundingClientRect().top - before;
+		if (moved !== 0) window.scrollBy(0, moved);
+	});
+	return {
+		search: search,
+		filter: filter,
+		isShown: (id: string) => shownNow.has(id),
+		subjects: () => subjectsNow,
+	};
+}
+
+function startReadingPlace(main: HTMLElement, phoneBar: HTMLElement) {
+	const viewsNav = document.querySelector<HTMLElement>(".views-nav");
+	if (viewsNav === null) throw new Error("index.html has no .views-nav");
+	const barBottom = () => {
+		if (!window.matchMedia(PHONE_QUERY).matches) return 0;
+		return placeLine(phoneBar, viewsNav);
+	};
+	restoreReadingPlace(barBottom, isEntryAddress(location.hash), Date.now());
+	const keepPlace = startSavingPlace(main, barBottom);
+	const refresh = phoneBar.querySelector<HTMLElement>(".phone-bar__refresh");
+	if (refresh === null) throw new Error("index.html has no Refresh button");
+	refresh.append(refreshIcon());
+	refresh.addEventListener("click", () => refreshKeepingPlace(keepPlace));
+}
+
 function render(
 	main: HTMLElement,
 	lines: unknown[],
@@ -234,18 +359,7 @@ function render(
 	}
 
 	const today = jakartaToday(new Date());
-	const named = headerDay(days, today);
-	if (named === null) throw new Error("No header day for a page with days");
-	header.append(named.day);
-	if (named.warning !== null) header.append(status("warning", named.warning));
-	let progressLine: HTMLElement | null = null;
-	if (owner !== null) {
-		progressLine = el("div", { class: "progress" });
-		header.append(progressLine);
-		const turnOnNotifications = notificationButton();
-		if (turnOnNotifications !== null) header.append(turnOnNotifications);
-	}
-	if (warning) header.append(warning);
+	const progressLine = drawHeader(header, days, today, owner !== null, warning);
 
 	const model: PageModel = {
 		newest: newest,
@@ -279,17 +393,17 @@ function render(
 	const board = createCommentBoard(saved.comments, sender, notice, () =>
 		refreshState(),
 	);
-	let search: Search | null = null;
+	let searching: ReturnType<typeof startSearch> | null = null;
 	let feedViewNow: FeedView = "papers";
 	const tagBoard = createTagBoard(saved.tags, sender, notice, () =>
-		search?.refresh(),
+		searching?.search.refresh(),
 	);
 	const feedbackBoard = createFeedbackBoard(saved.feedback, sender, notice);
 	const takeawayBoard = createTakeawayBoard(saved.takeaways, sender, notice);
 	const standoutBoard = createStandoutBoard(saved.standouts, sender, notice);
 	const redraw = () => {
 		for (const showPressed of toggleViews) showPressed();
-		search?.refresh();
+		searching?.search.refresh();
 		if (owner !== null) {
 			if (progressLine !== null)
 				drawProgress(progressLine, newest.entries, readState);
@@ -344,14 +458,13 @@ function render(
 	}
 	const publicMarks = new Set(marked.papers.map((paper) => paper.entry.id));
 	const adHocIds = new Set<string>();
-	let subjectsNow: readonly string[] = [];
 	const dayEntries = (day: Day, typesetting: Typesetting) =>
 		contentsGroups(day.entries)
 			.flatMap((group) => group.entries)
 			.map((entry) => {
 				if (entry.ad_hoc === true) adHocIds.add(entry.id);
 				const article = renderEntry(entry, controls, typesetting);
-				showSubjects(article, subjectsNow);
+				showSubjects(article, searching?.subjects() ?? []);
 				if (owner === null && publicMarks.has(entry.id)) markKicker(article);
 				return article;
 			});
@@ -368,8 +481,8 @@ function render(
 		drawComments: (details) => board.drawIn(details),
 		collectContents: () => tracker.collect(),
 		redraw: redraw,
-		refilter: () => feedFilter.refresh(),
-		filterDay: (pair) => feedFilter.filterDay(pair),
+		refilter: () => searching?.filter.refresh(),
+		filterDay: (pair) => searching?.filter.filterDay(pair),
 	});
 
 	// Rest of the month draws after the first paint
@@ -408,40 +521,26 @@ function render(
 	}
 	const refreshState = createStateRefresh(sender, applyState);
 
-	const selectedRoot = document.getElementById("selected-view");
-	if (selectedRoot === null)
-		throw new Error("index.html has no #selected-view");
-	let notes: Notes | null = null;
-	if (owner !== null) notes = standoutBoard;
-	const selectedView = createSelectedView(selectedRoot, notes);
+	const selected = createSelected(
+		owner !== null,
+		standoutBoard,
+		marked,
+		loadMonth,
+	);
 	if (owner !== null)
 		askBeforeLeaving([
 			board.holdsUnsaved,
 			takeawayBoard.holdsUnsaved,
 			standoutBoard.holdsUnsaved,
-			selectedView.holdsTyped,
+			selected.holdsTyped,
 		]);
-	const reportSelected = (error: unknown) =>
-		console.error("Selected not drawn:", error);
-	let drawing = 0;
-	async function drawSelected() {
-		const drawn = ++drawing;
-		let papers = marked.papers;
-		if (owner !== null)
-			papers = await ownerMarkedPapers(
-				standoutBoard.marks(),
-				marked.index,
-				loadMonth,
-			);
-		if (drawn === drawing) selectedView.draw(papers);
-	}
 	const afterFilter = () => {
 		tracker.update();
 		board.placeAll();
 	};
 	let shownView: View = "papers";
 	standoutBoard.onChange(() => {
-		if (shownView === "selected") drawSelected().catch(reportSelected);
+		if (shownView === "selected") selected.draw();
 	});
 	let logsDrawn = false;
 	const entryOfId = new Map(searchEntries.map((entry) => [entry.id, entry]));
@@ -460,10 +559,10 @@ function render(
 	};
 	const views = createViews(owner !== null, holding, (view) => {
 		shownView = view;
-		if (view === "selected") drawSelected().catch(reportSelected);
+		if (view === "selected") selected.draw();
 		else if (isFeedView(view)) {
 			feedViewNow = view;
-			search?.rescope();
+			searching?.search.rescope();
 			redraw();
 			setContentsCount(view);
 			afterFilter();
@@ -497,22 +596,7 @@ function render(
 		],
 	});
 
-	const searchRoot = document.getElementById("search");
-	if (searchRoot === null) throw new Error("index.html has no #search");
-	searchInBarMenu(searchRoot, contents);
-	let shownNow: ReadonlySet<string> = new Set();
-	const feedFilter = createFeedFilter(
-		{
-			main: main,
-			newest: newest,
-			newestSection: model.newestSection,
-			older: model.olderPairs,
-			contents: contents,
-			onFilter: () => afterFilter(),
-		},
-		() => search?.reset(),
-	);
-	search = createSearch(searchRoot, model.newestDate, {
+	searching = startSearch(main, model, contents, afterFilter, {
 		entries: () => entriesOfView[feedViewNow],
 		marksOf:
 			owner === null
@@ -530,37 +614,15 @@ function render(
 						...notesOfThreads(board.threadsOf(id)),
 					}),
 		loadMonths: loadMonths,
-		onChange: (shown, opensDays, subjects) => {
-			shownNow = shown;
-			const same =
-				subjects.length === subjectsNow.length &&
-				subjects.every((subject, at) => subject === subjectsNow[at]);
-			subjectsNow = subjects;
-			if (!same) showSubjects(main, subjects);
-			feedFilter.show(shown, opensDays);
-		},
 	});
-
-	main.addEventListener("click", (event) => {
-		const button = targetElement(event).closest<HTMLElement>("[data-subject]");
-		const article = button?.closest("article.entry");
-		const subject = button?.dataset.subject;
-		if (article === null || article === undefined || subject === undefined)
-			return;
-		const before = article.getBoundingClientRect().top;
-		search?.focusOn(subject);
-		if (window.matchMedia(PHONE_QUERY).matches) contents.open = true;
-		if (article.closest("[hidden]") !== null) return;
-		const moved = article.getBoundingClientRect().top - before;
-		if (moved !== 0) window.scrollBy(0, moved);
-	});
+	const { search, isShown } = searching;
 
 	async function openHeatmapDay(date: string) {
 		if (shownView === "logs") views.show("papers");
 		const dayShown = searchEntries.some(
-			(entry) => entry.date === date && shownNow.has(entry.id),
+			(entry) => entry.date === date && searching?.isShown(entry.id),
 		);
-		if (!dayShown) search?.showDay(date);
+		if (!dayShown) searching?.search.showDay(date);
 		const pair = model.olderPairs.find((older) => older.day.date === date);
 		if (pair !== undefined) {
 			pair.details.open = true;
@@ -577,8 +639,8 @@ function render(
 	});
 	createPermalinks(model, {
 		loadMonth: loadMonth,
-		isShown: (id) => shownNow.has(id),
-		showDay: (date) => search?.showDay(date),
+		isShown: isShown,
+		showDay: (date) => search.showDay(date),
 		fillMonth: fillMonth,
 		showDayError: showDayError,
 		openComments: board.openComments,
@@ -586,18 +648,7 @@ function render(
 	if (owner !== null) refreshOnReturn(refreshState);
 	startStudy(main, wordsFiles, readSiteFile);
 	redraw();
-	const viewsNav = document.querySelector<HTMLElement>(".views-nav");
-	if (viewsNav === null) throw new Error("index.html has no .views-nav");
-	const barBottom = () => {
-		if (!window.matchMedia(PHONE_QUERY).matches) return 0;
-		return placeLine(phoneBar, viewsNav);
-	};
-	restoreReadingPlace(barBottom, isEntryAddress(location.hash), Date.now());
-	const keepPlace = startSavingPlace(main, barBottom);
-	const refresh = phoneBar.querySelector<HTMLElement>(".phone-bar__refresh");
-	if (refresh === null) throw new Error("index.html has no Refresh button");
-	refresh.append(refreshIcon());
-	refresh.addEventListener("click", () => refreshKeepingPlace(keepPlace));
+	startReadingPlace(main, phoneBar);
 	return {
 		allDrawn: drawLater(days).catch((error) =>
 			console.error("The rest of the month not drawn:", error),
