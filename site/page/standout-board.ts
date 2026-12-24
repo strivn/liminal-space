@@ -109,6 +109,7 @@ export function createStandoutBoard(
 		if (current === undefined || current.date === null) return;
 		if (current.note === note && !warnings.has(id)) return;
 		current.note = note;
+		shelved.delete(id);
 		saving += 1;
 		sender
 			.send("standouts", id, { id: id, note: note })
