@@ -152,7 +152,16 @@ export async function start(): Promise<Drawn> {
 	const failed = () => {
 		removeLoading(main);
 		narrowPage();
-		main.append(status("danger", "Couldn't load digests"));
+		const retry = el(
+			"button",
+			{ type: "button", class: "comment-action" },
+			"Try again",
+		);
+		retry.addEventListener("click", reloadPage);
+		main.append(
+			status("danger", "Couldn't load digests"),
+			el("div", { class: "comment__actions" }, retry),
+		);
 		announce("Couldn't load digests", "quiet", NOTICE_MS);
 	};
 

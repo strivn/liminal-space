@@ -185,7 +185,10 @@ for (const [problem, apply] of BROKEN) {
 		const site = threeMonths();
 		apply(site);
 		await openPage(site);
-		expect(texts("#digests")).toEqual(["Couldn't load digests"]);
+		expect(texts("#digests > *")).toEqual([
+			"Couldn't load digests",
+			"Try again",
+		]);
 		expect(document.getElementById("heatmap")?.children).toHaveLength(0);
 		expect(
 			document

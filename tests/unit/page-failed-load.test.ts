@@ -220,6 +220,20 @@ test("Selected and Logs show when the digests can't be loaded", async () => {
 	);
 });
 
+test("the failed digests have a Try again that reloads", async () => {
+	const site = ownerSite();
+	site.statuses["data/index.json"] = 500;
+	vi.spyOn(console, "error").mockImplementation(() => {});
+	await openPage(site, { owner: true });
+	// jsdom can't reload
+	const reload = vi.fn();
+	vi.stubGlobal("location", { reload: reload });
+	const button = found<HTMLButtonElement>("#digests button");
+	expect(button.textContent).toBe("Try again");
+	button.click();
+	expect(reload).toHaveBeenCalledOnce();
+});
+
 test("Logs asks again on the next visit after a failure", async () => {
 	const site = ownerSite();
 	site.statuses[LOGS] = 500;
