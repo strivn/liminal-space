@@ -1,46 +1,31 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import {
 	type FakeSite,
 	openPage,
+	ownerState,
 	paperEntry,
-	releasePage,
+	settle,
 	siteOf,
+	usePage,
 } from "../support/page-site.ts";
 
 const TODAY = "2026-09-27";
 const NEXT = "2026-09-28";
 const PAPER = "arxiv:2609.00001";
 
-beforeEach(() => {
-	vi.useFakeTimers({ toFake: ["Date"] });
-	// Sunday noon in Jakarta
-	vi.setSystemTime(new Date("2026-09-27T05:00:00Z"));
-});
+usePage();
 
 afterEach(() => {
-	releasePage();
 	Reflect.deleteProperty(document, "visibilityState");
 	Reflect.deleteProperty(navigator, "serviceWorker");
-	sessionStorage.clear();
-	vi.useRealTimers();
-	vi.unstubAllGlobals();
-	vi.restoreAllMocks();
-	history.replaceState(null, "", "/");
-	document.body.replaceChildren();
 });
 
 function ownerSite(comments: Record<string, unknown> = {}): FakeSite {
 	const site = siteOf([
 		{ date: TODAY, entries: [paperEntry("2609.00001", "P1")] },
 	]);
-	site.owner = {
-		read: {},
-		tags: {},
-		comments: comments,
-		feedback: {},
-		takeaways: {},
-	};
+	site.owner = ownerState({ comments: comments });
 	return site;
 }
 
@@ -92,12 +77,10 @@ function turn(state: "hidden" | "visible") {
 	document.dispatchEvent(new Event("visibilitychange"));
 }
 
-const settle = () => new Promise((done) => setTimeout(done, 20));
-
 async function leaveAndReturn() {
 	turn("hidden");
 	turn("visible");
-	await settle();
+	await settle(20);
 }
 
 function button(name: string): HTMLButtonElement {
@@ -225,7 +208,7 @@ test("a tapped reply holds the new day until the next return", async () => {
 	turn("hidden");
 	tap(PAPER);
 	turn("visible");
-	await settle();
+	await settle(20);
 	expect(reload).not.toHaveBeenCalled();
 
 	await leaveAndReturn();
@@ -246,7 +229,7 @@ test("a tapped reply on a paper the page lacks loads the reply's address", async
 
 	tap(UNKNOWN);
 	turn("visible");
-	await settle();
+	await settle(20);
 
 	expect(assign).toHaveBeenCalledExactlyOnceWith(
 		"?comments=open#arxiv%3A2609.00009",
@@ -269,7 +252,7 @@ test("while a comment is being written, that reply is only announced", async () 
 	box.dispatchEvent(new Event("input"));
 
 	tap(UNKNOWN);
-	await settle();
+	await settle(20);
 
 	expect(assign).not.toHaveBeenCalled();
 	expect(document.body.textContent).toContain(
@@ -292,7 +275,7 @@ test("a tapped reply on a paper the page has loads nothing", async () => {
 	const { reload, assign } = standInLocation();
 
 	tap(PAPER);
-	await settle();
+	await settle(20);
 
 	expect(assign).not.toHaveBeenCalled();
 	expect(reload).not.toHaveBeenCalled();
@@ -306,7 +289,7 @@ test("a paper still missing at the reply's address isn't loaded again", async ()
 	const { assign } = standInLocation();
 
 	tap(UNKNOWN);
-	await settle();
+	await settle(20);
 
 	expect(assign).not.toHaveBeenCalled();
 });

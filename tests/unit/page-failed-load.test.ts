@@ -1,49 +1,33 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { expect, test, vi } from "vitest";
 import {
 	type FakeSite,
 	openPage,
+	ownerState,
 	paperEntry,
 	releasePage,
+	settle,
 	siteOf,
 	texts,
+	usePage,
 } from "../support/page-site.ts";
 
-beforeEach(() => {
-	vi.useFakeTimers({ toFake: ["Date"] });
-	// Sunday noon in Jakarta
-	vi.setSystemTime(new Date("2026-09-27T05:00:00Z"));
-});
-
-afterEach(() => {
-	releasePage();
-	sessionStorage.clear();
-	vi.useRealTimers();
-	vi.unstubAllGlobals();
-	vi.restoreAllMocks();
-	history.replaceState(null, "", "/");
-	document.body.replaceChildren();
-});
+usePage();
 
 const TODAY = "2026-09-27";
 const STATE = "api/owner/state";
 const LOGS = "api/owner/logs";
 const FIRST = "arxiv:2609.00001";
-const settle = () => new Promise((done) => setTimeout(done, 0));
 
 function ownerSite(): FakeSite {
 	const site = siteOf([
 		{ date: TODAY, entries: [paperEntry("2609.00001", "P1")] },
 		{ date: "2026-09-26", entries: [paperEntry("2609.00002", "P2")] },
 	]);
-	site.owner = {
+	site.owner = ownerState({
 		read: { [FIRST]: { depth: "abstract", date: TODAY } },
-		tags: {},
-		comments: {},
-		feedback: {},
-		takeaways: {},
 		standouts: { [FIRST]: { date: TODAY, note: "Worth it" } },
-	};
+	});
 	return site;
 }
 

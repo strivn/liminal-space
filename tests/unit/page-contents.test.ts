@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { expect, test, vi } from "vitest";
 import {
 	hashIds,
 	hashTarget,
@@ -14,29 +14,16 @@ import {
 	monthFilesOnly,
 	newsEntry,
 	openPage,
+	ownerState,
 	paperEntry,
 	pickInSearch,
-	releasePage,
+	settle,
 	siteOf,
 	texts,
-	unloadKatex,
+	usePage,
 } from "../support/page-site.ts";
 
-beforeEach(() => {
-	vi.useFakeTimers({ toFake: ["Date"] });
-	// Sunday noon in Jakarta
-	vi.setSystemTime(new Date("2026-09-27T05:00:00Z"));
-});
-
-afterEach(() => {
-	releasePage();
-	vi.useRealTimers();
-	vi.unstubAllGlobals();
-	vi.restoreAllMocks();
-	unloadKatex();
-	history.replaceState(null, "", "/");
-	document.body.replaceChildren();
-});
+usePage();
 
 const TODAY = "2026-09-27";
 const SATURDAY = "2026-09-26";
@@ -85,8 +72,6 @@ const pageDay = (date: string) => {
 	if (day === null) throw new Error(`no day ${date}`);
 	return day;
 };
-// Fires after `open` changes
-const settle = () => new Promise((done) => setTimeout(done, 0));
 
 // Wait for the hashchange
 async function goTo(title: string) {
@@ -665,15 +650,11 @@ test("a day tapped in Contents during a search draws next", async () => {
 	const site = monthFilesOnly(
 		siteOf([{ date: TODAY, entries: papers("2609", 2) }, ...august]),
 	);
-	site.owner = {
-		read: {},
+	site.owner = ownerState({
 		tags: Object.fromEntries(
 			august.map((line) => [line.entries[0]?.id, { toRead: true }]),
 		),
-		comments: {},
-		feedback: {},
-		takeaways: {},
-	};
+	});
 	await openPage(site, { owner: true });
 	const frame = holdFrames();
 	pickInSearch("read", "To read");

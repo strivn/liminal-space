@@ -1,34 +1,23 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { expect, test, vi } from "vitest";
 import { showScoutLogs } from "../../site/page/scout-logs.ts";
 import { openingView } from "../../site/page/selected.ts";
 import {
 	type FakeSite,
 	openPage,
+	ownerState,
 	paperEntry,
 	releasePage,
+	settle,
 	siteOf,
 	texts,
+	usePage,
 } from "../support/page-site.ts";
 
-beforeEach(() => {
-	vi.useFakeTimers({ toFake: ["Date"] });
-	// Sunday noon in Jakarta
-	vi.setSystemTime(new Date("2026-09-27T05:00:00Z"));
-});
-
-afterEach(() => {
-	releasePage();
-	vi.useRealTimers();
-	vi.unstubAllGlobals();
-	vi.restoreAllMocks();
-	history.replaceState(null, "", "/");
-	document.body.replaceChildren();
-});
+usePage();
 
 const TODAY = "2026-09-27";
 const LOGS = "api/owner/logs";
-const settle = () => new Promise((done) => setTimeout(done, 0));
 
 function run(id: string, date: string, log: string) {
 	return { id: id, date: date, log: log, updated: `${date}T05:00:00.000Z` };
@@ -38,14 +27,7 @@ function ownerSite(): FakeSite {
 	const site = siteOf([
 		{ date: TODAY, entries: [paperEntry("2609.00001", "P1")] },
 	]);
-	site.owner = {
-		read: {},
-		tags: {},
-		comments: {},
-		feedback: {},
-		takeaways: {},
-		standouts: {},
-	};
+	site.owner = ownerState({ standouts: {} });
 	site.files[LOGS] = {
 		logs: [run("a", TODAY, "Scout run done: 8 papers")],
 	};

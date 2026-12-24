@@ -3,9 +3,11 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
 	type FakeSite,
 	openPage,
+	ownerState,
 	paperEntry,
-	releasePage,
+	settle,
 	siteOf,
+	usePage,
 } from "../support/page-site.ts";
 
 const TODAY = "2026-09-27";
@@ -15,10 +17,9 @@ const REPLY = "It holds for the small models.";
 
 let container: EventTarget;
 
+usePage();
+
 beforeEach(() => {
-	vi.useFakeTimers({ toFake: ["Date"] });
-	// Sunday noon in Jakarta
-	vi.setSystemTime(new Date("2026-09-27T05:00:00Z"));
 	container = new EventTarget();
 	Object.defineProperty(navigator, "serviceWorker", {
 		value: container,
@@ -27,14 +28,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-	releasePage();
-	sessionStorage.clear();
 	Reflect.deleteProperty(navigator, "serviceWorker");
-	vi.useRealTimers();
-	vi.unstubAllGlobals();
-	vi.restoreAllMocks();
-	history.replaceState(null, "", "/");
-	document.body.replaceChildren();
 });
 
 function ownerSite(): FakeSite {
@@ -44,13 +38,7 @@ function ownerSite(): FakeSite {
 			entries: [paperEntry("2609.00001", "P1"), paperEntry("2609.00002", "P2")],
 		},
 	]);
-	site.owner = {
-		read: {},
-		tags: {},
-		comments: {},
-		feedback: {},
-		takeaways: {},
-	};
+	site.owner = ownerState();
 	return site;
 }
 
@@ -89,7 +77,6 @@ const request = { kind: "open-thread", entryId: ANSWERED };
 const panel = () => document.querySelector<HTMLDialogElement>("dialog[open]");
 const stateReads = (site: FakeSite) =>
 	site.requested.filter((path) => path === "api/owner/state").length;
-const settle = () => new Promise((done) => setTimeout(done, 20));
 
 function commentButton(id: string): HTMLButtonElement {
 	const found = document
@@ -167,7 +154,7 @@ describe("a tapped reply notification", () => {
 		answer(site);
 
 		receive(data, source);
-		await settle();
+		await settle(20);
 
 		expect(stateReads(site)).toBe(1);
 		expect(panel()).toBeNull();

@@ -1,34 +1,24 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 import {
 	type FakeSite,
 	openPage,
+	ownerState,
 	paperEntry,
-	releasePage,
+	settle,
 	siteOf,
+	usePage,
 } from "../support/page-site.ts";
 
-beforeEach(() => {
-	vi.useFakeTimers({ toFake: ["Date"] });
-	// Sunday noon in Jakarta
-	vi.setSystemTime(new Date("2026-09-27T05:00:00Z"));
-	vi.spyOn(window, "confirm").mockReturnValue(true);
-});
+usePage();
 
-afterEach(() => {
-	releasePage();
-	sessionStorage.clear();
-	vi.useRealTimers();
-	vi.unstubAllGlobals();
-	vi.restoreAllMocks();
-	history.replaceState(null, "", "/");
-	document.body.replaceChildren();
+beforeEach(() => {
+	vi.spyOn(window, "confirm").mockReturnValue(true);
 });
 
 const ENTRY = "arxiv:2609.00001";
 const COMMENTS = "api/owner/comments";
 const QUESTION = "@Claude why?";
-const settle = () => new Promise((done) => setTimeout(done, 20));
 
 const comment = (id: string, text: string, author = "owner") => ({
 	id: id,
@@ -49,13 +39,9 @@ function ownerSite(...threads: object[]): FakeSite {
 	const site = siteOf([
 		{ date: "2026-09-27", entries: [paperEntry("2609.00001", "P1")] },
 	]);
-	site.owner = {
-		read: {},
-		tags: {},
+	site.owner = ownerState({
 		comments: threads.length > 0 ? { [ENTRY]: threads } : {},
-		feedback: {},
-		takeaways: {},
-	};
+	});
 	return site;
 }
 
@@ -97,7 +83,7 @@ function reply(text: string) {
 
 async function readAgain() {
 	document.dispatchEvent(new Event("visibilitychange"));
-	await settle();
+	await settle(20);
 }
 
 test("asking Claude with an ended sign-in says so and offers Reload", async () => {

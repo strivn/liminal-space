@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { expect, test, vi } from "vitest";
 import { itemCount, shortDayLabel } from "../../site/page/days.ts";
 import { createMonths, type MonthsDeps } from "../../site/page/months.ts";
 import type { PageModel } from "../../site/page/page-model.ts";
@@ -11,28 +11,17 @@ import {
 	monthFilesOnly,
 	newsEntry,
 	openPage,
+	ownerState,
 	paperEntry,
 	pickInSearch,
-	releasePage,
+	settle,
 	shownTitles,
 	siteOf,
 	texts,
-	unloadKatex,
+	usePage,
 } from "../support/page-site.ts";
 
-beforeEach(() => {
-	vi.useFakeTimers({ toFake: ["Date"] });
-	vi.setSystemTime(new Date("2026-10-16T05:00:00Z"));
-});
-
-afterEach(() => {
-	releasePage();
-	vi.useRealTimers();
-	vi.unstubAllGlobals();
-	vi.restoreAllMocks();
-	unloadKatex();
-	document.body.replaceChildren();
-});
+usePage("2026-10-16T05:00:00Z");
 
 // These tests load month files
 const monthSite = (lines: Parameters<typeof siteOf>[0]) =>
@@ -75,7 +64,7 @@ async function unfold(date: string) {
 
 async function fold(date: string) {
 	dayDetails(date).open = false;
-	await new Promise((done) => setTimeout(done, 0));
+	await settle();
 }
 
 test("opening the page requests the index and the newest month, and no other month file", async () => {
@@ -345,13 +334,7 @@ test("opening the page draws the newest 3 days first, and the rest of the newest
 
 test("Contents and the heatmap list every day of the month before all of them are drawn", async () => {
 	const site = monthSite(SIX_DAYS);
-	site.owner = {
-		read: {},
-		tags: {},
-		comments: {},
-		feedback: {},
-		takeaways: {},
-	};
+	site.owner = ownerState();
 	await openPage(site, { owner: true, firstPaint: true });
 	expect(drawnDates()).toEqual(SIX_DATES.slice(0, 3));
 	expect(texts(".contents__day")).toEqual(
@@ -426,13 +409,7 @@ const SEP_D = paperEntry("2609.00004", "September paper D");
 const AUG_B = paperEntry("2608.00002", "August paper B");
 
 async function ownerPage(site: FakeSite, tags: Record<string, unknown> = {}) {
-	site.owner = {
-		read: {},
-		tags: tags,
-		comments: {},
-		feedback: {},
-		takeaways: {},
-	};
+	site.owner = ownerState({ tags: tags });
 	await openPage(site, { owner: true });
 }
 
@@ -599,16 +576,12 @@ test("opening one older day draws only that day", async () => {
 
 test("the shelf still draws a whole month", async () => {
 	const site = threeMonths();
-	site.owner = {
+	site.owner = ownerState({
 		read: {
 			[SEP_B.id]: { depth: "abstract", date: "2026-10-01" },
 			[AUG.id]: { depth: "abstract", date: "2026-10-01" },
 		},
-		tags: {},
-		comments: {},
-		feedback: {},
-		takeaways: {},
-	};
+	});
 	await openPage(site, { owner: true });
 	document.querySelector<HTMLButtonElement>(".shelf__title")?.click();
 	await vi.waitFor(() =>
