@@ -59,6 +59,45 @@ function ownerSite(...threads: object[]): FakeSite {
 
 const column = () =>
 	document.querySelector(".entry__comments")?.textContent ?? "";
+const button = (name: string, at = 0) => {
+	const found = [
+		...document.querySelectorAll<HTMLButtonElement>(".entry__comments button"),
+	].filter((one) => one.textContent === name)[at];
+	if (found === undefined) throw new Error(`no ${name} button`);
+	return found;
+};
+
+function write(text: string) {
+	const box = document.querySelector<HTMLTextAreaElement>(
+		".comment-editor textarea",
+	);
+	if (box === null) throw new Error("no comment box");
+	box.value = text;
+	box.dispatchEvent(new Event("input"));
+	box.closest("form")?.requestSubmit();
+}
+
+function newComment(text: string) {
+	document
+		.querySelector<HTMLButtonElement>('button[aria-label="Comment"]')
+		?.click();
+	write(text);
+}
+
+test("asking Claude with an ended sign-in says so and offers Reload", async () => {
+	const site = ownerSite();
+	site.statuses["api/owner/ask"] = 403;
+	await openPage(site, { owner: true });
+	newComment(QUESTION);
+	await vi.waitFor(() =>
+		expect(column()).toContain("Not asked: your sign-in ended"),
+	);
+	expect(column()).not.toContain("Claude couldn't answer.");
+	button("Reload");
+	expect(document.querySelector(".notice")?.textContent).toContain(
+		"Not asked: your sign-in ended",
+	);
+});
 
 test.each([
 	["no reply follows the question", [comment("c2", "Thanks")], true],

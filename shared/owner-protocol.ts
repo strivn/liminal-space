@@ -98,14 +98,17 @@ export type CommentAuthor = "owner" | "claude";
 
 export type AskRefusal = "notSetUp" | "budget" | "failed";
 
-export const ASK_MESSAGES: Record<AskRefusal | "answering" | "broke", string> =
-	{
-		answering: "Claude is answering…",
-		broke: "The connection broke.",
-		notSetUp: "Claude isn't set up on this site.",
-		budget: "Claude's budget for this month is used up.",
-		failed: "Claude couldn't answer.",
-	};
+export const ASK_MESSAGES: Record<
+	AskRefusal | "answering" | "broke" | "signedOut",
+	string
+> = {
+	answering: "Claude is answering…",
+	broke: "The connection broke.",
+	notSetUp: "Claude isn't set up on this site.",
+	budget: "Claude's budget for this month is used up.",
+	failed: "Claude couldn't answer.",
+	signedOut: "Not asked: your sign-in ended",
+};
 
 export function mentionsClaude(text: string): boolean {
 	return CLAUDE_MENTION.test(text);

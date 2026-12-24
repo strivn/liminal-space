@@ -97,7 +97,7 @@ export type Ask =
 	| { kind: "answering"; text: string; done: boolean }
 	// The site may still answer
 	| { kind: "awaiting"; text: string; broke: boolean }
-	| { kind: "refused"; refusal: AskRefusal; text?: string };
+	| { kind: "refused"; refusal: AskRefusal | "signedOut"; text?: string };
 export type CommentStore = {
 	memory: AllComments;
 	warnings: Map<string, CommentWarning>; // by comment id

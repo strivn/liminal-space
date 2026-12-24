@@ -5,7 +5,7 @@ import { askClaude } from "../claude-ask.ts";
 import type { Ask, CommentStore } from "../comment-board.ts";
 import { usableThreads } from "../comments.ts";
 import { el, status } from "../dom.ts";
-import { loadOwnerState } from "../owner.ts";
+import { loadOwnerState, reloadButton } from "../owner.ts";
 import type { AllComments, Thread } from "../types.ts";
 import { linkAddresses, typeset } from "../typeset.ts";
 import { foldButton } from "./cards.ts";
@@ -67,6 +67,7 @@ export function createAsks(needs: AsksNeeds): {
 			} else {
 				store.asks.set(threadId, { kind: "refused", refusal: refusal });
 			}
+			if (refusal === "signedOut") notice(ASK_MESSAGES.signedOut);
 			drawEntry(entryId);
 			watch();
 			return;
@@ -199,6 +200,8 @@ export function createAsks(needs: AsksNeeds): {
 				retry.addEventListener("click", () => retryAsk(entryId, threadId));
 				node.append(el("div", { class: "comment__actions" }, retry));
 			}
+			if (ask.refusal === "signedOut")
+				node.append(el("div", { class: "comment__actions" }, reloadButton()));
 			return;
 		}
 		if (ask.kind === "awaiting" && ask.broke) {
