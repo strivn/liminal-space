@@ -98,8 +98,15 @@ export function announce(
 	if (look === "notice") holder.replaceChildren(status("warning", message));
 	else holder.replaceChildren(message);
 	window.clearTimeout(clearTimer);
-	clearTimer = window.setTimeout(() => {
-		holder.replaceChildren();
-		written = "";
-	}, ms);
+	clearTimer = window.setTimeout(clearRegion, ms);
+}
+
+function clearRegion(): void {
+	region?.replaceChildren();
+	written = "";
+}
+
+// Only while it still shows
+export function withdraw(text: string): void {
+	if (written.trimEnd() === text) clearRegion();
 }

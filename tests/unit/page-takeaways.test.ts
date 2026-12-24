@@ -460,3 +460,47 @@ test('the new takeaway form shows a visible label above each box, "Takeaway" and
 		expect(box.hasAttribute("aria-label")).toBe(false);
 	}
 });
+
+const noticeText = () =>
+	(document.querySelector(".notice")?.textContent ?? "").trim();
+const leaving = () => {
+	const event = new Event("beforeunload", { cancelable: true });
+	window.dispatchEvent(event);
+	return event.defaultPrevented;
+};
+const retry = () =>
+	[...panel().querySelectorAll<HTMLButtonElement>(".comment-action")].find(
+		(one) => one.textContent === "Retry",
+	);
+
+test("a takeaway that fails to save says Not saved on the page too, and Retry sends the same words and clears both", async () => {
+	const site = await ownerWith();
+	site.statuses["api/owner/takeaways"] = 500;
+	button().click();
+	typed("Takeaway", "Monitorability is fragile");
+	save().click();
+	await vi.waitFor(() => expect(noticeText()).toContain("Not saved"));
+	delete site.statuses["api/owner/takeaways"];
+	retry()?.click();
+	await vi.waitFor(() => expect(noticeText()).toBe(""));
+	expect(retry()).toBeUndefined();
+	expect(cards()[0]?.warning).toBeUndefined();
+	expect(posts(site)).toHaveLength(2);
+	expect(posts(site)[1]).toEqual(posts(site)[0]);
+});
+
+test("leaving asks first while a takeaway is half written or unsaved, and not once it is saved", async () => {
+	const site = await ownerWith();
+	site.statuses["api/owner/takeaways"] = 500;
+	button().click();
+	expect(leaving()).toBe(false);
+	typed("Takeaway", "Monitorability is fragile");
+	expect(leaving()).toBe(true);
+	save().click();
+	expect(leaving()).toBe(true);
+	await vi.waitFor(() => expect(retry()).toBeDefined());
+	expect(leaving()).toBe(true);
+	delete site.statuses["api/owner/takeaways"];
+	retry()?.click();
+	await vi.waitFor(() => expect(leaving()).toBe(false));
+});

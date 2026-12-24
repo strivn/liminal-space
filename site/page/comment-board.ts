@@ -29,7 +29,7 @@ import {
 	threadPlace,
 	usableThreads,
 } from "./comments.ts";
-import { el } from "./dom.ts";
+import { el, withdraw } from "./dom.ts";
 import { railButton } from "./icons.ts";
 import { type Sender, UNREACHABLE } from "./owner.ts";
 import { PHONE_QUERY } from "./phone.ts";
@@ -81,6 +81,7 @@ export type CommentBoard = {
 	placeAll: () => void;
 	drawIn: (container: Element) => void;
 	replace: (fresh: AllComments) => void;
+	holdsUnsaved: () => boolean;
 	threadsOf: (entryId: string) => Thread[];
 	sheet: HTMLDialogElement;
 	sheetHandle: HTMLElement;
@@ -131,6 +132,7 @@ export function createCommentBoard(
 		openThreads: new Set(),
 	};
 	let lastDraftView: CommentView | null = null;
+	let sending = 0; // unanswered comment saves
 
 	let panelView: CommentView | null = null;
 	const panel = createPanel({
@@ -182,6 +184,7 @@ export function createCommentBoard(
 		articleOf: articleOf,
 		drawView: drawView,
 		replyBox: replyBox,
+		retrySave: retrySave,
 	});
 
 	function viewOf(node: Element) {
@@ -201,6 +204,32 @@ export function createCommentBoard(
 		return warning !== undefined && warning.text.startsWith("Not saved");
 	}
 
+	function anyUnsaved() {
+		return [...store.warnings.keys()].some(unsaved);
+	}
+
+	function halfWritten(view: CommentView) {
+		const draft = view.draft;
+		if (draft === null || draft.text.trim() === "") return false;
+		if (draft.kind !== "edit") return true;
+		const thread = findThread(store.memory, view.entry.id, draft.threadId);
+		const edited = thread?.comments.find(
+			(each) => isJsonObject(each) && each.id === draft.commentId,
+		);
+		return !isJsonObject(edited) || edited.text !== draft.text;
+	}
+
+	function holdsUnsaved() {
+		return (
+			sending > 0 || anyUnsaved() || [...store.views.values()].some(halfWritten)
+		);
+	}
+
+	function retrySave(entryId: string, threadId: string, commentId: string) {
+		commitSave(entryId, threadId, commentId, () => {});
+		drawEntry(entryId);
+	}
+
 	function commitSave(
 		entryId: string,
 		threadId: string,
@@ -208,6 +237,7 @@ export function createCommentBoard(
 		change: (all: AllComments) => void,
 	) {
 		change(store.memory);
+		let resent = unsaved(commentId);
 		store.warnings.delete(commentId);
 		store.openThreads.add(threadId);
 		const thread = findThread(store.memory, entryId, threadId);
@@ -247,9 +277,11 @@ export function createCommentBoard(
 			save: save,
 			delete: [],
 		};
+		sending += 1;
 		sender
 			.send("comments", entryId, body)
 			.then((saved) => {
+				sending -= 1;
 				if (saved) {
 					// Redraw only after a warning
 					let clearedWarning = false;
@@ -257,6 +289,8 @@ export function createCommentBoard(
 						if (store.warnings.delete(id)) clearedWarning = true;
 					}
 					if (clearedWarning) drawEntry(entryId);
+					resent ||= clearedWarning;
+					if (resent && !anyUnsaved()) withdraw(`Not saved: ${UNREACHABLE}`);
 					if (asking) {
 						askAbout(entryId, threadId).catch((error) =>
 							console.error("Claude's answer not drawn:", error),
@@ -270,6 +304,7 @@ export function createCommentBoard(
 					entryId: entryId,
 				});
 				drawEntry(entryId);
+				notice(`Not saved: ${UNREACHABLE}`);
 			})
 			.catch((error) => console.error("A comment change not drawn:", error));
 	}
@@ -853,6 +888,7 @@ export function createCommentBoard(
 		placeAll: placeAll,
 		drawIn: drawIn,
 		replace: replace,
+		holdsUnsaved: holdsUnsaved,
 		threadsOf: (entryId) => usableThreads(store.memory[entryId]),
 		sheet: panel.dialog,
 		sheetHandle: panel.handle,

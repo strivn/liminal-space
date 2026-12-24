@@ -182,6 +182,28 @@ When("comments {string} on it", async ({ world, browser }, text: string) => {
 	await saveComment(page, text);
 });
 
+Given("the site can't save comments", ({ world }) => {
+	world.brokenSaves.add("comments");
+});
+
+When("the site can save comments again", ({ world }) => {
+	world.brokenSaves.delete("comments");
+});
+
+When(
+	"the owner opens the paper's comments and presses Retry",
+	async ({ world, browser }) => {
+		const page = await pageOf(world, browser, "owner");
+		await entryOf(page, currentPaper(world)).locator(".comment-count").click();
+		const retry = commentPanel(page).getByRole("button", { name: "Retry" });
+		const answered = answerTo(page, "comments");
+		await retry.click();
+		await answered;
+		await expect(retry).toHaveCount(0);
+		await page.keyboard.press("Escape");
+	},
+);
+
 When(
 	"highlights the first sentence of its abstract",
 	async ({ world, browser }) => {

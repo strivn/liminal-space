@@ -167,6 +167,12 @@ export function createStateRefresh(
 	return refreshState;
 }
 
+export function askBeforeLeaving(holdsUnsaved: (() => boolean)[]): void {
+	window.addEventListener("beforeunload", (event) => {
+		if (holdsUnsaved.some((holds) => holds())) event.preventDefault();
+	});
+}
+
 export function refreshOnReturn(refreshState: () => Promise<boolean>): void {
 	document.addEventListener("visibilitychange", () => {
 		if (document.visibilityState !== "visible") return;

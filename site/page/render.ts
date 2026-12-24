@@ -42,6 +42,7 @@ import { createMonths, FIRST_DAYS, skippedWarning } from "./months.ts";
 import { notificationButton, showBadge, unreadToday } from "./notifications.ts";
 import { showSubjects } from "./openalex-lines.ts";
 import {
+	askBeforeLeaving,
 	createSender,
 	createStateRefresh,
 	loadOwnerState,
@@ -284,8 +285,10 @@ function render(
 		search?.refresh(),
 	);
 	const feedbackBoard = createFeedbackBoard(saved.feedback, sender, notice);
-	const takeawayBoard = createTakeawayBoard(saved.takeaways, sender);
+	const takeawayBoard = createTakeawayBoard(saved.takeaways, sender, notice);
 	const standoutBoard = createStandoutBoard(saved.standouts, sender, notice);
+	if (owner !== null)
+		askBeforeLeaving([board.holdsUnsaved, takeawayBoard.holdsUnsaved]);
 	const redraw = () => {
 		for (const showPressed of toggleViews) showPressed();
 		search?.refresh();
