@@ -51,7 +51,9 @@ import { createFeedbackBoard } from "./feedback-board.ts";
 import { refreshIcon } from "./icons.ts";
 import { createMonths, skippedWarning } from "./months.ts";
 import {
+	listenForThreadRequests,
 	notificationButton,
+	onThreadRequest,
 	showBadge,
 	switchComes,
 	unreadToday,
@@ -161,11 +163,14 @@ export async function start(): Promise<Drawn> {
 	// Status region comes first
 	startStatusRegion();
 	const setRefresh = startRefresh();
-	// Room before any list draws
-	if (isOwnerPage() && switchComes())
-		document
-			.getElementById("freshness")
-			?.classList.add("masthead__meta--switch");
+	if (isOwnerPage()) {
+		listenForThreadRequests();
+		// Room before any list draws
+		if (switchComes())
+			document
+				.getElementById("freshness")
+				?.classList.add("masthead__meta--switch");
+	}
 	try {
 		return await drawFromData(main, failed, setRefresh);
 	} finally {
@@ -774,15 +779,27 @@ function render(
 		highlight: board.highlightSelection,
 		comment: board.commentOnSelection,
 	});
-	createPermalinks(model, {
+	const permalinks = createPermalinks(model, {
 		loadMonth: loadMonth,
 		isShown: isShown,
 		showDay: (date) => search.showDay(date),
 		fillMonth: fillMonth,
 		showDayError: showDayError,
 		openComments: board.openComments,
-	}).start();
-	if (owner !== null) refreshOnReturn(refreshState);
+	});
+	permalinks.start();
+	if (owner !== null) {
+		refreshOnReturn(refreshState);
+		const openReplied = async (entryId: string) => {
+			try {
+				await refreshState();
+			} catch (error) {
+				console.error("The saved state not shown:", error);
+			}
+			permalinks.openThread(entryId);
+		};
+		onThreadRequest((entryId) => void openReplied(entryId));
+	}
 	startStudy(main, wordsFiles, readSiteFile);
 	redraw();
 	startReadingPlace(main, setRefresh);

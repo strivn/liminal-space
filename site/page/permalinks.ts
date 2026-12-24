@@ -69,5 +69,18 @@ export function createPermalinks(model: PageModel, deps: PermalinkDeps) {
 		window.addEventListener("hashchange", followPermalink);
 	}
 
-	return { followPermalink: followPermalink, start: start };
+	// As the reply's address would
+	function openThread(entryId: string) {
+		const params = new URLSearchParams(location.search);
+		params.set(COMMENTS_PARAM, COMMENTS_OPEN);
+		history.replaceState(null, "", `${location.pathname}?${params}`);
+		// Without the hash, this changes it
+		location.replace(`#${encodeURIComponent(entryId)}`);
+	}
+
+	return {
+		followPermalink: followPermalink,
+		start: start,
+		openThread: openThread,
+	};
 }

@@ -1,5 +1,8 @@
 import { isJsonObject } from "../../shared/narrow.ts";
-import { SERVICE_WORKER_POLICY } from "../../shared/notify-protocol.ts";
+import {
+	SERVICE_WORKER_POLICY,
+	threadRequestOf,
+} from "../../shared/notify-protocol.ts";
 import type { PushRemoval } from "../../shared/owner-protocol.ts";
 import { el } from "./dom.ts";
 import {
@@ -207,6 +210,37 @@ export function notificationButton(): HTMLButtonElement | null {
 		void readState();
 	}
 	return button;
+}
+
+let askedThread: string | null = null;
+let showThread: ((entryId: string) => void) | null = null;
+
+function fromOwnWorker(source: MessageEventSource | null): boolean {
+	return (
+		source !== null &&
+		"scriptURL" in source &&
+		source.scriptURL === new URL(SERVICE_WORKER, location.href).href
+	);
+}
+
+// Before load: queued messages arrive
+export function listenForThreadRequests(): void {
+	askedThread = null;
+	showThread = null;
+	if (!("serviceWorker" in navigator)) return;
+	navigator.serviceWorker.addEventListener("message", (event) => {
+		if (!fromOwnWorker(event.source)) return;
+		const request = threadRequestOf(event.data);
+		if (request === null) return;
+		if (showThread === null) askedThread = request.entryId;
+		else showThread(request.entryId);
+	});
+}
+
+export function onThreadRequest(show: (entryId: string) => void): void {
+	showThread = show;
+	if (askedThread !== null) show(askedThread);
+	askedThread = null;
 }
 
 export function unreadToday(
