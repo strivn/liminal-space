@@ -747,6 +747,48 @@ describe("the answer", () => {
 		assert.equal(reply?.text, PIECES.join(""));
 	});
 
+	test("a reply that arrives after a second question is saved under its own question and does not answer the second", async () => {
+		await seedQuestion("t1");
+		const gate = makeGate(1);
+		standIn({ kind: "text", pieces: PIECES, gate: gate });
+		const response = await openAsk(worker.cloud, {
+			entryId: ENTRY,
+			threadId: "t1",
+		});
+		const saved = await postToSite(worker.cloud, COMMENTS_PATH, {
+			entryId: ENTRY,
+			thread: {
+				id: "t1",
+				field: "abstract",
+				passage: PASSAGE,
+				occurrence: 1,
+			},
+			save: [{ ...commentBody("q2"), text: "@Claude and section 3?" }],
+			delete: [],
+		});
+		assert.equal(saved.status, 200, saved.body);
+		gate.release();
+		await readAll(response);
+		await vi.waitFor(async () => {
+			assert.equal((await storedComments("t1")).length, 3);
+		});
+		const threads = (await readSiteState(worker.cloud)).comments[ENTRY] || [];
+		assert.deepEqual(
+			threads[0]?.comments.map((each) => each.text),
+			[QUESTION, PIECES.join(""), "@Claude and section 3?"],
+		);
+
+		worker.cloud.anthropicRequests.length = 0;
+		standIn({ kind: "text", pieces: ["Section 3."], gate: null });
+		const second = await ask("t1");
+		assert.equal(second.status, 200, second.body);
+		assert.ok(
+			questionText(sentBody())
+				.trimEnd()
+				.endsWith("Reader: @Claude and section 3?"),
+		);
+	});
+
 	test("an answer that fails or is refused saves no comment and tells the page it failed", async () => {
 		const failures: [string, AnthropicAnswer][] = [
 			[
