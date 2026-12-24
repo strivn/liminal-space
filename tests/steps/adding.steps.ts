@@ -7,15 +7,12 @@ import { runScript, Then, When, type World } from "./world.ts";
 
 const answers = new WeakMap<World, string>();
 
-When("Claude adds it through the connector", async ({ world }) => {
+async function callConnector(world: World, name: string, args: object) {
 	const call = {
 		jsonrpc: "2.0",
 		id: 1,
 		method: "tools/call",
-		params: {
-			name: "add_papers",
-			arguments: { ids: [arxivStandIn(world).id] },
-		},
+		params: { name: name, arguments: args },
 	};
 	const answer = await sendToWorker(
 		world.cloud,
@@ -30,7 +27,25 @@ When("Claude adds it through the connector", async ({ world }) => {
 	expect(answer.status, answer.body).toBe(200);
 	const text = JSON.parse(answer.body).result?.content?.[0]?.text;
 	expect(typeof text, answer.body).toBe("string");
-	answers.set(world, text);
+	return String(text);
+}
+
+When(
+	/^Claude adds (?:it|that id) through the connector$/,
+	async ({ world }) => {
+		const ids = [arxivStandIn(world).id];
+		answers.set(world, await callConnector(world, "add_papers", { ids: ids }));
+	},
+);
+
+When("the owner asks Claude what happened", async ({ world }) => {
+	answers.set(world, await callConnector(world, "get_add_results", {}));
+});
+
+Then("Claude is told that the paper wasn't added, and why", ({ world }) => {
+	expect(answers.get(world)).toContain(
+		`${arxivStandIn(world).id}: not added: not found on arXiv`,
+	);
 });
 
 Then(

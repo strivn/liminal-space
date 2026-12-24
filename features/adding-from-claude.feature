@@ -9,7 +9,6 @@ Feature: Adding a paper from Claude
     Then the public page shows "Attention Is All You Need" under today
     And the owner's page shows "Attention Is All You Need" under today
 
-  @skip
   Scenario: Claude can tell the owner why a paper wasn't added
     Given arXiv has no paper with the id "2612.99999"
     When Claude adds that id through the connector
