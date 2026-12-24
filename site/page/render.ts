@@ -367,18 +367,18 @@ function startSearch(
 			contents: contents,
 			onFilter: onFilter,
 		},
-		() => search.reset(),
+		{ reset: () => search.reset(), anyTime: () => search.showAnyTime() },
 	);
 	const search = createSearch(root, model.newestDate, {
 		...deps,
-		onChange: (shown, opensDays, subjects) => {
+		onChange: (shown, opensDays, subjects, atStart) => {
 			shownNow = shown;
 			const same =
 				subjects.length === subjectsNow.length &&
 				subjects.every((subject, at) => subject === subjectsNow[at]);
 			subjectsNow = subjects;
 			if (!same) showSubjects(main, subjects);
-			filter.show(shown, opensDays);
+			filter.show(shown, opensDays, atStart);
 		},
 	});
 
