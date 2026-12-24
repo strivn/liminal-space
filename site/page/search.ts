@@ -152,7 +152,7 @@ export type SearchDeps = {
 	entries: () => SearchEntry[];
 	marksOf: ((id: string) => EntryMarks) | null;
 	loadMonths: (months: string[], wanted: ReadonlySet<string>) => Promise<void>;
-	// Topics and venues not here yet
+	// Topics, venues still loading
 	loading: () => boolean;
 	onChange: (
 		shown: Set<string>,

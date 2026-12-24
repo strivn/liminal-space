@@ -30,7 +30,7 @@ const MAX_PAGE_TOKENS = 50_000;
 const MAX_RESUMES = 2;
 // Headers, or silence mid-stream
 const REQUEST_TIMEOUT_MS = 120_000;
-// How long an answer is awaited
+// Longest wait for an answer
 export const ANSWER_WAIT_MS = REQUEST_TIMEOUT_MS + 30_000;
 const FALLBACK_BETA = "server-side-fallback-2026-07-01";
 

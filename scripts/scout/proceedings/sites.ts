@@ -260,7 +260,7 @@ function bareDoi(value: string) {
 	return value.replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, "");
 }
 
-// The PDF a page's tags name
+// PDF from the page's tags
 export function citationPdf(tags: [string, string][], pageUrl: string) {
 	const pdf = firstMeta(tags, ["citation_pdf_url", "bepress_citation_pdf_url"]);
 	return pdf === null ? null : citationUrl(pdf, pageUrl);

@@ -12,7 +12,7 @@ type FilterLayout = {
 	onFilter: () => void;
 };
 
-// Ways out of an empty list
+// Ways out of empty lists
 type WayOut = { reset: () => void; anyTime: () => void };
 
 export function createFeedFilter(layout: FilterLayout, wayOut: WayOut) {
@@ -129,7 +129,7 @@ export function createFeedFilter(layout: FilterLayout, wayOut: WayOut) {
 			const act = atStartNow ? wayOut.anyTime : wayOut.reset;
 			button.addEventListener("click", () => {
 				act();
-				// A new button, else the list
+				// New button, else the list
 				(emptyNote?.querySelector("button") ?? layout.main).focus();
 			});
 			emptyNote = el(

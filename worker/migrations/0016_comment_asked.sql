@@ -1,2 +1,2 @@
--- When a question went to Claude
+-- When Claude was asked
 ALTER TABLE comments ADD COLUMN asked TEXT;

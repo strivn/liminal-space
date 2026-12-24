@@ -74,7 +74,7 @@ export function createPermalinks(model: PageModel, deps: PermalinkDeps) {
 		const params = new URLSearchParams(location.search);
 		params.set(COMMENTS_PARAM, COMMENTS_OPEN);
 		history.replaceState(null, "", `${location.pathname}?${params}`);
-		// Without the hash, this changes it
+		// No hash yet: changes it
 		location.replace(`#${encodeURIComponent(entryId)}`);
 	}
 
