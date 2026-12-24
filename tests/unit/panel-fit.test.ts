@@ -64,6 +64,16 @@ test("closing the side panel puts the reading column back where it was", () => {
 	expect(root().getPropertyValue("--panel-narrow")).toBe("");
 });
 
+test("an open side panel moves the reading column again when the window is resized", () => {
+	const panel = openPanel(false);
+	const main = document.querySelector("main") as HTMLElement;
+	main.getBoundingClientRect = () => new DOMRect(116, 0, 768, 800);
+	panel.dialog.getBoundingClientRect = () => new DOMRect(640, 0, 360, 800);
+	window.dispatchEvent(new Event("resize"));
+	expect(root().getPropertyValue("--panel-shift")).toBe("100px");
+	expect(root().getPropertyValue("--panel-narrow")).toBe("160px");
+});
+
 test("a side panel opened as a phone sheet moves and narrows nothing", () => {
 	openPanel(true);
 	expect(root().getPropertyValue("--panel-shift")).toBe("");
