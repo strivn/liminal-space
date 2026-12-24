@@ -5,6 +5,7 @@ import {
 	createStateRefresh,
 	loadOwnerState,
 	refreshOnReturn,
+	UNREACHABLE,
 } from "../../site/page/owner.ts";
 
 type Asked = { url: string; init: RequestInit | undefined };
@@ -123,7 +124,7 @@ test("changes to one entry are sent in the order made: the second waits for the 
 	expect(asked).toHaveLength(2);
 	expect(JSON.parse(String(asked[1]?.init?.body))).toEqual({ depth: "paper" });
 	waiting[1]?.(200);
-	expect(await second).toBe(true);
+	expect(await second).toBeNull();
 });
 
 test("changes to different entries don't wait for each other", async () => {
@@ -147,17 +148,17 @@ test("a change is pending until the site answers it, and only on the route it wa
 	expect(sender.pending("read", "arxiv:2601.00001")).toBe(false);
 });
 
-test("sending a change the site refuses or doesn't answer gives false and never throws", async () => {
+test("sending a change the site refuses or doesn't answer gives why and never throws", async () => {
 	answering(500, {});
 	const sender = createSender();
-	expect(await sender.send("read", "arxiv:2601.00001", {})).toBe(false);
+	expect(await sender.send("read", "arxiv:2601.00001", {})).toBe(UNREACHABLE);
 	vi.stubGlobal(
 		"fetch",
 		vi.fn(async () => {
 			throw new TypeError("network down");
 		}),
 	);
-	expect(await sender.send("read", "arxiv:2601.00001", {})).toBe(false);
+	expect(await sender.send("read", "arxiv:2601.00001", {})).toBe(UNREACHABLE);
 });
 
 test("a change's body is written when it is made, so a later change to the object doesn't alter it", async () => {
