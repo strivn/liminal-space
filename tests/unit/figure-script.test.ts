@@ -4,35 +4,19 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
 import { afterAll, afterEach, test } from "vitest";
 import { FIELD_CAPS } from "../../shared/entry-checks.ts";
-import { closeServers, serve } from "./local-server.ts";
+import { arxivPaper, digestText, entriesOfLine } from "../support/entries.ts";
+import { closeServers, serve } from "../support/local-server.ts";
 import {
-	digestText,
-	entriesOfLine,
 	removeTempFolders,
 	runScript,
 	scriptPath,
 	tempFolder,
-} from "./run-script.ts";
+} from "../support/run-script.ts";
 
 const FIGURE = scriptPath("scout/arxiv/figure.ts");
 
 afterEach(closeServers);
 afterAll(removeTempFolders);
-
-function paper(id: string, extra: Record<string, unknown> = {}) {
-	return {
-		id: `arxiv:${id}`,
-		type: "paper",
-		title: `Paper ${id}`,
-		authors: ["Ada Example"],
-		published: "2026-10-04",
-		source: "arXiv Machine Learning",
-		url: `https://arxiv.org/abs/${id}`,
-		links: [{ label: "PDF", url: `https://arxiv.org/pdf/${id}` }],
-		abstract: "Measurements across several benchmarks.",
-		...extra,
-	};
-}
 
 function pageWith(graphic: string, captionText: string): string {
 	return `<!doctype html><html><body><article><figure class="ltx_figure">${graphic}<figcaption class="ltx_caption"><span class="ltx_tag ltx_tag_figure">Figure 1: </span>${captionText}</figcaption></figure></article></body></html>`;
@@ -134,8 +118,8 @@ test("A Figure 1 is recorded with its caption, size and page address, replacing 
 		"/html/2609.35545": html(pageWith('<img src="a.svg">', "Teaser.")),
 	});
 	const run = setup([
-		paper("2609.35544"),
-		paper("2609.35545", {
+		arxivPaper("2609.35544"),
+		arxivPaper("2609.35545", {
 			figure: { src: "figures/2609.35545.png", caption: "Old." },
 		}),
 	]);
@@ -144,7 +128,7 @@ test("A Figure 1 is recorded with its caption, size and page address, replacing 
 	assert.equal(ran.stdout, `added 2 figures to ${run.file}\n`);
 	const [first, second] = firstLineEntries(run.file);
 	assert.deepEqual(first, {
-		...paper("2609.35544"),
+		...arxivPaper("2609.35544"),
 		figure: {
 			src: `${base}/2609.35544v1/x1.png`,
 			caption: "Figure 1: Overview of the four stages.",
@@ -177,7 +161,7 @@ test("A paper with no Figure 1 image gets no figure and its reason is reported, 
 		"/html/2609.00004": status(404),
 	});
 	const ids = ["2609.00001", "2609.00002", "2609.00003", "2609.00004"];
-	const run = setup(ids.map((id) => paper(id)));
+	const run = setup(ids.map((id) => arxivPaper(id)));
 	const ran = await runFigure(run, base, ids);
 	assert.equal(ran.code, 0, ran.stderr);
 	assert.equal(ran.stdout, `added 0 figures to ${run.file}\n`);
@@ -201,7 +185,7 @@ test("A failed request is reported with its cause and the run exits non-zero, bu
 		"/html/2609.00001": html(OVERVIEW),
 		"/html/2609.00002": status(503),
 	});
-	const run = setup([paper("2609.00001"), paper("2609.00002")]);
+	const run = setup([arxivPaper("2609.00001"), arxivPaper("2609.00002")]);
 	const ran = await runFigure(run, base, ["2609.00001", "2609.00002"]);
 	assert.notEqual(ran.code, 0);
 	assert.match(ran.stderr, /2609\.00002: answered HTTP 503/);
@@ -212,7 +196,7 @@ test("A failed request is reported with its cause and the run exits non-zero, bu
 
 test("A run whose only paper fails leaves the digests file unchanged, byte for byte", async () => {
 	const { base } = await serveHtml({ "/html/2609.00002": status(503) });
-	const run = setup([paper("2609.00002")]);
+	const run = setup([arxivPaper("2609.00002")]);
 	const before = readFileSync(run.file, "utf8");
 	const ran = await runFigure(run, base, ["2609.00002"]);
 	assert.notEqual(ran.code, 0);
@@ -229,7 +213,7 @@ test("limit: A run adds figures to the first 10 papers given and lists the rest 
 		pages[`/html/${id}`] = html(OVERVIEW);
 	}
 	const { base, seen } = await serveHtml(pages);
-	const run = setup(ids.map((id) => paper(id)));
+	const run = setup(ids.map((id) => arxivPaper(id)));
 	const ran = await runFigure(run, base, ids);
 	assert.equal(ran.code, 0, ran.stderr);
 	assert.equal(seen.length, 10);
@@ -248,7 +232,7 @@ test("limit: The wait between two HTML requests starts when the first one has fi
 		"/html/2609.00001": html(OVERVIEW),
 		"/html/2609.00002": html(OVERVIEW),
 	});
-	const run = setup([paper("2609.00001"), paper("2609.00002")]);
+	const run = setup([arxivPaper("2609.00001"), arxivPaper("2609.00002")]);
 	const ran = await runFigure(run, base, ["2609.00001", "2609.00002"], {
 		FIGURE_DELAY_MS: "400",
 	});
@@ -267,7 +251,7 @@ test("A paper that already has a figure, an id with no entry, and an argument th
 		"/html/2609.00001": html(OVERVIEW),
 	});
 	const run = setup([
-		paper("2609.00001", {
+		arxivPaper("2609.00001", {
 			figure: {
 				src: "https://arxiv.org/html/2609.00001v1/x1.png",
 				caption: "Figure 1: Kept.",
@@ -286,15 +270,15 @@ test("privacy: Lines the run does not change keep their bytes, and a line that d
 	const { base, seen } = await serveHtml({
 		"/html/2609.00001": html(OVERVIEW),
 	});
-	const untouched = digestText("2026-10-01", [paper("2601.00001")]);
-	const good = setup([paper("2609.00001")], [untouched]);
+	const untouched = digestText("2026-10-01", [arxivPaper("2601.00001")]);
+	const good = setup([arxivPaper("2609.00001")], [untouched]);
 	const ran = await runFigure(good, base, ["2609.00001"]);
 	assert.equal(ran.code, 0, ran.stderr);
 	const lines = readFileSync(good.file, "utf8").split("\n");
 	assert.equal(lines[1], untouched);
 
 	const before = seen.length;
-	const bad = setup([paper("2609.00001")], ["SECRET-7f3a(not a digest)"]);
+	const bad = setup([arxivPaper("2609.00001")], ["SECRET-7f3a(not a digest)"]);
 	const refused = await runFigure(bad, base, ["2609.00001"]);
 	assert.notEqual(refused.code, 0);
 	assert.match(refused.stderr, /line 2 of .* doesn't load/);
@@ -338,7 +322,7 @@ const HOUR = 3600 * 1000;
 
 test("A page stored an hour ago gives the figure with no request, and a stored 404 is reported as no HTML version", async () => {
 	const { base, seen } = await serveHtml({});
-	const run = setup([paper("2609.00001"), paper("2609.00002")]);
+	const run = setup([arxivPaper("2609.00001"), arxivPaper("2609.00002")]);
 	storeAt(
 		run,
 		"2609.00001",
@@ -374,7 +358,7 @@ test("A page stored 25 hours ago is fetched again, and the new copy replaces the
 	const { base, seen } = await serveHtml({
 		"/html/2609.00001": html(OVERVIEW),
 	});
-	const run = setup([paper("2609.00001")]);
+	const run = setup([arxivPaper("2609.00001")]);
 	storeAt(
 		run,
 		"2609.00001",
@@ -398,7 +382,7 @@ test("a caption over the limit is cut at a word with an ellipsis, and the paper 
 	const { base } = await serveHtml({
 		"/html/2609.35544": html(pageWith('<img src="a.svg">', long)),
 	});
-	const run = setup([paper("2609.35544")]);
+	const run = setup([arxivPaper("2609.35544")]);
 	const ran = await runFigure(run, base, ["2609.35544"]);
 	assert.equal(ran.code, 0, ran.stderr);
 	const [entry] = firstLineEntries(run.file);

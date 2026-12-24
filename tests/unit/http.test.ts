@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { afterEach, expect, test, vi } from "vitest";
 import CONSTANTS from "../../scripts/lib/constants.json" with { type: "json" };
 import { request } from "../../scripts/lib/http.ts";
-import { closeServers, serve, serveUnlisted } from "./local-server.ts";
+import { closeServers, serve, serveUnlisted } from "../support/local-server.ts";
 
 afterEach(closeServers);
 

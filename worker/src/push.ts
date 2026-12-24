@@ -1,4 +1,4 @@
-import { entryProblems, hasText, isDay } from "../../shared/entry-checks.ts";
+import { entryProblems } from "../../shared/entry-checks.ts";
 import { isJsonObject, type JsonObject } from "../../shared/narrow.ts";
 import {
 	MAX_BODY_BYTES,
@@ -7,6 +7,7 @@ import {
 	type PushItem,
 	type PushResult,
 } from "../../shared/push-protocol.ts";
+import { hasText, isDay } from "../../shared/text.ts";
 import {
 	counter,
 	MAX_BOUND_VALUES,

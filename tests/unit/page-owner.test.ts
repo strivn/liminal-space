@@ -1,42 +1,24 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { expect, test, vi } from "vitest";
 import { SIGNED_IN_AGAIN, signInAgainOnce } from "../../site/page/owner.ts";
 import {
 	type FakeSite,
 	newsEntry,
 	openPage,
+	ownerState,
 	paperEntry,
 	releasePage,
+	type SavedState,
+	settle,
 	shownTitles,
 	siteOf,
 	texts,
-} from "./page-site.ts";
+	usePage,
+} from "../support/page-site.ts";
 
-beforeEach(() => {
-	vi.useFakeTimers({ toFake: ["Date"] });
-	// Sunday noon in Jakarta
-	vi.setSystemTime(new Date("2026-09-27T05:00:00Z"));
-});
-
-afterEach(() => {
-	releasePage();
-	sessionStorage.clear();
-	vi.useRealTimers();
-	vi.unstubAllGlobals();
-	vi.restoreAllMocks();
-	history.replaceState(null, "", "/");
-	document.body.replaceChildren();
-});
+usePage();
 
 const TODAY = "2026-09-27";
-
-type Saved = {
-	read?: Record<string, unknown>;
-	tags?: Record<string, unknown>;
-	feedback?: Record<string, unknown>;
-	takeaways?: Record<string, unknown>;
-	comments?: Record<string, unknown>;
-};
 
 const papers = (count: number, prefix = "2609") =>
 	Array.from({ length: count }, (_, i) =>
@@ -46,18 +28,11 @@ const papers = (count: number, prefix = "2609") =>
 		),
 	);
 
-async function owner(site: FakeSite, saved: Saved = {}) {
-	site.owner = {
-		read: saved.read ?? {},
-		tags: saved.tags ?? {},
-		comments: saved.comments ?? {},
-		feedback: saved.feedback ?? {},
-		takeaways: saved.takeaways ?? {},
-	};
+async function owner(site: FakeSite, saved: SavedState = {}) {
+	site.owner = ownerState(saved);
 	await openPage(site, { owner: true });
 }
 
-const settle = () => new Promise((done) => setTimeout(done, 0));
 const entry = (id: string) => {
 	const found = document.getElementById(id);
 	if (found === null) throw new Error(`no entry ${id}`);
@@ -98,13 +73,9 @@ test("an id with %, ? and # keeps its read state over a reload", async () => {
 test("a paper marked read on another device shows as read, with its count, when the page comes back into view", async () => {
 	const site = siteOf([{ date: TODAY, entries: papers(2) }]);
 	await owner(site);
-	site.owner = {
+	site.owner = ownerState({
 		read: { "arxiv:2609.00001": { depth: "abstract", date: TODAY } },
-		tags: {},
-		comments: {},
-		feedback: {},
-		takeaways: {},
-	};
+	});
 	document.dispatchEvent(new Event("visibilitychange"));
 	await vi.waitFor(() =>
 		expect(pressed("arxiv:2609.00001", "Abstract")).toBe(true),
@@ -250,13 +221,7 @@ test('pressing "Paper" clears "To read" and keeps "Learn first", and unpressing 
 test("a tag set on another device shows, with its count, when the page comes back into view", async () => {
 	const site = siteOf([{ date: TODAY, entries: papers(1) }]);
 	await owner(site);
-	site.owner = {
-		read: {},
-		tags: { "arxiv:2609.00001": { toRead: true } },
-		comments: {},
-		feedback: {},
-		takeaways: {},
-	};
+	site.owner = ownerState({ tags: { "arxiv:2609.00001": { toRead: true } } });
 	document.dispatchEvent(new Event("visibilitychange"));
 	await vi.waitFor(() =>
 		expect(pressed("arxiv:2609.00001", "To read")).toBe(true),
@@ -329,13 +294,9 @@ test("a Like saved on another device shows when the page comes back into view", 
 		{ date: TODAY, entries: [newsEntry("a", "A news item")] },
 	]);
 	await owner(site);
-	site.owner = {
-		read: {},
-		tags: {},
-		comments: {},
+	site.owner = ownerState({
 		feedback: { "news:a": { mark: "like", date: TODAY } },
-		takeaways: {},
-	};
+	});
 	document.dispatchEvent(new Event("visibilitychange"));
 	await vi.waitFor(() => expect(pressed("news:a", "Like")).toBe(true));
 });
@@ -756,13 +717,7 @@ test("on a phone, Refresh asks first while something is unsaved", async () => {
 	vi.spyOn(console, "error").mockImplementation(() => {});
 	const asked = vi.spyOn(window, "confirm").mockReturnValue(false);
 	const site = siteOf([{ date: TODAY, entries: papers(1) }]);
-	site.owner = {
-		read: {},
-		tags: {},
-		comments: {},
-		feedback: {},
-		takeaways: {},
-	};
+	site.owner = ownerState();
 	await openPage(site, { owner: true, phone: true });
 	const refresh = () =>
 		document.querySelector<HTMLElement>(".phone-bar__refresh")?.click();
@@ -875,13 +830,7 @@ test("on a phone, Refresh keeps the view when the address names an entry", async
 	vi.spyOn(console, "error").mockImplementation(() => {});
 	const item = newsEntry("n1", "A news item");
 	const site = siteOf([{ date: TODAY, entries: [...papers(1), item] }]);
-	site.owner = {
-		read: {},
-		tags: {},
-		comments: {},
-		feedback: {},
-		takeaways: {},
-	};
+	site.owner = ownerState();
 	await openPage(site, { owner: true, phone: true, hash: `#${item.id}` });
 	document.querySelector<HTMLElement>(".phone-bar__refresh")?.click();
 	expect(location.hash).toBe("#news");

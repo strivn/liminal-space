@@ -9,7 +9,8 @@ import {
 	startAccess,
 	workerEnv,
 } from "../fixtures/worker-in-node.ts";
-import { workerModule } from "./owner-worker.ts";
+import { workerModule } from "../support/owner-worker.ts";
+import { storeEntry } from "../support/seeds.ts";
 
 type Result =
 	| { id: string; outcome: "added" | "already there" }
@@ -376,14 +377,6 @@ test("A push adds openalex to a stored paper that has none and never changes one
 	assert.deepEqual(stored(sqlite, "arxiv:2610.00002").json.openalex, first);
 });
 
-function storeRaw(sqlite: DatabaseSync, entry: JsonObject) {
-	sqlite
-		.prepare(
-			"INSERT INTO entries (id, date, seq, json, updated) VALUES (?, '2026-10-20', (SELECT COALESCE(MAX(seq), 0) + 1 FROM entries), ?, '2026-10-20')",
-		)
-		.run(String(entry.id), JSON.stringify(entry));
-}
-
 function rowOf(sqlite: DatabaseSync, id: string) {
 	return sqlite
 		.prepare("SELECT json, updated FROM entries WHERE id = ?")
@@ -419,7 +412,11 @@ test("a fill whose type differs from the stored entry's is refused and changes n
 
 test("a fill that would leave the stored entry failing the entry checks is refused", async () => {
 	const { sqlite, push } = site();
-	storeRaw(sqlite, paper("2610.00001", { authors: "A. Author" }));
+	storeEntry(
+		sqlite,
+		"2026-10-20",
+		paper("2610.00001", { authors: "A. Author" }),
+	);
 	const before = rowOf(sqlite, "arxiv:2610.00001");
 	const answer = await push([
 		item(paper("2610.00001", { award: "Best paper" })),
@@ -435,7 +432,7 @@ test("a fill that would grow a stored entry past 256 KB is refused", async () =>
 	const { sqlite, push } = site();
 	const big = paper("2610.00001", { padding: "x".repeat(262_000) });
 	delete big.abstract;
-	storeRaw(sqlite, big);
+	storeEntry(sqlite, "2026-10-20", big);
 	const before = rowOf(sqlite, "arxiv:2610.00001");
 	const answer = await push([item(paper("2610.00001"))]);
 	assert.deepEqual(answer.results, [
@@ -445,7 +442,7 @@ test("a fill that would grow a stored entry past 256 KB is refused", async () =>
 	assert.equal(answer.fillsLeftOut, 1);
 	const small = paper("2610.00002", { padding: "x".repeat(100_000) });
 	delete small.abstract;
-	storeRaw(sqlite, { ...small, id: "arxiv:2610.00002" });
+	storeEntry(sqlite, "2026-10-20", { ...small, id: "arxiv:2610.00002" });
 	const roomy = await push([item(paper("2610.00002"))]);
 	assert.equal(roomy.results[0]?.outcome, "filled");
 	assert.equal(roomy.fillsLeftOut, 0);

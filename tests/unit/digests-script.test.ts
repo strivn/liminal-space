@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterAll, beforeEach, describe, expect, test } from "vitest";
+import { arxivPaper, digestLine, newsStory } from "../support/entries.ts";
 
 const SCRIPT = new URL("../../scripts/digests/digests.ts", import.meta.url);
 const run = promisify(execFile);
@@ -50,41 +51,18 @@ async function digests(
 }
 
 function news(n: number | string, extra: Record<string, unknown> = {}) {
-	return {
-		type: "news",
-		title: `Fixture news story ${n}`,
-		authors: ["Ada Example"],
-		published: "2026-10-04",
-		source: "Fixture Times",
-		url: `https://example.com/news/${n}`,
-		...extra,
-	};
-}
-
-function storedNews(n: number | string, extra: Record<string, unknown> = {}) {
-	return { id: `url:https://example.com/news/${n}`, ...news(n, extra) };
+	const { id: _, ...item } = newsStory(n);
+	return { ...item, ...extra };
 }
 
 function paper(n: number) {
-	const id = `2601.${String(n).padStart(5, "0")}`;
-	return {
-		id: `arxiv:${id}`,
-		type: "paper",
+	return arxivPaper(`2601.${String(n).padStart(5, "0")}`, {
 		title: `Fixture paper ${n}`,
-		authors: ["Ada Example"],
 		published: "2026-01-02",
-		source: "arXiv Machine Learning",
-		url: `https://arxiv.org/abs/${id}`,
-		links: [{ label: "PDF", url: `https://arxiv.org/pdf/${id}` }],
-		abstract: "Researchers report measurements.",
-	};
+	});
 }
 
-function line(date: string, entries: unknown[]) {
-	return `digest(${JSON.stringify({ date: date, entries: entries })});\n`;
-}
-
-const OLD_LINE = line("2026-10-01", [paper(1)]);
+const OLD_LINE = digestLine("2026-10-01", [paper(1)]);
 
 function fileWith(name: string, content: string | object) {
 	const file = join(folder, name);
@@ -106,12 +84,12 @@ function addedLines(file: string) {
 
 describe("add", () => {
 	test("one add call appends the good entries as one line under the --date day, marked ad hoc, and names each refused or skipped entry and why", async () => {
-		const stored = line("2026-10-02", [
-			storedNews(42, {
+		const stored = digestLine("2026-10-02", [
+			newsStory(42, {
 				url: "https://www.example.com/story/42?utm_source=rss",
 				id: "url:https://www.example.com/story/42?utm_source=rss",
 			}),
-			storedNews("item", { url: "https://example.com/item?id=1" }),
+			newsStory("item", { url: "https://example.com/item?id=1" }),
 		]);
 		const file = fileWith("digests.js", OLD_LINE + stored);
 		const items = fileWith("items.json", [
@@ -210,7 +188,7 @@ describe("add", () => {
 	test("add skips and names entries already in the file, adds the rest under today's date, and exits 0", async () => {
 		const file = fileWith(
 			"digests.js",
-			OLD_LINE + line("2026-10-02", [storedNews(1)]),
+			OLD_LINE + digestLine("2026-10-02", [newsStory(1)]),
 		);
 		const items = fileWith("items.json", [news(1), news(2)]);
 		const result = await digests(["add", file, items]);
@@ -353,7 +331,7 @@ const ROWS: Row[] = [
 	{
 		name: "check on two bad lines",
 		args: ["check", "FILE"],
-		digests: `${OLD_LINE}digest({"date":"2026-10-02","entries":[{"id":"x",}]});\n${line("2026-10-4", [paper(2)])}`,
+		digests: `${OLD_LINE}digest({"date":"2026-10-02","entries":[{"id":"x",}]});\n${digestLine("2026-10-4", [paper(2)])}`,
 		code: 1,
 		stderr: ["line 2: doesn't load", "line 3: date must be YYYY-MM-DD"],
 	},
@@ -367,7 +345,7 @@ const ROWS: Row[] = [
 	{
 		name: "check on a file of papers the site holds",
 		args: ["check", "FILE"],
-		digests: line("2026-10-11", [
+		digests: digestLine("2026-10-11", [
 			{
 				...paper(1),
 				figure: {
@@ -394,7 +372,7 @@ const ROWS: Row[] = [
 				venue: "PETS 2026",
 				venue_source: "https://petsymposium.org/2026/paperlist.php",
 			},
-			storedNews(3),
+			newsStory(3),
 		]),
 		code: 0,
 		stdout: ["ok: 1 lines, 3 entries\n"],
@@ -403,12 +381,12 @@ const ROWS: Row[] = [
 		name: "status counts today's papers, not the ad hoc ones",
 		args: ["status", "FILE"],
 		digests:
-			line(TODAY, [paper(2), paper(3), paper(4)]) +
-			line(
+			digestLine(TODAY, [paper(2), paper(3), paper(4)]) +
+			digestLine(
 				TODAY,
 				[5, 6, 7].map((n) => ({ ...paper(n), ad_hoc: true })),
 			) +
-			line("2026-10-19", [paper(8)]),
+			digestLine("2026-10-19", [paper(8)]),
 		code: 0,
 		stdout: ["papers today: 3\n", "surprise today: no\n"],
 	},
@@ -422,7 +400,9 @@ const ROWS: Row[] = [
 	{
 		name: "status --date counts that day",
 		args: ["status", "--date", "2026-10-18", "FILE"],
-		digests: line("2026-10-18", [paper(2), paper(3)]) + line(TODAY, [paper(4)]),
+		digests:
+			digestLine("2026-10-18", [paper(2), paper(3)]) +
+			digestLine(TODAY, [paper(4)]),
 		code: 0,
 		stdout: [
 			"today: 2026-10-18 (Asia/Jakarta, set by --date)\n",
@@ -505,7 +485,10 @@ describe("commands that write nothing", () => {
 	test("the program runs when started through a symbolic link", async () => {
 		const link = join(folder, "digests-link.ts");
 		symlinkSync(SCRIPT.pathname, link);
-		const file = fileWith("digests.js", line(TODAY, [paper(2), paper(3)]));
+		const file = fileWith(
+			"digests.js",
+			digestLine(TODAY, [paper(2), paper(3)]),
+		);
 		const result = await digests(["status", file], link);
 		expect(result.code).toBe(0);
 		expect(result.stdout).toContain("papers today: 2\n");

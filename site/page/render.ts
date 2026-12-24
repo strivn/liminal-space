@@ -1,4 +1,3 @@
-import { isDay } from "../../shared/entry-checks.ts";
 import {
 	FIRST_DAYS,
 	INDEX_PATH,
@@ -9,6 +8,7 @@ import {
 	type SearchEntry,
 	type SiteIndex,
 } from "../../shared/site-data-shape.ts";
+import { isDay } from "../../shared/text.ts";
 import { checkDigests } from "./check.ts";
 import { createCommentBoard } from "./comment-board.ts";
 import { countDays, renderContents, trackCurrent } from "./contents.ts";

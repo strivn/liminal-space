@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { vi } from "vitest";
+import { afterEach, beforeEach, vi } from "vitest";
 import {
 	FIRST_DAYS,
 	type IndexDay,
@@ -31,6 +31,28 @@ type OpenAlex = {
 	topics?: { name: string; field: string }[];
 	keywords?: string[];
 };
+
+export type SavedState = Partial<
+	Record<
+		"read" | "tags" | "comments" | "feedback" | "takeaways" | "standouts",
+		Record<string, unknown>
+	>
+>;
+
+export function ownerState(saved: SavedState = {}): SavedState {
+	return {
+		read: {},
+		tags: {},
+		comments: {},
+		feedback: {},
+		takeaways: {},
+		...saved,
+	};
+}
+
+export function settle(ms = 0): Promise<void> {
+	return new Promise((done) => setTimeout(done, ms));
+}
 
 export function paperEntry(id: string, title: string, extra = {}): Entry {
 	return { id: `arxiv:${id}`, type: "paper", title: title, ...extra };
@@ -250,6 +272,25 @@ function recordListeners() {
 	}
 }
 
+// Default: Sunday noon in Jakarta
+export function usePage(now: string | null = "2026-09-27T05:00:00Z"): void {
+	beforeEach(() => {
+		if (now === null) return;
+		vi.useFakeTimers({ toFake: ["Date"] });
+		vi.setSystemTime(new Date(now));
+	});
+	afterEach(() => {
+		releasePage();
+		sessionStorage.clear();
+		vi.useRealTimers();
+		vi.unstubAllGlobals();
+		vi.restoreAllMocks();
+		unloadKatex();
+		history.replaceState(null, "", "/");
+		document.body.replaceChildren();
+	});
+}
+
 // firstPaint: return before the newest month's later days are drawn
 export async function openPage(
 	site: FakeSite,
@@ -322,7 +363,6 @@ export function holdFrames() {
 	});
 	return async function frame() {
 		for (const callback of waiting.splice(0)) callback(performance.now());
-		for (let tick = 0; tick < 5; tick++)
-			await new Promise((done) => setTimeout(done, 0));
+		for (let tick = 0; tick < 5; tick++) await settle();
 	};
 }

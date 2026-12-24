@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { test } from "vitest";
 import type * as Describe from "../../scripts/scout/web/describe.ts";
+import { expectLinearReading } from "../support/growth.ts";
 
 const SCRIPT = new URL("../../scripts/scout/web/describe.ts", import.meta.url);
 const NO_NETWORK = new URL("../fixtures/no-network.ts", import.meta.url);
@@ -46,12 +47,11 @@ test("A description after 300 KB of inline style in the head is still found", as
 	);
 });
 
-test("security: A page of 2 MB that repeats an unclosed <meta tag gives no description in under a second", async () => {
+test("security: A page of 2 MB that repeats an unclosed <meta tag gives no description, in time in step with its size", async () => {
 	const { pageDescription }: typeof Describe = await import(SCRIPT.href);
-	const html = `<html><head>${"<meta ".repeat(350_000)}`;
-	const started = performance.now();
-	assert.equal(pageDescription(html), null);
-	assert.ok(performance.now() - started < 1000, "read in under 1 second");
+	expectLinearReading("<meta ", 2_100_000, (unclosed) => {
+		assert.equal(pageDescription(`<html><head>${unclosed}`), null);
+	});
 });
 
 test("security: Control characters in a description are dropped: an escape sequence, a null and a lone carriage return", async () => {

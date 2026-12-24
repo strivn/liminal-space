@@ -1,4 +1,4 @@
-import { cutAtWord } from "../../../shared/entry-checks.ts";
+import { cutAtWord } from "../../../shared/text.ts";
 import { attribute, tagsNamed } from "../../lib/html.ts";
 import { type Item, markupToText, ReadProblem } from "./item.ts";
 

@@ -10,7 +10,7 @@ import {
 	startKeyServer,
 	unsignedToken,
 } from "../fixtures/access-keys.ts";
-import { workerModule } from "./owner-worker.ts";
+import { workerModule } from "../support/owner-worker.ts";
 
 type Check = { ok: true } | { ok: false; status: 403 | 503; reason: string };
 type AccessModule = {

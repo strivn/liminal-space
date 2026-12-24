@@ -1,11 +1,8 @@
 import { decodeHTML } from "entities";
 import { cleanText } from "../../../shared/clean-text.ts";
-import {
-	cutAtWord,
-	FIELD_CAPS,
-	isHttpUrl,
-} from "../../../shared/entry-checks.ts";
+import { FIELD_CAPS } from "../../../shared/entry-checks.ts";
 import { isJsonObject } from "../../../shared/narrow.ts";
+import { cutAtWord, isHttpUrl } from "../../../shared/text.ts";
 import CONSTANTS from "../../lib/constants.json" with { type: "json" };
 import {
 	attribute,

@@ -4,15 +4,14 @@ import { join } from "node:path";
 import { afterAll, afterEach, test } from "vitest";
 import { listImages } from "../../scripts/scout/web/post-figure.ts";
 import { FIELD_CAPS } from "../../shared/entry-checks.ts";
-import { closeServers, serve, serveUnlisted } from "./local-server.ts";
+import { digestText, entriesOfLine } from "../support/entries.ts";
+import { closeServers, serve, serveUnlisted } from "../support/local-server.ts";
 import {
-	digestText,
-	entriesOfLine,
 	removeTempFolders,
 	runScript,
 	scriptPath,
 	tempFolder,
-} from "./run-script.ts";
+} from "../support/run-script.ts";
 
 const SCRIPT = scriptPath("scout/web/post-figure.ts");
 const POST = "https://openai.com/index/combatting-adversarial-distillation/";

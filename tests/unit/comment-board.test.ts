@@ -5,6 +5,7 @@ import {
 	type CommentView,
 	createCommentBoard,
 } from "../../site/page/comment-board.ts";
+import { foldButton } from "../../site/page/comments/cards.ts";
 import { createSender, UNREACHABLE } from "../../site/page/owner.ts";
 import { PHONE_QUERY } from "../../site/page/phone.ts";
 import type { AllComments } from "../../site/page/types.ts";
@@ -178,6 +179,7 @@ function openPage(
 		saved?: AllComments;
 		screen?: Screen;
 		ids?: string[];
+		day?: HTMLDetailsElement;
 		readAgain?: () => Promise<boolean>;
 	} = {},
 ): Page {
@@ -224,6 +226,7 @@ function openPage(
 		options.readAgain ?? (async () => true),
 	);
 	const main = document.createElement("main");
+	if (options.day) main.append(options.day);
 	document.body.append(main);
 	const views: CommentView[] = [];
 	const articles: HTMLElement[] = [];
@@ -237,7 +240,7 @@ function openPage(
 		abstract.className = "entry__abstract";
 		abstract.textContent = ABSTRACT;
 		article.append(title, abstract);
-		main.append(article);
+		(options.day || main).append(article);
 		const view = board.entryView(
 			{ id: id, type: "paper", title: "Sparse probes for deception" },
 			{ title: title, abstract: abstract },
@@ -1610,6 +1613,66 @@ test("places the cards again when a card's height changes", async () => {
 	for (const callback of resized) callback();
 	expect(card()?.style.top).toBe("40px");
 });
+describe("cards beside their passage", () => {
+	const saved = {
+		[ENTRY_ID]: [passageThread("t1", "the model", 1, comment("c1", "Which?"))],
+	};
+	const cardTop = (page: Page) =>
+		page.views[0]?.column.querySelector<HTMLElement>(".comment-thread")?.style
+			.top;
+	function movePassage(page: Page, top: number) {
+		const mark = page.articles[0]?.querySelector("mark.comment-mark");
+		if (!mark) throw new Error("the passage is not marked");
+		mark.getBoundingClientRect = () => new DOMRect(0, top, 60, 20);
+	}
+
+	test("a card follows its passage when the window is resized", async () => {
+		const page = openPage({ saved: saved });
+		await vi.waitFor(() => expect(cardTop(page)).toBe("0px"));
+		movePassage(page, 40);
+		window.dispatchEvent(new Event("resize"));
+		expect(cardTop(page)).toBe("40px");
+	});
+
+	test("a card in a folded day is placed beside its passage when the day unfolds", async () => {
+		const day = document.createElement("details");
+		const page = openPage({ saved: saved, day: day });
+		movePassage(page, 40);
+		await new Promise((done) => setTimeout(done, 0));
+		expect(cardTop(page)).toBe("");
+		day.open = true;
+		await vi.waitFor(() => expect(cardTop(page)).toBe("40px"));
+	});
+});
+
+test("Show more shows on a comment that is cut off, and is hidden once the comment fits", () => {
+	const watched = new Map<Element, () => void>();
+	vi.stubGlobal(
+		"ResizeObserver",
+		class {
+			resized: () => void;
+			constructor(resized: () => void) {
+				this.resized = resized;
+			}
+			observe(element: Element) {
+				watched.set(element, this.resized);
+			}
+		},
+	);
+	const text = document.createElement("p");
+	const height = vi.spyOn(text, "scrollHeight", "get");
+	vi.spyOn(text, "clientHeight", "get").mockReturnValue(60);
+	const button = foldButton(new Set(), text, "c1");
+	const layOut = (wholeHeight: number) => {
+		height.mockReturnValue(wholeHeight);
+		watched.get(text)?.();
+	};
+	layOut(100);
+	expect(button.hidden).toBe(false);
+	layOut(60);
+	expect(button.hidden).toBe(true);
+});
+
 describe("folded threads", () => {
 	test("Reply sits on its own row at the end of a thread, under the latest comment", () => {
 		const page = openPage({ saved: structuredClone(ASKED) });

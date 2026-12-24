@@ -29,7 +29,7 @@ import {
 	workerEnv,
 } from "../fixtures/worker-in-node.ts";
 import { postToSite, readSiteState } from "../support/owner.ts";
-import { startOwnerWorker } from "./owner-worker.ts";
+import { startOwnerWorker } from "../support/owner-worker.ts";
 
 const ROOT = path.join(import.meta.dirname, "..", "..");
 

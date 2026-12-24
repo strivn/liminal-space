@@ -7,7 +7,7 @@ import {
 	type OwnerWorker,
 	startOwnerWorker,
 	workerModule,
-} from "./owner-worker.ts";
+} from "../support/owner-worker.ts";
 
 type Cost = { rowsRead: number; rowsWritten: number };
 type McpModule = {

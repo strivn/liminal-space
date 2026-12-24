@@ -15,6 +15,7 @@ import type { FeedbackRow } from "../../scripts/lib/feedback.ts";
 import { feedbackFileOf, readFeedback } from "../../scripts/lib/feedback.ts";
 import type { PoolRecord } from "../../scripts/scout/plan/pool.ts";
 import { jevState } from "../../scripts/scout/score.ts";
+import { storeEntry, storeRead } from "../support/seeds.ts";
 
 function paperEntry(n: number) {
 	return {
@@ -227,15 +228,7 @@ test("migration 0007 turns every saved like into ok and keeps every dislike and 
 
 test("pull --database reads an OK mark and passes it on as liked", async () => {
 	const db = databaseAfter(["0001_init.sql", "0003_feedback.sql"]);
-	db.prepare(
-		"INSERT INTO entries (id, date, seq, json, updated) VALUES (?, ?, ?, ?, ?)",
-	).run(
-		"arxiv:2609.00001",
-		"2026-10-01",
-		1,
-		JSON.stringify(paperEntry(1)),
-		"2026-10-01T00:00:00.000Z",
-	);
+	storeEntry(db, "2026-10-01", paperEntry(1));
 	db.prepare(
 		"INSERT INTO feedback (entry_id, mark, date) VALUES (?, ?, ?)",
 	).run("arxiv:2609.00001", "ok", "2026-10-05");
@@ -264,18 +257,11 @@ function databaseWith(
 		.filter((name) => name.endsWith(".sql"))
 		.sort();
 	const db = databaseAfter(migrations);
-	let seq = 0;
 	for (const entry of entries) {
-		seq++;
-		db.prepare(
-			"INSERT INTO entries (id, date, seq, json, updated) VALUES (?, ?, ?, ?, ?)",
-		).run(
-			entry.id,
-			"2026-10-01",
-			seq,
-			JSON.stringify({ ...entry, abstract: `Abstract of ${entry.title}.` }),
-			"2026-10-01T00:00:00.000Z",
-		);
+		storeEntry(db, "2026-10-01", {
+			...entry,
+			abstract: `Abstract of ${entry.title}.`,
+		});
 	}
 	for (const mark of marks) {
 		db.prepare(
@@ -426,13 +412,10 @@ function databaseBeforeOkMigration(): DatabaseSync {
 
 test("The OK migration stores OK for every read paper without a mark and keeps existing marks", () => {
 	const db = databaseBeforeOkMigration();
-	const read = db.prepare(
-		"INSERT INTO read_state (entry_id, depth, date) VALUES (?, 'paper', ?)",
-	);
-	read.run("arxiv:2609.00001", "2026-09-20");
-	read.run("arxiv:2609.00002", "2026-09-21");
-	read.run("arxiv:2609.00003", "2026-09-22");
-	read.run("arxiv:2609.00004", "2026-09-23");
+	storeRead(db, "arxiv:2609.00001", "paper", "2026-09-20");
+	storeRead(db, "arxiv:2609.00002", "paper", "2026-09-21");
+	storeRead(db, "arxiv:2609.00003", "paper", "2026-09-22");
+	storeRead(db, "arxiv:2609.00004", "paper", "2026-09-23");
 	const mark = db.prepare(
 		"INSERT INTO feedback (entry_id, mark, date) VALUES (?, ?, ?)",
 	);

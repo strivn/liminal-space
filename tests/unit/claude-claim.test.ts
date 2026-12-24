@@ -14,6 +14,7 @@ import {
 	workerEnv,
 } from "../fixtures/worker-in-node.ts";
 import { ASK_PATH } from "../support/owner.ts";
+import { storeEntry, storeThread } from "../support/seeds.ts";
 
 const ENTRY = "arxiv:2601.00001";
 const MINUTE = 60_000;
@@ -74,15 +75,13 @@ function finish(response: http.ServerResponse): void {
 beforeEach(async () => {
 	access = await startAccess();
 	db = migratedDatabase();
-	db.prepare(
-		"INSERT INTO entries (id, date, seq, json, updated) VALUES (?, '2026-01-02', 1, ?, '')",
-	).run(ENTRY, JSON.stringify({ id: ENTRY, title: "A paper" }));
-	db.prepare(
-		"INSERT INTO threads (id, entry_id, created) VALUES ('t1', ?, '')",
-	).run(ENTRY);
-	db.exec(
-		"INSERT INTO comments (id, thread_id, text, created, author) VALUES ('q1', 't1', '@Claude why?', '', 'owner')",
-	);
+	storeEntry(db, "2026-01-02", { id: ENTRY, title: "A paper" });
+	storeThread(db, ENTRY, {
+		id: "t1",
+		commentId: "q1",
+		text: "@Claude why?",
+		created: "",
+	});
 	asked = [];
 	running = [];
 	anthropic = http.createServer((request, response) => {

@@ -1,12 +1,13 @@
 // List a lab post's images
 import { existsSync } from "node:fs";
 import { decodeHTMLAttribute } from "entities";
-import { cutAtWord, FIELD_CAPS } from "../../../shared/entry-checks.ts";
+import { FIELD_CAPS } from "../../../shared/entry-checks.ts";
 import {
 	isLabFigure,
 	LAB_FIGURE_ADDRESSES,
 } from "../../../shared/lab-figures.ts";
 import { isJsonObject, type JsonObject } from "../../../shared/narrow.ts";
+import { cutAtWord } from "../../../shared/text.ts";
 import { readDigests, writeChangedLines } from "../../digests/digests-file.ts";
 import { type Fail, failer } from "../../lib/cli.ts";
 import { attribute, htmlToText, type Tag, tagsNamed } from "../../lib/html.ts";

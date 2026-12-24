@@ -9,7 +9,7 @@ import {
 	placeLine,
 	startPhoneGestures,
 } from "../../site/page/phone.ts";
-import { ownerEntry } from "./owner-entry.ts";
+import { ownerEntry } from "../support/owner-entry.ts";
 
 describe("the measures", () => {
 	test.each([

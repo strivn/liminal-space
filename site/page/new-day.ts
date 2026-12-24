@@ -1,5 +1,5 @@
-import { isDay } from "../../shared/entry-checks.ts";
 import { INDEX_PATH, type SiteIndex } from "../../shared/site-data-shape.ts";
+import { isDay } from "../../shared/text.ts";
 import { fetchJson, readIndex, siteFile } from "./data.ts";
 import { reloadAtTop } from "./reading-place.ts";
 

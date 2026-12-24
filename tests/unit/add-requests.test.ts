@@ -52,12 +52,12 @@ await new Promise((resolve) => setTimeout(resolve, 30000));`,
 	);
 	const written = vi.spyOn(console, "error").mockImplementation(() => {});
 	const started = Date.now();
-	const ran = runScript(script, [], 500);
+	const ran = runScript(script, [], 5000);
 	const said = written.mock.calls.map((call) => String(call[0]));
 	written.mockRestore();
 	expect(ran.timedOut).toBe(true);
 	expect(Date.now() - started).toBeLessThan(10_000);
-	expect(said.join("\n")).toContain("took longer than 500 ms and was stopped");
+	expect(said.join("\n")).toContain("took longer than 5000 ms and was stopped");
 	expect(() => process.kill(Number(readFileSync(marker, "utf8")), 0)).toThrow(
 		/ESRCH/,
 	);

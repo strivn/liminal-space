@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { closeServers, serveUnlisted } from "./local-server.ts";
+import { closeServers, serveUnlisted } from "../support/local-server.ts";
 
 vi.mock("node:dns/promises", async (original) => {
 	const actual = await original<typeof import("node:dns/promises")>();

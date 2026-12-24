@@ -1,4 +1,3 @@
-import { isDay } from "../../shared/entry-checks.ts";
 import { isJsonObject, type JsonObject } from "../../shared/narrow.ts";
 import {
 	type Depth,
@@ -6,6 +5,7 @@ import {
 	type TagName,
 	type Takeaway,
 } from "../../shared/owner-protocol.ts";
+import { isDay } from "../../shared/text.ts";
 import type {
 	AllTakeaways,
 	FeedbackMarks,

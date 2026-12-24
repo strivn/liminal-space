@@ -3,12 +3,9 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { decodeHTMLAttribute } from "entities";
 import { isArxivId, normalizeId } from "../../../shared/arxiv-id.ts";
 import { cleanText } from "../../../shared/clean-text.ts";
-import {
-	cutAtWord,
-	FIELD_CAPS,
-	isUsableDescription,
-} from "../../../shared/entry-checks.ts";
+import { FIELD_CAPS } from "../../../shared/entry-checks.ts";
 import { isJsonObject, type JsonObject } from "../../../shared/narrow.ts";
+import { cutAtWord } from "../../../shared/text.ts";
 import { readDigests, writeChangedLines } from "../../digests/digests-file.ts";
 import { type Fail, failer } from "../../lib/cli.ts";
 import CONSTANTS from "../../lib/constants.json" with { type: "json" };
@@ -27,6 +24,7 @@ import {
 	parseOaiRecord,
 	whatHappened,
 } from "../arxiv/api.ts";
+import { isUsableDescription } from "../usable-description.ts";
 import { semanticScholarAbstract } from "./semantic-scholar.ts";
 
 const fail: Fail = failer("abstracts.ts");

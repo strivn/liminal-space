@@ -1,4 +1,3 @@
-import { isDay } from "../../../shared/entry-checks.ts";
 import { isJsonObject, type JsonObject } from "../../../shared/narrow.ts";
 import {
 	type CommentsChange,
@@ -13,6 +12,7 @@ import {
 	type TakeawayChange,
 	type ThreadPlace,
 } from "../../../shared/owner-protocol.ts";
+import { isDay } from "../../../shared/text.ts";
 import { BodyProblem } from "../respond.ts";
 
 const UTC_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;

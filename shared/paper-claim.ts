@@ -1,11 +1,7 @@
 import { normalizeId } from "./arxiv-id.ts";
-import {
-	FIELD_CAPS,
-	hasControlCharacter,
-	isHttpsUrl,
-	MAX_AUTHORS,
-} from "./entry-checks.ts";
+import { FIELD_CAPS, MAX_AUTHORS } from "./entry-checks.ts";
 import { isJsonObject } from "./narrow.ts";
+import { hasControlCharacter, isHttpsUrl } from "./text.ts";
 
 export type PublishedClaim = {
 	url: string;

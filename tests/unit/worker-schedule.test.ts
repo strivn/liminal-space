@@ -1,7 +1,7 @@
 // How the Worker dispatches GitHub workflows on schedule and for queued add requests (worker/src/schedule.ts).
 import assert from "node:assert/strict";
 import { afterEach, test, vi } from "vitest";
-import { workerModule } from "./owner-worker.ts";
+import { workerModule } from "../support/owner-worker.ts";
 
 type ScheduleModule = {
 	DISPATCH_TIMEOUT_MS: number;

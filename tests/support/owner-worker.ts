@@ -7,8 +7,8 @@ import type {
 	EntryNotes,
 	OwnerState,
 } from "../../shared/owner-protocol.ts";
-import type { Cloud, D1 } from "../support/cloud.ts";
-import { startCloud, startWorker, stopCloud } from "../support/cloud.ts";
+import type { Cloud, D1 } from "./cloud.ts";
+import { startCloud, startWorker, stopCloud } from "./cloud.ts";
 
 const ROOT = path.join(import.meta.dirname, "..", "..");
 const MIGRATIONS = path.join(ROOT, "worker", "migrations");
