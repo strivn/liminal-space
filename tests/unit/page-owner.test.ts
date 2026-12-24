@@ -122,14 +122,14 @@ test("privacy: the public page has no icon rail, no read blank, no heatmap and n
 	expect(site.requested.filter((path) => path.startsWith("api/"))).toEqual([]);
 });
 
-test("when the owner's state can't be read the page draws as the public page and says so", async () => {
+test("when the owner's state can't be read the page says so and offers to try again", async () => {
 	const site = siteOf([{ date: TODAY, entries: papers(2) }]);
 	site.statuses["api/owner/state"] = 500;
 	await openPage(site, { owner: true });
 	expect(texts("#freshness .status")).toContain(
 		"Couldn't load your reading state",
 	);
-	expect(document.querySelector(".entry__rail")).toBeNull();
+	expect(texts("#freshness button")).toContain("Try again");
 });
 
 // Signing in again

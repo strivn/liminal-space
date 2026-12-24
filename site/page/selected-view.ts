@@ -201,7 +201,7 @@ type SelectedView = {
 
 export function createSelectedView(
 	root: HTMLElement,
-	notes: Notes | null,
+	notesNow: () => Notes | null,
 ): SelectedView {
 	let picked: string | null = null;
 	let shown: MarkedPaper[] = [];
@@ -265,6 +265,7 @@ export function createSelectedView(
 			return button;
 		});
 		const today = jakartaToday(new Date());
+		const notes = notesNow();
 		const rows = shown
 			.filter((paper) => picked === null || topicOf(paper.entry) === picked)
 			.map((paper, position) =>

@@ -2,10 +2,11 @@ import type { ScoutLog } from "../../shared/log-protocol.ts";
 import { isJsonObject } from "../../shared/narrow.ts";
 import { fetchJson } from "./data.ts";
 import { dayLabel } from "./days.ts";
-import { el, status } from "./dom.ts";
+import { announce, el, NOTICE_MS, status } from "./dom.ts";
 import { VIEW_NAMES } from "./selected.ts";
 
 const LOGS_PATH = "../api/owner/logs";
+const LOGS_FAILED = "Couldn't load the scout logs";
 
 async function loadScoutLogs(): Promise<ScoutLog[] | null> {
 	const answer = await fetchJson(LOGS_PATH);
@@ -45,7 +46,7 @@ function runNode(run: ScoutLog): HTMLElement {
 }
 
 function body(runs: ScoutLog[] | null): HTMLElement[] {
-	if (runs === null) return [status("warning", "Couldn't load the scout logs")];
+	if (runs === null) return [status("warning", LOGS_FAILED)];
 	if (runs.length === 0)
 		return [
 			el("p", { class: "scout-logs__none" }, "No runs in the last 30 days"),
@@ -53,7 +54,10 @@ function body(runs: ScoutLog[] | null): HTMLElement[] {
 	return runs.map(runNode);
 }
 
-export async function showScoutLogs(root: HTMLElement): Promise<void> {
+// False when the read failed
+export async function showScoutLogs(root: HTMLElement): Promise<boolean> {
 	const runs = await loadScoutLogs();
 	root.replaceChildren(el("h2", null, VIEW_NAMES.logs), ...body(runs));
+	if (runs === null) announce(LOGS_FAILED, "quiet", NOTICE_MS);
+	return runs !== null;
 }

@@ -79,6 +79,27 @@ async function closeChoices(page: Page) {
 	await expect(page.locator(".search__choices")).toBeHidden();
 }
 
+Given("the digests can't load", ({ world }) => {
+	world.digestsDown = true;
+});
+
+When("the digests can load again", ({ world }) => {
+	world.digestsDown = false;
+});
+
+When("the owner presses Refresh", async ({ world, browser }) => {
+	const page = await pageOf(world, browser, "owner");
+	await page.getByRole("button", { name: "Refresh" }).tap();
+});
+
+Then("today's papers show", async ({ world, browser }) => {
+	const page = await pageOf(world, browser, "owner");
+	const today = (world.days.get(world.today) ?? []).map((p) => p.title);
+	await expect(
+		page.locator("main article.entry:visible .entry__title"),
+	).toContainText(today);
+});
+
 function viewsNav(page: Page) {
 	return page.getByRole("navigation", { name: "Views" });
 }

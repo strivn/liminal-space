@@ -1,6 +1,6 @@
 import { isJsonObject } from "../../shared/narrow.ts";
 import { fetchJson } from "./data.ts";
-import { announce, el, hold, release } from "./dom.ts";
+import { announce, el, hold, NOTICE_MS, release } from "./dom.ts";
 import {
 	feedbackOf,
 	readStateOf,
@@ -13,7 +13,6 @@ import type { AllComments, OwnerData } from "./types.ts";
 export const OWNER_API = "../api/owner/";
 export const UNREACHABLE = "couldn't reach the site";
 export const SIGNED_OUT = "your sign-in ended";
-const NOTICE_MS = 5000;
 
 // Why a save failed
 type Failure = typeof UNREACHABLE | typeof SIGNED_OUT;
@@ -94,12 +93,14 @@ export type Sender = {
 	moves: () => number;
 };
 
-export function createSender(): Sender {
+// Nothing saves while blocked
+export function createSender(blocked: () => boolean = () => false): Sender {
 	const queues = new Map<string, Promise<Failure | null>>();
 	const waiting = new Map<string, number>(); // key: route and entry id
 	let moved = 0;
 
 	function send(route: OwnerRoute, entryId: string, change: object) {
+		if (blocked()) return Promise.resolve<Failure | null>(UNREACHABLE);
 		const body = JSON.stringify(change);
 		const key = `${route} ${entryId}`;
 		waiting.set(key, (waiting.get(key) || 0) + 1);
