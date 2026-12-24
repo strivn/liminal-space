@@ -1,3 +1,5 @@
+import { reloadPage } from "./owner.ts";
+
 type ReadingPlace = { entryId: string; offset: number; savedAt: number };
 
 export const PLACE_MAX_AGE_MS = 30 * 60 * 1000;
@@ -145,7 +147,7 @@ export function startSavingPlace(
 
 export function refreshKeepingPlace(
 	keepPlace: () => void,
-	reload: () => void = () => location.reload(),
+	reload: () => void = reloadPage,
 ): void {
 	keepPlace();
 	try {

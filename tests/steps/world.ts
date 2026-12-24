@@ -86,6 +86,8 @@ export type World = {
 	errors: string[];
 	ownerSignedIn: boolean;
 	signedOutRequests: Set<string>;
+	// Owner routes that cannot save
+	brokenSaves: Set<string>;
 	// null for the project's own
 	windowWidth: number | null;
 	windowHeight: number;
@@ -281,6 +283,13 @@ async function contextFor(
 		if (harness === null || world.cloud.workerUrl === null) {
 			throw new Error("the page asked for a file before the Worker started");
 		}
+		const owned = url.pathname.split("/api/owner/")[1];
+		if (request.method() === "POST" && world.brokenSaves.has(owned ?? "")) {
+			// Expected refusal, like signed-out
+			world.signedOutRequests.add(request.url());
+			await route.fulfill({ status: 500 });
+			return;
+		}
 		const address = world.cloud.workerUrl + url.pathname + url.search;
 		const body = request.postDataBuffer();
 		const answer = await harness.fetch(
@@ -393,6 +402,7 @@ export const test = base.extend<{ world: World }>({
 			errors: [],
 			ownerSignedIn: true,
 			signedOutRequests: new Set(),
+			brokenSaves: new Set(),
 			windowWidth: null,
 			windowHeight: viewport.height,
 			requested: [],

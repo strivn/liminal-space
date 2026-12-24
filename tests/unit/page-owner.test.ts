@@ -659,3 +659,121 @@ test("today's square is an outline until a digest for today exists, and each col
 	expect(weeks[0]).toBe("6 Jul");
 	expect(weeks[11]).toBe("21 Sep");
 });
+
+// Unsaved comments
+
+const noticeText = () =>
+	(document.querySelector(".notice")?.textContent ?? "").trim();
+const leaving = () => {
+	const event = new Event("beforeunload", { cancelable: true });
+	window.dispatchEvent(event);
+	return event.defaultPrevented;
+};
+const cardWarning = () =>
+	document.querySelector(".comment__warning")?.textContent;
+const commentBox = () => {
+	const box = document.querySelector<HTMLTextAreaElement>(
+		".comment-editor textarea",
+	);
+	if (box === null) throw new Error("no comment box");
+	return box;
+};
+const write = (text: string) => {
+	control("arxiv:2609.00001", "Comment").click();
+	commentBox().value = text;
+	commentBox().dispatchEvent(new Event("input"));
+};
+const submit = () =>
+	document.querySelector<HTMLFormElement>(".comment-editor")?.requestSubmit();
+const retry = () =>
+	[...document.querySelectorAll<HTMLButtonElement>(".comment-action")].find(
+		(one) => one.textContent === "Retry",
+	);
+
+test("a comment that fails to save says Not saved on the page and its card, and Retry sends the same text and clears both", async () => {
+	const site = siteOf([{ date: TODAY, entries: papers(1) }]);
+	site.statuses["api/owner/comments"] = 500;
+	await owner(site);
+	write("Check the baseline.");
+	submit();
+	await vi.waitFor(() => expect(cardWarning()).toContain("Not saved"));
+	expect(noticeText()).toContain("Not saved");
+	delete site.statuses["api/owner/comments"];
+	retry()?.click();
+	await vi.waitFor(() => expect(posts(site, "comments")).toHaveLength(2));
+	await vi.waitFor(() => expect(noticeText()).toBe(""));
+	expect(cardWarning()).toBeUndefined();
+	expect(retry()).toBeUndefined();
+	const sent = posts(site, "comments") as { save: { text: string }[] }[];
+	expect(sent.map((body) => body.save.map((one) => one.text))).toEqual([
+		["Check the baseline."],
+		["Check the baseline."],
+	]);
+});
+
+test("leaving asks first while a comment is half written or unsaved, and not once it is saved", async () => {
+	const site = siteOf([{ date: TODAY, entries: papers(1) }]);
+	site.statuses["api/owner/comments"] = 500;
+	await owner(site);
+	expect(leaving()).toBe(false);
+	write("Check the baseline.");
+	expect(leaving()).toBe(true);
+	submit();
+	expect(leaving()).toBe(true);
+	await vi.waitFor(() => expect(cardWarning()).toContain("Not saved"));
+	expect(leaving()).toBe(true);
+	delete site.statuses["api/owner/comments"];
+	retry()?.click();
+	await vi.waitFor(() => expect(leaving()).toBe(false));
+});
+
+test("leaving doesn't ask for an edit that changes nothing", async () => {
+	const site = siteOf([{ date: TODAY, entries: papers(1) }]);
+	await owner(site);
+	write("Kept");
+	submit();
+	await vi.waitFor(() => expect(leaving()).toBe(false));
+	[...document.querySelectorAll<HTMLButtonElement>(".comment-action")]
+		.find((one) => one.textContent === "Edit")
+		?.click();
+	expect(commentBox().value).toBe("Kept");
+	expect(leaving()).toBe(false);
+});
+
+test("saving a comment leaves another failure's Not saved notice on the page", async () => {
+	const site = siteOf([{ date: TODAY, entries: papers(1) }]);
+	site.statuses["api/owner/tags"] = 500;
+	await owner(site);
+	control("arxiv:2609.00001", "Learn first").click();
+	await vi.waitFor(() => expect(noticeText()).toContain("Not saved"));
+	write("Kept");
+	submit();
+	await vi.waitFor(() => expect(leaving()).toBe(false));
+	expect(noticeText()).toContain("Not saved");
+});
+
+test("on a phone, Refresh asks first while something is unsaved", async () => {
+	vi.spyOn(console, "error").mockImplementation(() => {});
+	const asked = vi.spyOn(window, "confirm").mockReturnValue(false);
+	const site = siteOf([{ date: TODAY, entries: papers(1) }]);
+	site.owner = {
+		read: {},
+		tags: {},
+		comments: {},
+		feedback: {},
+		takeaways: {},
+	};
+	await openPage(site, { owner: true, phone: true });
+	const refresh = () =>
+		document.querySelector<HTMLElement>(".phone-bar__refresh")?.click();
+	refresh();
+	expect(asked).not.toHaveBeenCalled();
+	write("Half a comment");
+	refresh();
+	expect(asked).toHaveBeenCalledWith("Reload and lose what isn't saved?");
+	expect(leaving()).toBe(true);
+	asked.mockReturnValue(true);
+	refresh();
+	// The browser doesn't ask again
+	expect(leaving()).toBe(false);
+});

@@ -64,7 +64,6 @@ Feature: Reading on a phone
     When the owner picks the day 100 days ago in the bar's menu
     Then that day is at the top of the window, open, showing its papers tagged To read
 
-  @skip
   Scenario: A comment that couldn't be saved says so, and Retry saves it
     Given the site can't save comments
     When the owner comments "Check the baseline." on today's 2nd paper

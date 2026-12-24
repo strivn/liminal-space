@@ -167,6 +167,27 @@ export function createStateRefresh(
 	return refreshState;
 }
 
+let unsavedChecks: (() => boolean)[] = [];
+let leaving = false;
+const holdsUnsavedText = () => unsavedChecks.some((check) => check());
+
+export function askBeforeLeaving(holdsUnsaved: (() => boolean)[]): void {
+	unsavedChecks = holdsUnsaved;
+	leaving = false;
+	window.addEventListener("beforeunload", (event) => {
+		if (!leaving && holdsUnsavedText()) event.preventDefault();
+	});
+}
+
+// iOS asks nothing on reload
+export function reloadPage(): void {
+	if (holdsUnsavedText()) {
+		if (!window.confirm("Reload and lose what isn't saved?")) return;
+		leaving = true;
+	}
+	window.location.reload();
+}
+
 export function refreshOnReturn(refreshState: () => Promise<boolean>): void {
 	document.addEventListener("visibilitychange", () => {
 		if (document.visibilityState !== "visible") return;

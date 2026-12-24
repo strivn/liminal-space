@@ -1,7 +1,12 @@
 import { expect, type Locator, type Page } from "@playwright/test";
-import { ASK_MESSAGES } from "../../shared/owner-protocol.ts";
+import { ASK_MESSAGES, mentionsClaude } from "../../shared/owner-protocol.ts";
 import { type Gate, makeGate } from "../support/cloud.ts";
-import { commentPanel, entryOf, openCommentBox } from "./reading.steps.ts";
+import {
+	commentPanel,
+	entryOf,
+	openCommentBox,
+	saveComment,
+} from "./reading.steps.ts";
 import { Given, nthPaper, pageOf, Then, When, type World } from "./world.ts";
 
 const asked = new WeakMap<World, string>();
@@ -95,6 +100,10 @@ When(
 		world.paper = paper;
 		asked.set(world, text);
 		await openCommentBox(page, paper);
+		if (!mentionsClaude(text)) {
+			await saveComment(page, text);
+			return;
+		}
 		const answered = page.waitForResponse((response) =>
 			response.url().endsWith("/api/owner/ask"),
 		);
