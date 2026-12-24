@@ -10,6 +10,7 @@ import { el } from "../../site/page/dom.ts";
 import { renderEntry } from "../../site/page/entry.ts";
 import { literalPieces, proseNodes } from "../../site/page/text.ts";
 import { linkAddresses, typeset } from "../../site/page/typeset.ts";
+import { expectLinearReading } from "../support/growth.ts";
 import { loadKatex, unloadKatex } from "./page-site.ts";
 
 const consoleCalls: unknown[][] = [];
@@ -467,10 +468,9 @@ test("a Claude reply with a tilde percentage and a dollar amount stays as writte
 	expect(consoleCalls).toEqual([]);
 });
 
-const LARGE_TEXT_LENGTH = 100_000;
-const READ_LIMIT_MS = 250;
+const LARGE_TEXT_LENGTH = 200_000;
 
-test("security: 100 KB of unclosed groups, accents, quotes, citations or dollar amounts is read within 250 ms", () => {
+test("security: 200 KB of unclosed groups, accents, quotes, citations or dollar amounts takes time in step with its size", () => {
 	const units = [
 		"{\\x ",
 		"\\'{",
@@ -485,12 +485,10 @@ test("security: 100 KB of unclosed groups, accents, quotes, citations or dollar 
 		(text: string) => literalPieces(text),
 	];
 	for (const unit of units) {
-		const repeat = Math.ceil(LARGE_TEXT_LENGTH / unit.length);
-		const text = `${unit.repeat(repeat)}a$5`;
 		for (const reader of readers) {
-			const start = performance.now();
-			reader(text);
-			expect(performance.now() - start, unit).toBeLessThan(READ_LIMIT_MS);
+			expectLinearReading(unit, LARGE_TEXT_LENGTH, (repeated) =>
+				reader(`${repeated}a$5`),
+			);
 		}
 	}
 });

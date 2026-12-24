@@ -801,12 +801,10 @@ describe("items left for describe.ts", () => {
 	});
 });
 
-test("a feed item whose text is 200,000 unclosed tags is read in under one second", () => {
-	const started = performance.now();
-	const text = plainText(`<p>kept</p>${"<".repeat(200_000)}`);
-
-	expect(performance.now() - started).toBeLessThan(1000);
-	expect(text).toBe(`kept ${"<".repeat(200_000)}`);
+test("a feed item whose text is 200,000 unclosed tags is read in time in step with its size", () => {
+	expectLinearReading("<", 200_000, (unclosed) => {
+		expect(plainText(`<p>kept</p>${unclosed}`)).toBe(`kept ${unclosed}`);
+	});
 });
 
 test("a feed item of unclosed paragraphs takes time in step with its size", () => {

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 import { htmlToText, tagsNamed } from "../../scripts/lib/html.ts";
 import { figureFromHtml } from "../../scripts/scout/arxiv/figure.ts";
+import { expectLinearReading } from "../support/growth.ts";
 
 test("the tag reader finds every tag of a given name in any letter case, with its text and position", () => {
 	const html = '<p>One</p><META name="a" content="1"><meta\ncontent="2">';
@@ -69,23 +70,11 @@ test("after a quote that never closes, the tag reader still finds the next tag",
 });
 
 const PAGE_BYTES = 400 * 1024;
-const LIMIT_MS = 250;
 
-function timeOn(unit: string, read: (page: string) => unknown): number {
-	const page = unit.repeat(Math.ceil(PAGE_BYTES / unit.length));
-	const started = performance.now();
-	read(page);
-	return performance.now() - started;
-}
-
-test("security: the tag reader reads 400 KB of tags that never close in under 250 ms", () => {
-	let found = -1;
-	const ms = timeOn("<meta ", (page) => {
-		found = tagsNamed(page, ["meta"]).length;
+test("security: the tag reader reads 400 KB of tags that never close in time in step with their size", () => {
+	expectLinearReading("<meta ", PAGE_BYTES, (page) => {
+		assert.equal(tagsNamed(page, ["meta"]).length, 0);
 	});
-
-	assert.equal(found, 0);
-	assert.ok(ms < LIMIT_MS, `took ${Math.round(ms)} ms`);
 });
 
 const BASE = "https://arxiv.org/html/2507.11473v1";
@@ -118,10 +107,10 @@ const FIGURE_SHAPES: [string, string, (repeated: string) => string][] = [
 ];
 
 for (const [what, unit, wrap] of FIGURE_SHAPES) {
-	test(`security: finding Figure 1 in 400 KB of ${what} takes under 250 ms`, () => {
-		const ms = timeOn(unit, (repeated) => figureFromHtml(wrap(repeated), BASE));
-
-		assert.ok(ms < LIMIT_MS, `took ${Math.round(ms)} ms`);
+	test(`security: finding Figure 1 in 400 KB of ${what} takes time in step with their size`, () => {
+		expectLinearReading(unit, PAGE_BYTES, (repeated) => {
+			figureFromHtml(wrap(repeated), BASE);
+		});
 	});
 }
 
@@ -139,11 +128,8 @@ test("text from HTML: an encoded &lt;b&gt; stays visible as <b> instead of being
 	);
 });
 
-test("a page of 200,000 unclosed tags is stripped in under one second", () => {
-	const html = `<p>kept</p>${"<".repeat(200_000)}`;
-	const started = performance.now();
-	const text = htmlToText(html);
-
-	assert.ok(performance.now() - started < 1000, "stripped in under 1 second");
-	assert.equal(text, `kept${"<".repeat(200_000)}`);
+test("a page of 200,000 unclosed tags is stripped in time in step with its size", () => {
+	expectLinearReading("<", 200_000, (unclosed) => {
+		assert.equal(htmlToText(`<p>kept</p>${unclosed}`), `kept${unclosed}`);
+	});
 });
