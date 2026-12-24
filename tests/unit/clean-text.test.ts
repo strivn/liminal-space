@@ -11,6 +11,7 @@ import { crossrefEntry } from "../../scripts/scout/proceedings/sites.ts";
 import { pageDescriptions } from "../../scripts/scout/web/describe.ts";
 import { cleanEntry, cleanText } from "../../shared/clean-text.ts";
 import { isJsonObject } from "../../shared/narrow.ts";
+import { expectLinearReading } from "../support/growth.ts";
 import { closeServers, serve } from "./local-server.ts";
 
 afterAll(closeServers);
@@ -251,13 +252,10 @@ test("Zero-width spaces and word joiners are removed", () => {
 	);
 });
 
-test("200 KB of unclosed elements is cleaned in well under a second", () => {
+test("200 KB of unclosed elements is cleaned in time in step with its size", () => {
 	for (const unit of ["<script>", "<jats:title>", "<jats:alternatives>"]) {
-		const text = `${unit}x `.repeat(200_000 / (unit.length + 2));
-		const started = performance.now();
-		const cleaned = cleanText(text, "markup");
-		const elapsed = performance.now() - started;
-		assert.ok(elapsed < 250, `${unit} took ${elapsed} ms`);
-		assert.equal(cleaned, "x ".repeat(200_000 / (unit.length + 2)).trim());
+		expectLinearReading(`${unit}x `, 200_000, (text) => {
+			assert.equal(cleanText(text, "markup"), text.replaceAll(unit, "").trim());
+		});
 	}
 });
