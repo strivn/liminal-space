@@ -80,7 +80,7 @@ import {
 	createSelectedView,
 	type MarkedPaper,
 	markKicker,
-	type NoteSaver,
+	type Notes,
 } from "./selected-view.ts";
 import { createShelf } from "./shelf.ts";
 import { listenForShortcuts } from "./shortcuts.ts";
@@ -288,7 +288,11 @@ function render(
 	const takeawayBoard = createTakeawayBoard(saved.takeaways, sender, notice);
 	const standoutBoard = createStandoutBoard(saved.standouts, sender, notice);
 	if (owner !== null)
-		askBeforeLeaving([board.holdsUnsaved, takeawayBoard.holdsUnsaved]);
+		askBeforeLeaving([
+			board.holdsUnsaved,
+			takeawayBoard.holdsUnsaved,
+			standoutBoard.holdsUnsaved,
+		]);
 	const redraw = () => {
 		for (const showPressed of toggleViews) showPressed();
 		search?.refresh();
@@ -413,9 +417,9 @@ function render(
 	const selectedRoot = document.getElementById("selected-view");
 	if (selectedRoot === null)
 		throw new Error("index.html has no #selected-view");
-	let saveNote: NoteSaver | null = null;
-	if (owner !== null) saveNote = standoutBoard.setNote;
-	const selectedView = createSelectedView(selectedRoot, saveNote);
+	let notes: Notes | null = null;
+	if (owner !== null) notes = standoutBoard;
+	const selectedView = createSelectedView(selectedRoot, notes);
 	const reportSelected = (error: unknown) =>
 		console.error("Selected not drawn:", error);
 	let drawing = 0;

@@ -2,9 +2,10 @@ import { hasText } from "../../shared/entry-checks.ts";
 import { isJsonObject } from "../../shared/narrow.ts";
 import { OWNER_TEXT_CHARS } from "../../shared/owner-protocol.ts";
 import { SHORT_MONTHS } from "./days.ts";
-import { el } from "./dom.ts";
+import { el, status } from "./dom.ts";
 import { titleLinksOf } from "./entry.ts";
 import { SELECTED_TEXT, VIEW_NAMES } from "./selected.ts";
+import type { StandoutBoard } from "./standout-board.ts";
 import type { Entry } from "./types.ts";
 import { linkAddresses, typeset } from "./typeset.ts";
 
@@ -63,15 +64,19 @@ function metaOf(entry: Entry): string {
 	return parts.join(" · ");
 }
 
-export type NoteSaver = (id: string, note: string) => void;
+// The owner's copy only
+export type Notes = Pick<StandoutBoard, "setNote" | "warning">;
+
+type Typing = { drafts: Map<string, string>; redrawing: boolean };
 
 function noteCard(
 	paper: MarkedPaper,
 	position: number,
-	saveNote: NoteSaver | null,
-	drafts: Map<string, string>,
+	notes: Notes | null,
+	typing: Typing,
 ) {
-	if (saveNote === null) {
+	const drafts = typing.drafts;
+	if (notes === null) {
 		if (paper.note.trim() === "") return null;
 		return el(
 			"div",
@@ -94,12 +99,20 @@ function noteCard(
 		if (box.value === paper.note) drafts.delete(paper.entry.id);
 		else drafts.set(paper.entry.id, box.value);
 	});
-	box.addEventListener("change", () => {
+	const save = () => {
 		drafts.delete(paper.entry.id);
 		paper.note = box.value;
-		saveNote(paper.entry.id, box.value);
+		notes.setNote(paper.entry.id, box.value);
+	};
+	// A redraw isn't leaving
+	box.addEventListener("change", () => {
+		if (!typing.redrawing) save();
 	});
-	return el(
+	// Redrawn boxes send no change
+	box.addEventListener("blur", () => {
+		if (!typing.redrawing && drafts.has(paper.entry.id)) save();
+	});
+	const card = el(
 		"div",
 		{ class: "note" },
 		el(
@@ -114,13 +127,26 @@ function noteCard(
 		),
 		box,
 	);
+	const warning = notes.warning(paper.entry.id);
+	if (warning !== undefined) {
+		const shownWarning = status("warning", warning);
+		shownWarning.classList.add("note__warning");
+		const retry = el(
+			"button",
+			{ type: "button", class: "comment-action" },
+			"Retry",
+		);
+		retry.addEventListener("click", save);
+		card.append(shownWarning, el("div", { class: "comment__actions" }, retry));
+	}
+	return card;
 }
 
 function paperRow(
 	paper: MarkedPaper,
 	position: number,
-	saveNote: NoteSaver | null,
-	drafts: Map<string, string>,
+	notes: Notes | null,
+	typing: Typing,
 ) {
 	const entry = paper.entry;
 	const url = titleLinksOf(entry).title;
@@ -146,7 +172,7 @@ function paperRow(
 			title,
 			el("p", { class: "standout__meta" }, metaOf(entry)),
 			abstract,
-			noteCard(paper, position, saveNote, drafts),
+			noteCard(paper, position, notes, typing),
 		),
 	);
 }
@@ -163,11 +189,11 @@ type SelectedView = { draw: (papers: MarkedPaper[]) => void };
 
 export function createSelectedView(
 	root: HTMLElement,
-	saveNote: NoteSaver | null,
+	notes: Notes | null,
 ): SelectedView {
 	let picked: string | null = null;
 	let shown: MarkedPaper[] = [];
-	const drafts = new Map<string, string>();
+	const typing: Typing = { drafts: new Map(), redrawing: false };
 
 	function draw(papers: MarkedPaper[]) {
 		const active = document.activeElement;
@@ -204,7 +230,7 @@ export function createSelectedView(
 		});
 		const rows = shown
 			.filter((paper) => picked === null || topicOf(paper.entry) === picked)
-			.map((paper, position) => paperRow(paper, position, saveNote, drafts));
+			.map((paper, position) => paperRow(paper, position, notes, typing));
 		const filter: HTMLElement[] = [];
 		if (buttons.length > 0)
 			filter.push(
@@ -227,11 +253,13 @@ export function createSelectedView(
 					),
 				),
 			);
+		typing.redrawing = true;
 		root.replaceChildren(
 			el("h2", null, VIEW_NAMES.selected),
 			...filter,
 			el("div", { class: "standouts" }, ...rows),
 		);
+		typing.redrawing = false;
 		if (focused !== null) {
 			const restored = [
 				...root.querySelectorAll<HTMLTextAreaElement>(".standout__note"),

@@ -22,7 +22,7 @@ export const SELECTED_TEXT = {
 	filterByTopic: "Filter by topic",
 	note: "Note",
 	addNote: "Add a note",
-	noteHint: "Shown on the public Selected page.",
+	noteHint: "Shown on the public Selected page. Saves when you leave the box.",
 };
 
 export function isFeedView(view: View): view is FeedView {

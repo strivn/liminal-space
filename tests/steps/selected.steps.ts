@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect } from "@playwright/test";
 import {
+	Given,
 	nthPaper,
 	OPENALEX_TOPIC,
 	openPage,
@@ -16,7 +17,7 @@ const SAVED = (response: { url(): string; request(): { method(): string } }) =>
 	response.request().method() === "POST";
 
 When(
-	/^(?:the owner )?selects today's (\d+)(?:st|nd|rd|th) paper$/,
+	/^(?:the owner )?select(?:s|ed) today's (\d+)(?:st|nd|rd|th) paper$/,
 	async ({ world, browser }, position: string) => {
 		const page = await pageOf(world, browser, "owner");
 		const paper = nthPaper(world, world.today, Number(position));
@@ -30,8 +31,12 @@ When(
 	},
 );
 
+Given("the site can't save notes", ({ world }) => {
+	world.brokenSaves.add("standouts");
+});
+
 When(
-	/^(?:the owner )?writes the note "(.*)" on it in Selected$/,
+	/^(?:the owner )?writes the note "(.*)"(?: on it)? in Selected$/,
 	async ({ world, browser }, note: string) => {
 		const page = await pageOf(world, browser, "owner");
 		await page.getByRole("link", { name: "Selected" }).click();
@@ -39,7 +44,16 @@ When(
 		const box = page.getByRole("textbox", { name: "Note" });
 		await box.fill(note);
 		await box.blur();
-		expect((await saved).status()).toBe(200);
+		const status = world.brokenSaves.has("standouts") ? 500 : 200;
+		expect((await saved).status()).toBe(status);
+	},
+);
+
+Then(
+	"the note's box still reads {string}",
+	async ({ world, browser }, note: string) => {
+		const page = await pageOf(world, browser, "owner");
+		await expect(page.getByRole("textbox", { name: "Note" })).toHaveValue(note);
 	},
 );
 
