@@ -19,7 +19,7 @@ import {
 	tagsChangeOf,
 	takeawayChangeOf,
 } from "./checks.ts";
-import { readState } from "./notes.ts";
+import { readSelected, readState } from "./notes.ts";
 import {
 	saveComments,
 	saveFeedback,
@@ -52,6 +52,19 @@ export async function answerOwnerState(
 		return json(await readState(env.DB, counter(log)));
 	} catch (error) {
 		return tryAgain(log, "state read failed", error);
+	}
+}
+
+export async function answerOwnerSelected(
+	_request: Request,
+	env: Env,
+	_ctx: ExecutionContext,
+	log: RequestLog,
+): Promise<Response> {
+	try {
+		return json(await readSelected(env.DB, counter(log)));
+	} catch (error) {
+		return tryAgain(log, "selected read failed", error);
 	}
 }
 
