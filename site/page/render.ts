@@ -50,7 +50,12 @@ import { createFeedFilter } from "./feed-filter.ts";
 import { createFeedbackBoard } from "./feedback-board.ts";
 import { refreshIcon } from "./icons.ts";
 import { createMonths, skippedWarning } from "./months.ts";
-import { notificationButton, showBadge, unreadToday } from "./notifications.ts";
+import {
+	notificationButton,
+	showBadge,
+	switchComes,
+	unreadToday,
+} from "./notifications.ts";
 import { showSubjects } from "./openalex-lines.ts";
 import {
 	askBeforeLeaving,
@@ -156,6 +161,11 @@ export async function start(): Promise<Drawn> {
 	// Status region comes first
 	startStatusRegion();
 	const setRefresh = startRefresh();
+	// Room before any list draws
+	if (isOwnerPage() && switchComes())
+		document
+			.getElementById("freshness")
+			?.classList.add("masthead__meta--switch");
 	try {
 		return await drawFromData(main, failed, setRefresh);
 	} finally {
@@ -322,8 +332,8 @@ function drawHeader(
 	if (owner) {
 		progressLine = el("div", { class: "progress" });
 		header.append(progressLine);
-		const turnOnNotifications = notificationButton();
-		if (turnOnNotifications !== null) header.append(turnOnNotifications);
+		const notifications = notificationButton();
+		if (notifications !== null) header.append(notifications);
 	}
 	if (warning) header.append(warning);
 	return progressLine;

@@ -94,3 +94,7 @@ h1 {
 .page--owner .masthead__meta {
 	min-height: 52px;
 }
+/* And the notification switch */
+.page--owner .masthead__meta--switch {
+	min-height: 82px;
+}

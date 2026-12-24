@@ -1,5 +1,6 @@
 import { isJsonObject } from "../../shared/narrow.ts";
 import { SERVICE_WORKER_POLICY } from "../../shared/notify-protocol.ts";
+import type { PushRemoval } from "../../shared/owner-protocol.ts";
 import { el } from "./dom.ts";
 import {
 	failureOf,
@@ -12,6 +13,7 @@ import {
 import type { Day, ReadState } from "./types.ts";
 
 export const TURN_ON_NOTIFICATIONS = "Turn on notifications";
+export const TURN_OFF_NOTIFICATIONS = "Turn off notifications";
 export const PUSH_UNAVAILABLE = "This browser can't receive notifications";
 
 const SERVICE_WORKER = "sw.js";
@@ -27,10 +29,15 @@ function canTakeNotifications(): boolean {
 	);
 }
 
-async function holdsSubscription(): Promise<boolean> {
+async function heldSubscription(): Promise<PushSubscription | null> {
 	const registration = await navigator.serviceWorker.getRegistration();
-	if (registration === undefined) return false;
-	return (await registration.pushManager.getSubscription()) !== null;
+	return (await registration?.pushManager.getSubscription()) ?? null;
+}
+
+// Permission can be withdrawn later
+async function isOn(): Promise<boolean> {
+	if (Notification.permission !== "granted") return false;
+	return (await heldSubscription()) !== null;
 }
 
 // The one script address allowed
@@ -103,7 +110,8 @@ async function subscribeThisDevice(): Promise<string | null> {
 async function turnOn(button: HTMLButtonElement): Promise<void> {
 	const permission = await Notification.requestPermission();
 	if (permission !== "granted") {
-		button.remove();
+		if (permission === "denied")
+			notice("Notifications weren't turned on: this browser blocks them");
 		return;
 	}
 	let problem: string | null;
@@ -120,7 +128,6 @@ async function turnOn(button: HTMLButtonElement): Promise<void> {
 		notice(`Notifications weren't turned on: ${problem}`);
 		return;
 	}
-	button.remove();
 	await showBadge(latestUnread);
 }
 
@@ -140,35 +147,64 @@ function pushUnavailableRemembered(): boolean {
 	}
 }
 
+// Site first, so retries work
+async function removeThisDevice(): Promise<string | null> {
+	const subscription = await heldSubscription();
+	if (subscription === null) return null;
+	const removal: PushRemoval = { endpoint: subscription.endpoint };
+	const answer = await postChange("push/off", JSON.stringify(removal));
+	if (answer?.status !== 204) return failureOf(answer) ?? UNREACHABLE;
+	const ended = await subscription.unsubscribe().catch((error) => {
+		console.error("The push subscription couldn't be ended:", error);
+		return false;
+	});
+	return ended ? null : "the browser didn't stop them";
+}
+
+async function turnOff(): Promise<void> {
+	const problem = await removeThisDevice();
+	if (problem !== null) notice(`Notifications weren't turned off: ${problem}`);
+}
+
+export function switchComes(): boolean {
+	return canTakeNotifications() && !pushUnavailableRemembered();
+}
+
 export function notificationButton(): HTMLButtonElement | null {
-	if (
-		!canTakeNotifications() ||
-		Notification.permission === "denied" ||
-		pushUnavailableRemembered()
-	) {
-		return null;
-	}
+	if (!switchComes()) return null;
 	const button = el(
 		"button",
 		{ type: "button", class: "notify-button" },
 		TURN_ON_NOTIFICATIONS,
 	);
-	button.addEventListener("click", () => {
-		turnOn(button).catch((error) => {
-			console.error("Notifications couldn't be turned on:", error);
+	let on = false;
+	let busy = false;
+	const show = (now: boolean) => {
+		on = now;
+		button.textContent = now ? TURN_OFF_NOTIFICATIONS : TURN_ON_NOTIFICATIONS;
+		button.style.visibility = "";
+	};
+	const readState = () =>
+		isOn().then(show, (error) => {
+			console.error("The push subscription couldn't be read:", error);
+			show(false);
 		});
+	const change = async () => {
+		busy = true;
+		try {
+			await (on ? turnOff() : turnOn(button));
+		} catch (error) {
+			console.error("Notifications couldn't be switched:", error);
+		}
+		await readState();
+		busy = false;
+	};
+	button.addEventListener("click", () => {
+		if (!busy) void change();
 	});
 	if (Notification.permission === "granted") {
-		button.hidden = true;
-		holdsSubscription()
-			.then((holds) => {
-				if (holds) button.remove();
-				else button.hidden = false;
-			})
-			.catch((error) => {
-				console.error("The push subscription couldn't be read:", error);
-				button.remove();
-			});
+		button.style.visibility = "hidden";
+		void readState();
 	}
 	return button;
 }
