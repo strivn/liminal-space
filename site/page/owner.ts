@@ -16,7 +16,7 @@ export const SIGNED_OUT = "your sign-in ended";
 const NOTICE_MS = 5000;
 
 // Why a save failed
-export type Failure = typeof UNREACHABLE | typeof SIGNED_OUT;
+type Failure = typeof UNREACHABLE | typeof SIGNED_OUT;
 
 export const SIGNED_IN_AGAIN = "liminal-signed-in-again";
 

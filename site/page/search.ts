@@ -160,7 +160,7 @@ export type SearchDeps = {
 	) => void;
 };
 
-export type Search = {
+type Search = {
 	focusOn: (subject: string) => void;
 	reset: () => void;
 	showDay: (date: string) => void;
