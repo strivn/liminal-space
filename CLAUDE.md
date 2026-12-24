@@ -146,7 +146,10 @@ Rules that hold across folders:
 - `site/digests.js` changes only through the scripts. Each line is `digest(<JSON>);` and is checked by
   `shared/entry-checks.ts`; the Worker runs the same checks.
 - "Today" is the date in Asia/Jakarta, in the scripts (`scripts/lib/run-date.ts`) and on the page (`site/page/days.ts`).
-- A push never changes or removes a stored entry: `worker/src/push.ts` inserts with `ON CONFLICT DO NOTHING`.
+- A push never changes or removes a field a stored entry has: `worker/src/push.ts` adds a new entry, or adds the
+  fields a stored entry of the same type lacks, if the result passes the checks and is at most 256 KB. The sync token
+  can also store or replace a study (`study.ts`), set an add request's status and result (`requests.ts`), and store or
+  replace a run's log (`logs.ts`).
 - `WORKER_PATHS` in `worker/src/index.ts` must equal `assets.run_worker_first` in `wrangler.jsonc`;
   `tests/unit/worker-routes.test.ts` checks it.
 - Every Worker route checks the Access token itself. Owner POSTs also need the owner's email, the site's Origin and
