@@ -746,6 +746,14 @@ export function createCommentBoard(
 				return item;
 			}
 			wrapPassage(element, start, start + passage.length, id);
+			const mark = element.querySelector(
+				`mark.comment-mark[data-thread="${CSS.escape(id)}"]`,
+			);
+			// Tab reaches the first piece
+			const kind = thread?.comments.length === 0 ? "Highlight" : "Commented";
+			mark?.setAttribute("tabindex", "0");
+			mark?.setAttribute("role", "button");
+			mark?.setAttribute("aria-label", `${kind}: ${passage}`);
 			item.rank = RANK[field];
 			item.start = start;
 			return item;
