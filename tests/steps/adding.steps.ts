@@ -37,7 +37,8 @@ Then(
 	"Claude is told it is queued and to check the page in a few minutes",
 	({ world }) => {
 		expect(answers.get(world)).toBe(
-			"Queued 1 paper. Tell the user to check the page in a few minutes.",
+			"Queued 1 paper. Tell the user to check the page in a few minutes. " +
+				"If something isn't there, get_add_results says why.",
 		);
 	},
 );
