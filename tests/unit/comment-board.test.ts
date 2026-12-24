@@ -165,7 +165,12 @@ const highlightOn = (id: string, passage: string, occurrence = 1) => ({
 });
 
 function openPage(
-	options: { saved?: AllComments; screen?: Screen; ids?: string[] } = {},
+	options: {
+		saved?: AllComments;
+		screen?: Screen;
+		ids?: string[];
+		readAgain?: () => Promise<boolean>;
+	} = {},
 ): Page {
 	let screen: Screen = options.screen || "wide";
 	const columnListeners: (() => void)[] = [];
@@ -207,7 +212,7 @@ function openPage(
 		structuredClone(options.saved || {}),
 		createSender(),
 		(text) => notices.push(text),
-		async () => true,
+		options.readAgain ?? (async () => true),
 	);
 	const main = document.createElement("main");
 	document.body.append(main);
@@ -700,6 +705,159 @@ describe("replies, edits and deletes", () => {
 		await vi.waitFor(() =>
 			expect(view.column.querySelector(".comment__warning")).toBeNull(),
 		);
+	});
+});
+
+describe("an answer the page isn't streaming", () => {
+	const earlier = comment("c0", "A note to self.");
+	const question = comment("c1", "@Claude what is the loss?");
+	const claudes = {
+		...comment("c2", "The saved answer."),
+		author: "claude",
+	};
+	const asked = () => ({
+		[ENTRY_ID]: [wholeThread("t1", earlier, question)],
+	});
+	const busy = () => ({
+		[ENTRY_ID]: [{ ...wholeThread("t1", earlier, question), answering: true }],
+	});
+	const answered = () => ({
+		[ENTRY_ID]: [wholeThread("t1", earlier, question, claudes)],
+	});
+
+	// The site behind the page
+	function siteOf(first: AllComments, reply: () => Response) {
+		const site = { comments: first, asks: 0, reads: 0, redraws: 0 };
+		const holder: { page: Page | null } = { page: null };
+		const readAgain = async () => {
+			site.redraws += 1;
+			holder.page?.board.replace(structuredClone(site.comments));
+			return true;
+		};
+		const open = (saved: AllComments) => {
+			const page = openPage({ saved: saved, readAgain: readAgain });
+			holder.page = page;
+			vi.stubGlobal("fetch", async (url: string) => {
+				if (url.endsWith("/ask")) {
+					site.asks += 1;
+					return reply();
+				}
+				if (url.endsWith("/comments")) return new Response("{}");
+				site.reads += 1;
+				return Response.json({
+					read: {},
+					tags: {},
+					comments: site.comments,
+					feedback: {},
+					takeaways: {},
+				});
+			});
+			return page;
+		};
+		return { site, open };
+	}
+
+	function cutAfter(text: string): () => Response {
+		return () => {
+			let sent = false;
+			return new Response(
+				new ReadableStream({
+					pull(controller) {
+						if (sent) {
+							controller.error(new Error("the connection broke"));
+							return;
+						}
+						sent = true;
+						controller.enqueue(new TextEncoder().encode(text));
+					},
+				}),
+			);
+		};
+	}
+
+	const note = (page: Page) =>
+		page.views[0]?.column.querySelector(".comment-ask")?.textContent ?? "";
+	const wait = () => vi.advanceTimersByTimeAsync(3000);
+
+	function ask(page: Page) {
+		const view = page.views[0] as CommentView;
+		press(view.column, "Reply");
+		type(box(page, view), question.text);
+		saveBox(box(page, view));
+	}
+
+	beforeEach(() => {
+		// Streams keep the real clock
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+	});
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	test("a question the site is answering shows that until the saved reply comes, and is not asked again", async () => {
+		const { site, open } = siteOf(busy(), () => new Response("unwanted"));
+		const page = open(busy());
+		expect(note(page)).toBe("Claude is answering…");
+		await wait();
+		await wait();
+		expect(site.reads).toBe(2);
+		expect(site.redraws).toBe(0);
+
+		site.comments = answered();
+		await wait();
+		expect(note(page)).toBe("");
+		expect(page.views[0]?.column.textContent).toContain("The saved answer.");
+		await wait();
+		expect(site.reads).toBe(3);
+		expect(site.asks).toBe(0);
+	});
+
+	test("a connection that breaks keeps the text shown, says so, then shows the saved reply", async () => {
+		const { site, open } = siteOf(busy(), cutAfter("Half an ans"));
+		const page = open({ [ENTRY_ID]: [wholeThread("t1", earlier)] });
+		ask(page);
+		await vi.waitFor(() =>
+			expect(note(page)).toContain("The connection broke."),
+		);
+		expect(note(page)).toContain("Half an ans");
+
+		await wait();
+		expect(note(page)).toContain("Half an ans");
+		site.comments = answered();
+		await wait();
+		expect(note(page)).toBe("");
+		expect(page.views[0]?.column.textContent).toContain("The saved answer.");
+		expect(site.asks).toBe(1);
+	});
+
+	test("a broken answer that was never saved offers Retry, keeps its text and waits for a press", async () => {
+		const { site, open } = siteOf(asked(), cutAfter("Half an ans"));
+		const page = open({ [ENTRY_ID]: [wholeThread("t1", earlier)] });
+		ask(page);
+		await vi.waitFor(() =>
+			expect(note(page)).toContain("The connection broke."),
+		);
+		await wait();
+		expect(note(page)).toContain("Half an ans");
+		expect(note(page)).toContain("Claude couldn't answer.");
+		expect(note(page)).toContain("Retry");
+		await wait();
+		expect(site.asks).toBe(1);
+	});
+
+	test("a request the site refuses because it is answering waits for the reply", async () => {
+		const { site, open } = siteOf(
+			busy(),
+			() => new Response("answering", { status: 409 }),
+		);
+		const page = open({ [ENTRY_ID]: [wholeThread("t1", earlier)] });
+		ask(page);
+		await vi.waitFor(() => expect(site.asks).toBe(1));
+		expect(note(page)).toBe("Claude is answering…");
+		site.comments = answered();
+		await wait();
+		expect(note(page)).toBe("");
+		expect(site.asks).toBe(1);
 	});
 });
 

@@ -31,6 +31,7 @@ type Thread = {
 };
 export type SiteThread = Omit<Thread, "comments"> & {
 	highlight: boolean;
+	answering?: true;
 	comments: Comment[];
 };
 export type Comment = {
@@ -95,12 +96,14 @@ export type CommentAuthor = "owner" | "claude";
 
 export type AskRefusal = "notSetUp" | "budget" | "failed";
 
-export const ASK_MESSAGES: Record<AskRefusal | "answering", string> = {
-	answering: "Claude is answering…",
-	notSetUp: "Claude isn't set up on this site.",
-	budget: "Claude's budget for this month is used up.",
-	failed: "Claude couldn't answer.",
-};
+export const ASK_MESSAGES: Record<AskRefusal | "answering" | "broke", string> =
+	{
+		answering: "Claude is answering…",
+		broke: "The connection broke.",
+		notSetUp: "Claude isn't set up on this site.",
+		budget: "Claude's budget for this month is used up.",
+		failed: "Claude couldn't answer.",
+	};
 
 export function mentionsClaude(text: string): boolean {
 	return CLAUDE_MENTION.test(text);

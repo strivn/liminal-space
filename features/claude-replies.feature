@@ -5,7 +5,6 @@ Feature: Asking Claude in a comment
   Background:
     Given today has 15 papers
 
-  @skip
   Scenario: A page reloaded while Claude answers shows that Claude is answering, then the reply
     Given Claude is still answering "@Claude what is the loss?" on today's 5th paper
     When the owner reloads the page
