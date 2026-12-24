@@ -35,6 +35,12 @@ const settle = () => new Promise((done) => setTimeout(done, 0));
 
 type Entry = ReturnType<typeof paperEntry>;
 
+// Pushes older days off the page
+const BETWEEN = ["2026-09-26", "2026-09-25"].map((date) => ({
+	date: date,
+	entries: [paperEntry(`2609.${date.slice(8)}000`, `Filler ${date}`)],
+}));
+
 const aboutTopic = (entry: Entry, topic: string): Entry => ({
 	...entry,
 	openalex: {
@@ -553,6 +559,7 @@ test("The owner's Selected gets a marked paper of an older month without loading
 	);
 	const site = siteOf([
 		{ date: TODAY, entries: [paperEntry("2609.00001", "P1")] },
+		...BETWEEN,
 		{ date: "2026-07-10", entries: [old] },
 	]);
 	ownerMarks(site, { [old.id]: { date: "2026-09-01", note: "From July" } });
@@ -833,6 +840,7 @@ test("A paper marked on another device shows in Selected once the page reads its
 	const old = paperEntry("2607.00001", "Old July paper");
 	const site = siteOf([
 		{ date: TODAY, entries: [alignmentA] },
+		...BETWEEN,
 		{ date: "2026-07-10", entries: [old] },
 	]);
 	ownerMarks(site, {});
