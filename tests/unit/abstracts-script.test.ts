@@ -2,10 +2,9 @@ import { readFileSync, writeFileSync } from "node:fs";
 import type { IncomingMessage } from "node:http";
 import { join } from "node:path";
 import { afterAll, afterEach, describe, expect, test } from "vitest";
+import { digestText, entriesOfLine } from "../support/entries.ts";
 import { closeServers, serve, serveUnlisted } from "../support/local-server.ts";
 import {
-	digestText,
-	entriesOfLine,
 	type Ran,
 	removeTempFolders,
 	runScript,

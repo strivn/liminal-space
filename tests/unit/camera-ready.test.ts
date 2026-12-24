@@ -8,11 +8,10 @@ import {
 	matchPublished,
 	readProceedings,
 } from "../../scripts/scout/proceedings/camera-ready.ts";
+import { digestText, entriesOfLine } from "../support/entries.ts";
 import { expectLinearReading } from "../support/growth.ts";
 import { closeServers, serve } from "../support/local-server.ts";
 import {
-	digestText,
-	entriesOfLine,
 	removeTempFolders,
 	runScript,
 	scriptPath,

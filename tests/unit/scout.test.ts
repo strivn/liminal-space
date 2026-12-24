@@ -34,6 +34,7 @@ import {
 	scriptPath,
 	tempFolder,
 } from "../support/run-script.ts";
+import { jobOf, stepOf, workflowText } from "../support/workflow.ts";
 
 const SCRIPT = new URL("../../scripts/scout/scout.ts", import.meta.url);
 
@@ -1412,25 +1413,9 @@ test("the session's first message holds no disliked paper", async () => {
 });
 
 test("scout.yml runs post-scout enrichment and push only after Pull the database succeeds", () => {
-	const workflow = readFileSync(
-		new URL("../../.github/workflows/scout.yml", import.meta.url),
-		"utf8",
-	);
-	const jobOf = (name: string, next: string) => {
-		const from = workflow.indexOf(`\n  ${name}:\n`);
-		const to = workflow.indexOf(`\n  ${next}:\n`);
-		assert.ok(from > -1 && to > from, `missing job: ${name}`);
-		return workflow.slice(from, to);
-	};
-	const stepOf = (job: string, name: string) => {
-		const header = `      - name: ${name}\n`;
-		const from = job.indexOf(header);
-		assert.notEqual(from, -1, `missing step: ${name}`);
-		const next = job.indexOf("\n      - ", from + header.length);
-		return job.slice(from, next === -1 ? job.length : next);
-	};
-	const scout = jobOf("scout", "publish");
-	const publish = jobOf("publish", "backfill");
+	const workflow = workflowText("scout.yml");
+	const scout = jobOf(workflow, "scout");
+	const publish = jobOf(workflow, "publish");
 
 	assert.match(stepOf(scout, "Pull the database"), /\n {8}id: pull\n/);
 	assert.match(scout, /\n {6}pulled: \$\{\{ steps\.pull\.outcome \}\}\n/);

@@ -15,6 +15,12 @@ import {
 	workerEnv,
 } from "../fixtures/worker-in-node.ts";
 import { ignoreCost, workerModule } from "../support/owner-worker.ts";
+import {
+	storeEntry,
+	storeRead,
+	storeStandout,
+	storeThread,
+} from "../support/seeds.ts";
 
 type Log = {
 	method: string;
@@ -161,7 +167,7 @@ test("security: tools/list marks only the tools that never write as read-only", 
 
 test("security: the tools marked read-only write no row", async () => {
 	const { db, env } = siteWith();
-	seed(db, "2026-10-20", aPaper("Steering study"));
+	storeEntry(db, "2026-10-20", aPaper("Steering study"));
 	const answer = await rpc(env, "tools/list", {});
 	const readOnly = (answer.body.result?.tools ?? []).filter(
 		(tool) => tool.annotations !== undefined,
@@ -589,13 +595,10 @@ test("security: add_links queues a link given twice in one call only once, and a
 
 test("get_digest and search say that a paper is selected, with its note, and nothing once it is unmarked", async () => {
 	const { db, env } = siteWith();
-	seed(db, "2026-10-20", aPaper("Steering study"));
-	seed(db, "2026-10-20", aPaper("Unmarked study"));
-	const mark = db.prepare(
-		"INSERT INTO standouts (entry_id, date, note) VALUES (?, ?, ?)",
-	);
-	mark.run("arxiv:steering-study", "2026-10-21", "Strong baseline.");
-	mark.run("arxiv:unmarked-study", null, "Kept for later.");
+	storeEntry(db, "2026-10-20", aPaper("Steering study"));
+	storeEntry(db, "2026-10-20", aPaper("Unmarked study"));
+	storeStandout(db, "arxiv:steering-study", "2026-10-21", "Strong baseline.");
+	storeStandout(db, "arxiv:unmarked-study", null, "Kept for later.");
 	const answers = [
 		textOf(await callTool("get_digest", {}, env)),
 		textOf(await callTool("search", { query: "study" }, env)),
@@ -844,15 +847,6 @@ test("a request left running for 31 minutes is started again by the cron", async
 
 // Search and get_digest
 
-let seq = 0;
-
-function seed(db: DatabaseSync, date: string, entry: JsonObject) {
-	seq += 1;
-	db.prepare(
-		"INSERT INTO entries (id, date, seq, json, updated) VALUES (?, ?, ?, ?, ?)",
-	).run(String(entry.id), date, seq, JSON.stringify(entry), NOW);
-}
-
 function aPaper(title: string, more: JsonObject = {}): JsonObject {
 	const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, "-");
 	return {
@@ -886,8 +880,8 @@ function titlesIn(text: string, titles: string[]): string[] {
 
 test("search finds only the entries that hold every word", async () => {
 	const { db, env } = siteWith();
-	seed(db, "2026-10-20", aPaper("Chain of Thought Monitorability"));
-	seed(db, "2026-10-20", aPaper("Monitoring Reward Hacking in Agents"));
+	storeEntry(db, "2026-10-20", aPaper("Chain of Thought Monitorability"));
+	storeEntry(db, "2026-10-20", aPaper("Monitoring Reward Hacking in Agents"));
 	const text = textOf(
 		await callTool("search", { query: "monitorability chain" }, env),
 	);
@@ -897,13 +891,13 @@ test("search finds only the entries that hold every word", async () => {
 
 test("search matches a word in an author, in the owner's comment or in the owner's takeaway", async () => {
 	const { db, env } = siteWith();
-	seed(
+	storeEntry(
 		db,
 		"2026-10-20",
 		aPaper("Scientist AI", { authors: ["Yoshua Bengio"] }),
 	);
-	seed(db, "2026-10-20", aPaper("Quiet Paper"));
-	seed(db, "2026-10-20", aPaper("Another Quiet Paper"));
+	storeEntry(db, "2026-10-20", aPaper("Quiet Paper"));
+	storeEntry(db, "2026-10-20", aPaper("Another Quiet Paper"));
 	const store = await workerModule<{
 		saveComments(
 			db: unknown,
@@ -961,7 +955,7 @@ test("search matches a word in an author, in the owner's comment or in the owner
 
 test("a search that matches nothing says so", async () => {
 	const { db, env } = siteWith();
-	seed(db, "2026-10-20", aPaper("Scientist AI"));
+	storeEntry(db, "2026-10-20", aPaper("Scientist AI"));
 	assert.equal(
 		textOf(await callTool("search", { query: "zebrafish" }, env)),
 		'No entry matches "zebrafish".',
@@ -972,7 +966,11 @@ test("more than 20 matches show the newest 20, newest first, and say there are m
 	const { db, env } = siteWith();
 	for (let day = 1; day <= 25; day++) {
 		const date = `2026-09-${String(day).padStart(2, "0")}`;
-		seed(db, date, aPaper(`Steering study ${String(day).padStart(2, "0")}`));
+		storeEntry(
+			db,
+			date,
+			aPaper(`Steering study ${String(day).padStart(2, "0")}`),
+		);
 	}
 	const text = textOf(await callTool("search", { query: "steering" }, env));
 	const titles = Array.from(
@@ -986,8 +984,8 @@ test("more than 20 matches show the newest 20, newest first, and say there are m
 
 test("a search result shows the owner's marks and comments, and an untouched entry shows none", async () => {
 	const { db, env } = siteWith();
-	seed(db, "2026-10-20", aPaper("Scientist AI"));
-	seed(db, "2026-10-20", aPaper("Scientist Plain"));
+	storeEntry(db, "2026-10-20", aPaper("Scientist AI"));
+	storeEntry(db, "2026-10-20", aPaper("Scientist Plain"));
 	const store = await workerModule<{
 		saveRead(
 			db: unknown,
@@ -1064,7 +1062,7 @@ test("a search result shows the owner's marks and comments, and an untouched ent
 test("search cuts a long abstract at 300 characters and marks it, and get_digest shows all of it", async () => {
 	const { db, env } = siteWith();
 	const abstract = `${"alpha ".repeat(230)}omega`;
-	seed(db, "2026-10-20", aPaper("Scientist AI", { abstract: abstract }));
+	storeEntry(db, "2026-10-20", aPaper("Scientist AI", { abstract: abstract }));
 	const found = textOf(await callTool("search", { query: "scientist" }, env));
 	assert.ok(found.includes(abstract.slice(0, 300)), found);
 	assert.equal(found.includes(abstract), false);
@@ -1117,18 +1115,17 @@ test("a search that matches 300 entries, 200 of them with the owner's notes, run
 	db.exec("BEGIN");
 	for (let k = 0; k < 300; k++) {
 		const day = String((k % 30) + 1).padStart(2, "0");
-		seed(db, `2026-10-${day}`, aPaper(`Steering study ${k}`));
+		storeEntry(db, `2026-10-${day}`, aPaper(`Steering study ${k}`));
 	}
 	for (let k = 0; k < 200; k++) {
-		db.prepare(
-			"INSERT INTO read_state (entry_id, depth, date) VALUES (?, 'abstract', '2026-10-20')",
-		).run(`arxiv:steering-study-${k}`);
-		db.prepare(
-			"INSERT INTO threads (id, entry_id, created) VALUES (?, ?, ?)",
-		).run(`t${k}`, `arxiv:steering-study-${k}`, NOW);
-		db.prepare(
-			"INSERT INTO comments (id, thread_id, text, created) VALUES (?, ?, 'a note', ?)",
-		).run(`c${k}`, `t${k}`, NOW);
+		const id = `arxiv:steering-study-${k}`;
+		storeRead(db, id, "abstract", "2026-10-20");
+		storeThread(db, id, {
+			id: `t${k}`,
+			commentId: `c${k}`,
+			text: "a note",
+			created: NOW,
+		});
 	}
 	db.exec("COMMIT");
 	let queries = 0;
@@ -1157,10 +1154,10 @@ test("a search that matches 300 entries, 200 of them with the owner's notes, run
 
 test("security: the wildcards % and _ in a search word match only themselves", async () => {
 	const { db, env } = siteWith();
-	seed(db, "2026-10-20", aPaper("Scaling to 100% recall"));
-	seed(db, "2026-10-20", aPaper("Sparse probes"));
-	seed(db, "2026-10-20", aPaper("The reward_model gap"));
-	seed(db, "2026-10-20", aPaper("The rewardXmodel gap"));
+	storeEntry(db, "2026-10-20", aPaper("Scaling to 100% recall"));
+	storeEntry(db, "2026-10-20", aPaper("Sparse probes"));
+	storeEntry(db, "2026-10-20", aPaper("The reward_model gap"));
+	storeEntry(db, "2026-10-20", aPaper("The rewardXmodel gap"));
 	const percent = textOf(await callTool("search", { query: "100%" }, env));
 	assert.ok(percent.includes("Scaling to 100% recall"), percent);
 	assert.equal(percent.includes("Sparse probes"), false);
@@ -1174,7 +1171,7 @@ test("security: the wildcards % and _ in a search word match only themselves", a
 test("search stays in sync with entry updates, deletes and INSERT OR REPLACE", async () => {
 	const { db, env } = siteWith();
 	const original = aPaper("Initial Title", { abstract: "oldphrase text" });
-	seed(db, "2026-10-20", original);
+	storeEntry(db, "2026-10-20", original);
 	assert.ok(
 		textOf(await callTool("search", { query: "oldphrase" }, env)).includes(
 			"Initial Title",
@@ -1231,7 +1228,7 @@ test("search stays in sync with entry updates, deletes and INSERT OR REPLACE", a
 
 test("search stays in sync with comment inserts, updates and deletes", async () => {
 	const { db, env } = siteWith();
-	seed(db, "2026-10-20", aPaper("Commented Paper"));
+	storeEntry(db, "2026-10-20", aPaper("Commented Paper"));
 	const store = await workerModule<{
 		saveComments(
 			db: unknown,
@@ -1309,7 +1306,7 @@ test("search stays in sync with comment inserts, updates and deletes", async () 
 
 test("search stays in sync with takeaway upserts and deletes", async () => {
 	const { db, env } = siteWith();
-	seed(db, "2026-10-20", aPaper("Takeaway Paper"));
+	storeEntry(db, "2026-10-20", aPaper("Takeaway Paper"));
 	const store = await workerModule<{
 		saveTakeaway(
 			db: unknown,
@@ -1379,10 +1376,10 @@ test("search stays in sync with takeaway upserts and deletes", async () => {
 
 test("search treats FTS5 operators, double quotes and mixed short-plus-long words literally", async () => {
 	const { db, env } = siteWith();
-	seed(db, "2026-10-20", aPaper("Safety AND Alignment in AI Systems"));
-	seed(db, "2026-10-20", aPaper('The "quoted" probe NOT failing'));
-	seed(db, "2026-10-20", aPaper("Safety without short tag"));
-	seed(db, "2026-10-20", aPaper("Either OR choice"));
+	storeEntry(db, "2026-10-20", aPaper("Safety AND Alignment in AI Systems"));
+	storeEntry(db, "2026-10-20", aPaper('The "quoted" probe NOT failing'));
+	storeEntry(db, "2026-10-20", aPaper("Safety without short tag"));
+	storeEntry(db, "2026-10-20", aPaper("Either OR choice"));
 
 	// FTS5 operator words AND, OR, NOT match literally
 	const andResult = textOf(await callTool("search", { query: "AND" }, env));
@@ -1416,7 +1413,7 @@ test("search treats FTS5 operators, double quotes and mixed short-plus-long word
 
 test("a NUL character in a search separates words instead of failing", async () => {
 	const { db, env } = siteWith();
-	seed(db, "2026-10-20", aPaper("Safety and Alignment"));
+	storeEntry(db, "2026-10-20", aPaper("Safety and Alignment"));
 	const found = textOf(
 		await callTool("search", { query: "safety\0alignment\0" }, env),
 	);
@@ -1425,7 +1422,7 @@ test("a NUL character in a search separates words instead of failing", async () 
 
 test("multi-word 3+ character search uses FTS5 virtual tables without full table scans", async () => {
 	const { db, env } = siteWith();
-	seed(db, "2026-10-20", aPaper("Chain of Thought Monitorability"));
+	storeEntry(db, "2026-10-20", aPaper("Chain of Thought Monitorability"));
 	let capturedSql = "";
 	let capturedValues: (string | number | null)[] = [];
 	const originalPrepare = env.DB.prepare.bind(env.DB);
@@ -1479,7 +1476,7 @@ test("the search index migration backfills existing entries, comments and takeaw
 		}
 		db.exec(readFileSync(join(migrationsDir, name), "utf8"));
 	}
-	seed(db, "2026-10-20", aPaper("Backfilled Entry Paper"));
+	storeEntry(db, "2026-10-20", aPaper("Backfilled Entry Paper"));
 	db.prepare(
 		"INSERT INTO threads (id, entry_id, created) VALUES ('t1', 'arxiv:backfilled-entry-paper', ?)",
 	).run(NOW);
@@ -1508,9 +1505,9 @@ test("the search index migration backfills existing entries, comments and takeaw
 
 test("get_digest gives a day's papers before its news, and the latest day when no date is given", async () => {
 	const { db, env } = siteWith();
-	seed(db, "2026-10-20", aNews("Hinton wins award"));
-	seed(db, "2026-10-20", aPaper("Scientist AI"));
-	seed(db, "2026-10-28", aPaper("Newest Paper"));
+	storeEntry(db, "2026-10-20", aNews("Hinton wins award"));
+	storeEntry(db, "2026-10-20", aPaper("Scientist AI"));
+	storeEntry(db, "2026-10-28", aPaper("Newest Paper"));
 	const day = textOf(await callTool("get_digest", { date: "2026-10-20" }, env));
 	assert.ok(
 		day.indexOf("Scientist AI") < day.indexOf("Hinton wins award"),
@@ -1524,8 +1521,8 @@ test("get_digest gives a day's papers before its news, and the latest day when n
 
 test("get_digest on a day without a digest refuses and names the nearest days that have one", async () => {
 	const { db, env } = siteWith();
-	seed(db, "2026-10-18", aPaper("Before"));
-	seed(db, "2026-10-21", aPaper("After"));
+	storeEntry(db, "2026-10-18", aPaper("Before"));
+	storeEntry(db, "2026-10-21", aPaper("After"));
 	const answer = await callTool("get_digest", { date: "2026-10-19" }, env);
 	assert.equal(answer.body.result?.isError, true);
 	const text = textOf(answer);
@@ -1543,7 +1540,7 @@ test("get_digest refuses a date that isn't YYYY-MM-DD", async () => {
 test("a digest whose Markdown passes 60 KB is cut after a whole entry and says how many were left out", async () => {
 	const { db, env } = siteWith();
 	for (let k = 0; k < 40; k++) {
-		seed(
+		storeEntry(
 			db,
 			"2026-10-20",
 			aPaper(`Long paper ${k}`, { abstract: "word ".repeat(400) }),
@@ -1811,7 +1808,7 @@ test("a search answer is cut at the size limit a digest answer has, and says it 
 	const { db, env } = siteWith();
 	for (let day = 1; day <= 20; day++) {
 		const date = `2026-09-${String(day).padStart(2, "0")}`;
-		seed(
+		storeEntry(
 			db,
 			date,
 			aPaper(`Steering study ${String(day).padStart(2, "0")}`, {
@@ -1831,7 +1828,7 @@ test("a search answer is cut at the size limit a digest answer has, and says it 
 	assert.ok(text.includes("Steering study 20"), "the newest entry is shown");
 	assert.equal(text.includes("Steering study 01"), false);
 	const small = siteWith();
-	seed(small.db, "2026-10-20", aPaper("Steering small"));
+	storeEntry(small.db, "2026-10-20", aPaper("Steering small"));
 	const fits = textOf(
 		await callTool("search", { query: "steering" }, small.env),
 	);
@@ -1841,8 +1838,8 @@ test("a search answer is cut at the size limit a digest answer has, and says it 
 test("a search answer lists an entry's first 20 authors and the count of the rest", async () => {
 	const { db, env } = siteWith();
 	const names = Array.from({ length: 150 }, (_, k) => `Author${k}`);
-	seed(db, "2026-10-20", aPaper("Steering crowd", { authors: names }));
-	seed(
+	storeEntry(db, "2026-10-20", aPaper("Steering crowd", { authors: names }));
+	storeEntry(
 		db,
 		"2026-10-21",
 		aPaper("Steering exactly twenty", { authors: names.slice(0, 20) }),

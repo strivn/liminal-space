@@ -18,6 +18,7 @@ import {
 	startAccess,
 	workerEnv,
 } from "../fixtures/worker-in-node.ts";
+import { storeEntry } from "../support/seeds.ts";
 
 const PDF_ROUTE = "/liminal-space/api/owner/pdf";
 const PMLR_PDF =
@@ -78,13 +79,9 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-let seq = 0;
 function storePaper(id: string, extra: Record<string, unknown>) {
-	seq += 1;
 	const entry = { id: id, type: "paper", title: "A paper", ...extra };
-	db.prepare(
-		"INSERT INTO entries (id, date, seq, json, updated) VALUES (?, ?, ?, ?, ?)",
-	).run(id, "2026-12-01", seq, JSON.stringify(entry), "2026-12-01");
+	storeEntry(db, "2026-12-01", entry);
 }
 
 function pdfAnswer(

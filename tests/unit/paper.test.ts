@@ -7,6 +7,7 @@ import {
 	type PaperClaim,
 } from "../../scripts/scout/web/paper.ts";
 import { entryProblems } from "../../shared/entry-checks.ts";
+import { entriesOfLine } from "../support/entries.ts";
 import {
 	allowHost,
 	closeServers,
@@ -15,7 +16,6 @@ import {
 	serveUnlisted,
 } from "../support/local-server.ts";
 import {
-	entriesOfLine,
 	removeTempFolders,
 	runScript,
 	scriptPath,

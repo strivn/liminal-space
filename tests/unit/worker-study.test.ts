@@ -17,6 +17,7 @@ import {
 	workerEnv,
 } from "../fixtures/worker-in-node.ts";
 import { workerModule } from "../support/owner-worker.ts";
+import { storeEntry } from "../support/seeds.ts";
 
 type Log = {
 	method: string;
@@ -89,11 +90,7 @@ function studyOf(firstMeaning = "apple"): Study {
 
 function site() {
 	const sqlite = migratedDatabase();
-	sqlite
-		.prepare(
-			"INSERT INTO entries (id, date, seq, json, updated) VALUES (?, ?, 1, ?, ?)",
-		)
-		.run(ENTRY_ID, "2026-11-21", JSON.stringify(ENTRY), "2026-11-21T00:00:00Z");
+	storeEntry(sqlite, "2026-11-21", ENTRY);
 	return { sqlite: sqlite, env: workerEnv(access, sqlite) };
 }
 

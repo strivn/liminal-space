@@ -15,6 +15,7 @@ import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { MAX_LOG_BYTES } from "../../shared/log-protocol.ts";
 import type { PushResult } from "../../shared/push-protocol.ts";
+import { arxivPaper, digestLine } from "../support/entries.ts";
 import { allowLocal, closeServers, serve } from "../support/local-server.ts";
 
 const SCRIPT = new URL("../../scripts/deploy/sync.ts", import.meta.url);
@@ -58,22 +59,9 @@ async function sync(
 }
 
 function paper(n: number) {
-	const id = `2610.${String(n).padStart(5, "0")}`;
-	return {
-		id: `arxiv:${id}`,
-		type: "paper",
+	return arxivPaper(`2610.${String(n).padStart(5, "0")}`, {
 		title: `Test paper ${n}`,
-		authors: ["Ada Example"],
-		published: "2026-10-01",
-		source: "arXiv Machine Learning",
-		url: `https://arxiv.org/abs/${id}`,
-		links: [{ label: "PDF", url: `https://arxiv.org/pdf/${id}` }],
-		abstract: "We report what we measured.",
-	};
-}
-
-function line(date: string, entries: unknown[]) {
-	return `digest(${JSON.stringify({ date: date, entries: entries })});\n`;
+	});
 }
 
 type Push = {
@@ -321,7 +309,7 @@ const COUNTED = [
 	...[9, 10, 11, 12].map((n) => row(paper(n), "2026-10-19")),
 ];
 
-const OLD = line("2026-10-06", [paper(9)]);
+const OLD = digestLine("2026-10-06", [paper(9)]);
 let nextDir = 0;
 function folderFor() {
 	nextDir += 1;
@@ -369,8 +357,8 @@ const SCENARIOS: Record<string, Scenario> = {
 		const file = join(dir, "digests.js");
 		writeFileSync(
 			file,
-			line("2026-10-18", entries.slice(0, 3)) +
-				line("2026-10-20", entries.slice(3)),
+			digestLine("2026-10-18", entries.slice(0, 3)) +
+				digestLine("2026-10-20", entries.slice(3)),
 		);
 		const result = await sync(dir, ["push", file], { LIMINAL_URL: site.url });
 		return {
@@ -385,7 +373,8 @@ const SCENARIOS: Record<string, Scenario> = {
 		const site = await pushSite(allAdded);
 		const file = join(dir, "digests.js");
 		const text =
-			line("2026-10-18", [paper(1)]) + line("2026-10-20", [paper(2)]);
+			digestLine("2026-10-18", [paper(1)]) +
+			digestLine("2026-10-20", [paper(2)]);
 		writeFileSync(file, text);
 		const first = await sync(dir, ["push", file], { LIMINAL_URL: site.url });
 		const sentAfterFirst = site.pushes.length;
@@ -410,7 +399,7 @@ const SCENARIOS: Record<string, Scenario> = {
 			return allAdded(entries);
 		});
 		const file = join(dir, "digests.js");
-		writeFileSync(file, line("2026-10-20", [paper(1), paper(2)]));
+		writeFileSync(file, digestLine("2026-10-20", [paper(1), paper(2)]));
 		return {
 			result: await sync(dir, ["push", file], { LIMINAL_URL: site.url }),
 			requests: site.pushes.length,
@@ -420,7 +409,7 @@ const SCENARIOS: Record<string, Scenario> = {
 		const dir = folderFor();
 		const site = await pushSite(() => ({ status: 403, body: "denied" }));
 		const file = join(dir, "digests.js");
-		writeFileSync(file, line("2026-10-20", [paper(1)]));
+		writeFileSync(file, digestLine("2026-10-20", [paper(1)]));
 		return {
 			result: await sync(dir, ["push", file], { LIMINAL_URL: site.url }),
 			requests: site.pushes.length,
@@ -479,14 +468,14 @@ const SCENARIOS: Record<string, Scenario> = {
 		allowLocal(port);
 		await new Promise((resolve) => closed.close(resolve));
 		const file = join(dir, "digests.js");
-		writeFileSync(file, line("2026-10-20", [paper(1)]));
+		writeFileSync(file, digestLine("2026-10-20", [paper(1)]));
 		return { result: await sync(dir, ["push", file], { LIMINAL_URL: url }) };
 	},
 	async wrongAnswer() {
 		const dir = folderFor();
 		const site = await pushSite(() => []);
 		const file = join(dir, "digests.js");
-		writeFileSync(file, line("2026-10-20", [paper(1), paper(2)]));
+		writeFileSync(file, digestLine("2026-10-20", [paper(1), paper(2)]));
 		return {
 			result: await sync(dir, ["push", file], { LIMINAL_URL: site.url }),
 			pulled: existsSync(join(dir, "digests.pulled.js")),
@@ -498,7 +487,7 @@ const SCENARIOS: Record<string, Scenario> = {
 		const broken = join(dir, "broken.js");
 		writeFileSync(
 			broken,
-			`${line("2026-10-20", [paper(1)])}this is not a digest line\n`,
+			`${digestLine("2026-10-20", [paper(1)])}this is not a digest line\n`,
 		);
 		const unloaded = await sync(dir, ["push", broken], {
 			LIMINAL_URL: site.url,
@@ -840,9 +829,9 @@ describe("pull", () => {
 		expect(o.result.code).toBe(0);
 		expect(o.result.stdout).toBe("pulled 4 entries over 3 days\n");
 		const expected =
-			line("2026-09-30", [paper(1)]) +
-			line("2026-10-04", [paper(2)]) +
-			line("2026-10-05", [paper(3), paper(4)]);
+			digestLine("2026-09-30", [paper(1)]) +
+			digestLine("2026-10-04", [paper(2)]) +
+			digestLine("2026-10-05", [paper(3), paper(4)]);
 		expect(o.file).toBe(expected);
 		expect(o.pulled).toBe(expected);
 	});
@@ -888,7 +877,7 @@ describe("pull", () => {
 			const date = `${month}-15`;
 			const entry = paper(m);
 			months[month] = [{ date: date, entries: [entry] }];
-			expected += line(date, [entry]);
+			expected += digestLine(date, [entry]);
 		}
 		const delayMs = 80;
 		const site = await dataSite(hostedOf(months), delayMs);
@@ -913,7 +902,8 @@ describe("pull --database and count --database", () => {
 		expect(o.result.code).toBe(0);
 		expect(o.result.stdout).toBe("pulled 3 entries over 2 days\n");
 		const expected =
-			line("2026-09-30", [paper(1)]) + line("2026-10-04", [paper(2), paper(3)]);
+			digestLine("2026-09-30", [paper(1)]) +
+			digestLine("2026-10-04", [paper(2), paper(3)]);
 		expect(o.file).toBe(expected);
 		expect(o.pulled).toBe(expected);
 		expect(o.reads).toEqual(["arxiv:2610.00001", "arxiv:2610.00003"]);
@@ -964,7 +954,7 @@ describe("pull --database and count --database", () => {
 			const first = paper(m * 10 + 1);
 			const second = paper(m * 10 + 2);
 			entries.push(row(first, date), row(second, date));
-			expected += line(date, [first, second]);
+			expected += digestLine(date, [first, second]);
 		}
 		const delayMs = 80;
 		const stand = await d1(

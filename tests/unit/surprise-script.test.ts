@@ -3,9 +3,9 @@ import { writeFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
 import { afterAll, afterEach, test } from "vitest";
+import { digestText } from "../support/entries.ts";
 import { closeServers, serve } from "../support/local-server.ts";
 import {
-	digestText,
 	removeTempFolders,
 	runScript,
 	scriptPath,

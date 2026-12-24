@@ -4,10 +4,9 @@ import { join } from "node:path";
 import { afterAll, afterEach, test } from "vitest";
 import { listImages } from "../../scripts/scout/web/post-figure.ts";
 import { FIELD_CAPS } from "../../shared/entry-checks.ts";
+import { digestText, entriesOfLine } from "../support/entries.ts";
 import { closeServers, serve, serveUnlisted } from "../support/local-server.ts";
 import {
-	digestText,
-	entriesOfLine,
 	removeTempFolders,
 	runScript,
 	scriptPath,

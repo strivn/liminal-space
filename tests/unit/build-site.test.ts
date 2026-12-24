@@ -14,6 +14,12 @@ import {
 import { FIELD_CAPS } from "../../shared/entry-checks.ts";
 import { readSearchFile } from "../../site/page/data.ts";
 import { startCloud, startWorker, stopCloud } from "../support/cloud.ts";
+import {
+	arxivPaper,
+	digestLine,
+	digestText,
+	newsStory,
+} from "../support/entries.ts";
 import { closeServers, serve } from "../support/local-server.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
@@ -304,34 +310,15 @@ test("privacy: the build fails when any published file holds an Anthropic API ke
 	}
 });
 
-function line(date: string, entries: unknown[]) {
-	return `digest(${JSON.stringify({ date: date, entries: entries })});\n`;
-}
-
 function paperOn(n: number, date: string) {
-	return {
-		id: `arxiv:2610.0000${n}`,
-		type: "paper",
+	return arxivPaper(`2610.0000${n}`, {
 		title: `Fixture paper ${n}`,
-		authors: ["Ada Example"],
 		published: date,
-		source: "arXiv Machine Learning",
-		url: `https://arxiv.org/abs/2610.0000${n}`,
-		abstract: "We report what we measured.",
-	};
+	});
 }
 
 function newsOn(n: number, date: string, extra: Record<string, unknown> = {}) {
-	return {
-		id: `url:https://example.com/news/${n}`,
-		type: "news",
-		title: `Fixture news ${n}`,
-		authors: [],
-		published: date,
-		source: "Fixture Times",
-		url: `https://example.com/news/${n}`,
-		...extra,
-	};
+	return newsStory(n, { authors: [], published: date, ...extra });
 }
 
 type Copy = ReturnType<typeof siteCopy>;
@@ -376,7 +363,7 @@ test("data/newest.json holds the lines of the newest 3 days, across months", () 
 	const dates = ["2026-09-28", "2026-10-02", "2026-09-30", "2026-10-01"];
 	fs.writeFileSync(
 		copy.digests,
-		dates.map((date, n) => line(date, [paperOn(n + 1, date)])).join(""),
+		dates.map((date, n) => digestLine(date, [paperOn(n + 1, date)])).join(""),
 	);
 	build(copy);
 	const newest = JSON.parse(
@@ -395,8 +382,8 @@ test("the build writes the index, month files and public Markdown, a pull of the
 		links: [{ label: "Report", url: "https://example.com/news/4/report.pdf" }],
 	});
 	const first =
-		line("2026-09-30", [paperOn(1, "2026-09-30")]) +
-		line("2026-10-04", [
+		digestLine("2026-09-30", [paperOn(1, "2026-09-30")]) +
+		digestLine("2026-10-04", [
 			paperOn(2, "2026-10-04"),
 			paperOn(3, "2026-10-04"),
 			october,
@@ -482,7 +469,7 @@ test("the build writes the index, month files and public Markdown, a pull of the
 
 	fs.writeFileSync(
 		copy.digests,
-		first + line("2026-10-05", [paperOn(4, "2026-10-05")]),
+		first + digestLine("2026-10-05", [paperOn(4, "2026-10-05")]),
 	);
 	assert.equal((await tryBuild(copy)).code, 0);
 	const after = MONTHS()(copy);
@@ -497,8 +484,11 @@ test("an empty digests file builds an empty index, lines of one date make one da
 	const joined = siteCopy();
 	fs.writeFileSync(
 		joined.digests,
-		line("2026-10-04", [paperOn(2, "2026-10-04")]) +
-			line("2026-10-04", [paperOn(3, "2026-10-04"), newsOn(4, "2026-10-04")]),
+		digestLine("2026-10-04", [paperOn(2, "2026-10-04")]) +
+			digestLine("2026-10-04", [
+				paperOn(3, "2026-10-04"),
+				newsOn(4, "2026-10-04"),
+			]),
 	);
 	const earlier = siteCopy();
 	assert.equal((await tryBuild(earlier)).code, 0);
@@ -520,10 +510,10 @@ test("an empty digests file builds an empty index, lines of one date make one da
 		const text =
 			value === "doesn't load"
 				? "not a digest line\n"
-				: line(value as string, [paperOn(2, "2026-10-04")]);
+				: digestLine(value as string, [paperOn(2, "2026-10-04")]);
 		fs.writeFileSync(
 			copy.digests,
-			line("2026-09-30", [paperOn(1, "2026-09-30")]) + text,
+			digestLine("2026-09-30", [paperOn(1, "2026-09-30")]) + text,
 		);
 	});
 	const [emptied, merged, ...failed] = await Promise.all(
@@ -566,10 +556,6 @@ test("an empty digests file builds an empty index, lines of one date make one da
 	assert.deepEqual(filesUnder((copies[0] as Copy).dist), kept);
 });
 
-function digestLine(date: string, entries: object[]): string {
-	return `digest(${JSON.stringify({ date: date, entries: entries })});`;
-}
-
 const SCIENTIST_AI = {
 	id: "arxiv:2610.00001",
 	type: "paper",
@@ -596,8 +582,8 @@ test("the build writes one Markdown file a day and an index, and nothing else", 
 	const files = digestFiles(
 		siteData(
 			[
-				digestLine("2026-10-19", [{ ...SCIENTIST_AI, id: "arxiv:2610.00009" }]),
-				digestLine("2026-10-20", [SCIENTIST_AI, SYSTEM_CARD]),
+				digestText("2026-10-19", [{ ...SCIENTIST_AI, id: "arxiv:2610.00009" }]),
+				digestText("2026-10-20", [SCIENTIST_AI, SYSTEM_CARD]),
 			].join("\n"),
 		),
 	);
@@ -610,7 +596,7 @@ test("the build writes one Markdown file a day and an index, and nothing else", 
 
 test("a day's file holds every entry of that day, a paper with its authors, links, arXiv id and whole abstract", () => {
 	const files = digestFiles(
-		siteData(digestLine("2026-10-20", [SCIENTIST_AI, SYSTEM_CARD])),
+		siteData(digestText("2026-10-20", [SCIENTIST_AI, SYSTEM_CARD])),
 	);
 	const day = files.get("2026-10-20.md") ?? "";
 	assert.ok(day.includes("Scientist AI"), day);
@@ -625,11 +611,11 @@ test("the index lists each day newest first with its number of entries, each lin
 	const files = digestFiles(
 		siteData(
 			[
-				digestLine("2026-10-19", [
+				digestText("2026-10-19", [
 					{ ...SCIENTIST_AI, id: "arxiv:2610.00009" },
 					{ ...SCIENTIST_AI, id: "arxiv:2610.00010" },
 				]),
-				digestLine("2026-10-20", [SCIENTIST_AI]),
+				digestText("2026-10-20", [SCIENTIST_AI]),
 			].join("\n"),
 		),
 	);
@@ -650,7 +636,7 @@ test("an empty digests file builds an index that says there are no digests yet",
 test("security: a line whose date isn't a real day stops the build before any file name is made from it", () => {
 	for (const date of ["../../../../tmp/pwn", "2026-02-30", "20 October"]) {
 		assert.throws(
-			() => siteData(digestLine(date, [SCIENTIST_AI])),
+			() => siteData(digestText(date, [SCIENTIST_AI])),
 			/date must be YYYY-MM-DD/,
 			date,
 		);
@@ -789,8 +775,8 @@ test("the build writes data/search.json with each entry's id, date, kind, main O
 	fs.writeFileSync(
 		copy.digests,
 		[
-			digestLine("2026-10-20", [classified, SYSTEM_CARD]),
-			digestLine("2026-11-02", [{ ...SCIENTIST_AI, id: "arxiv:2611.00002" }]),
+			digestText("2026-10-20", [classified, SYSTEM_CARD]),
+			digestText("2026-11-02", [{ ...SCIENTIST_AI, id: "arxiv:2611.00002" }]),
 		].join("\n"),
 	);
 	const secret = "OWNER-NOTE-7f3a";

@@ -19,6 +19,7 @@ import {
 	startOwnerWorker,
 	workerModule,
 } from "../support/owner-worker.ts";
+import { storeEntry } from "../support/seeds.ts";
 
 const ENTRY = "arxiv:2610.00001";
 const OTHER = "arxiv:2610.00002";
@@ -452,9 +453,7 @@ describe("propose_takeaway saves from a chat, and caps its text as the owner's r
 			): Promise<Response>;
 		}>("mcp.ts");
 		const db = migratedDatabase();
-		db.prepare(
-			"INSERT INTO entries (id, date, seq, json, updated) VALUES (?, '2026-09-27', 1, ?, ?)",
-		).run(ENTRY, JSON.stringify({ id: ENTRY, title: "A paper" }), CREATED);
+		storeEntry(db, "2026-09-27", { id: ENTRY, title: "A paper" });
 		const log = {
 			method: "POST",
 			path: "/liminal-space/mcp",

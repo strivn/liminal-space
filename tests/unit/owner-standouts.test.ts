@@ -14,10 +14,10 @@ import {
 	startAccess,
 	workerEnv,
 } from "../fixtures/worker-in-node.ts";
+import { storeEntry, storeStandout } from "../support/seeds.ts";
 
 const ENTRY = "arxiv:2610.00001";
 const OTHER = "arxiv:2610.00002";
-const STORED = "2026-09-27T15:00:00.000Z";
 const PATH = "/liminal-space/api/owner/standouts";
 
 let access: Access;
@@ -31,11 +31,8 @@ afterAll(async () => {
 
 function databaseWithEntries(): DatabaseSync {
 	const db = migratedDatabase();
-	for (const [seq, id] of [ENTRY, OTHER].entries()) {
-		db.prepare(
-			"INSERT INTO entries (id, date, seq, json, updated) VALUES (?, '2026-09-27', ?, ?, ?)",
-		).run(id, seq + 1, JSON.stringify({ id: id, title: "A paper" }), STORED);
-	}
+	for (const id of [ENTRY, OTHER])
+		storeEntry(db, "2026-09-27", { id: id, title: "A paper" });
 	return db;
 }
 
@@ -215,17 +212,11 @@ test("The owner's marked papers come back with their entry, day and note, unmark
 
 test("Any number of marked papers is read with one query", async () => {
 	const db = migratedDatabase();
-	const addEntry = db.prepare(
-		"INSERT INTO entries (id, date, seq, json, updated) VALUES (?, '2026-09-27', ?, ?, ?)",
-	);
-	const addMark = db.prepare(
-		"INSERT INTO standouts (entry_id, date) VALUES (?, '2026-11-24')",
-	);
 	// Over one statement's values
-	for (let seq = 1; seq <= 150; seq++) {
-		const id = `arxiv:2610.${String(seq).padStart(5, "0")}`;
-		addEntry.run(id, seq, JSON.stringify({ id: id }), STORED);
-		addMark.run(id);
+	for (let n = 1; n <= 150; n++) {
+		const id = `arxiv:2610.${String(n).padStart(5, "0")}`;
+		storeEntry(db, "2026-09-27", { id: id });
+		storeStandout(db, id, "2026-11-24");
 	}
 	const logged = vi.spyOn(console, "log").mockImplementation(() => {});
 	const answer = await markedPapers(db);

@@ -3,6 +3,7 @@ import { test } from "vitest";
 import type * as Digests from "../../scripts/digests/digests.ts";
 import type * as EntryChecks from "../../shared/entry-checks.ts";
 import type { JsonObject } from "../../shared/narrow.ts";
+import { arxivPaper, digestLine, newsStory } from "../support/entries.ts";
 
 const SCRIPT = new URL("../../scripts/digests/digests.ts", import.meta.url);
 const CHECKS = new URL("../../shared/entry-checks.ts", import.meta.url);
@@ -10,20 +11,13 @@ const CHECKS = new URL("../../shared/entry-checks.ts", import.meta.url);
 // Fixtures
 
 function fullNews() {
-	return {
-		id: "url:https://example.com/news/9",
-		type: "news",
-		title: "Fixture news story 9",
-		authors: ["Ada Example"],
-		published: "2026-10-04",
-		source: "Fixture Times",
-		url: "https://example.com/news/9",
+	return newsStory(9, {
 		links: [
 			{ label: "Full report", url: "https://example.com/news/9/report.pdf" },
 		],
 		description:
 			"Forty ocean buoys now report Java Sea temperatures every ten minutes.",
-	};
+	});
 }
 
 // fullNews() with these fields set.
@@ -40,20 +34,13 @@ function newsWithout(fields: string[]) {
 	return entry;
 }
 
-function paper(n: number, extra?: JsonObject) {
-	const arxivId = `2601.${String(n).padStart(5, "0")}`;
-	const entry = {
-		id: `arxiv:${arxivId}`,
-		type: "paper",
+function paper(n: number, extra: JsonObject = {}) {
+	return arxivPaper(`2601.${String(n).padStart(5, "0")}`, {
 		title: `Fixture paper ${n}`,
 		authors: ["Ada Example", "Bo Sample"],
 		published: "2026-01-02",
-		source: "arXiv Machine Learning",
-		url: `https://arxiv.org/abs/${arxivId}`,
-		links: [{ label: "PDF", url: `https://arxiv.org/pdf/${arxivId}` }],
-		abstract: "Researchers report measurements across several benchmarks.",
-	};
-	return Object.assign(entry, extra || {});
+		...extra,
+	});
 }
 
 // paper(n) without these fields.
@@ -92,10 +79,6 @@ function papers(from: number, count: number) {
 		list.push(paper(n));
 	}
 	return list;
-}
-
-function digestLine(date: string, entries: unknown[]) {
-	return `digest(${JSON.stringify({ date: date, entries: entries })});\n`;
 }
 
 function assertHasReason(problems: string[], reason: string, what: string) {

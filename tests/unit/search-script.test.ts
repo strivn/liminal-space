@@ -8,9 +8,9 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeEach, test } from "vitest";
+import { digestText } from "../support/entries.ts";
 import { closeServers } from "../support/local-server.ts";
 import {
-	digestText,
 	removeTempFolders,
 	runScript,
 	scriptPath,

@@ -33,6 +33,7 @@ import {
 	type OwnerWorker,
 	startOwnerWorker,
 } from "../support/owner-worker.ts";
+import { storeEntry, storeRead } from "../support/seeds.ts";
 
 const PUSH_ROUTE = "/liminal-space/api/owner/push";
 const REMOVE_ROUTE = `${PUSH_ROUTE}/off`;
@@ -275,30 +276,16 @@ async function sendMinutes(
 // Paper id is its number
 let nextEntry = 1;
 function addEntries(date: string, types: string[]): string[] {
-	const insert = db.prepare(
-		"INSERT INTO entries (id, date, seq, json, updated) VALUES (?, ?, ?, ?, '2026-09-27T00:00:00Z')",
-	);
 	return types.map((type) => {
 		const n = nextEntry++;
 		const id =
 			type === "paper"
 				? `arxiv:2609.${String(n).padStart(5, "0")}`
 				: `${type}:${n}`;
-		insert.run(
-			id,
-			date,
-			n,
-			JSON.stringify({ id: id, type: type, title: `Secret title ${n}` }),
-		);
+		storeEntry(db, date, { id: id, type: type, title: `Secret title ${n}` });
 		return id;
 	});
 }
-function markRead(id: string, date: string) {
-	db.prepare(
-		"INSERT INTO read_state (entry_id, depth, date) VALUES (?, 'abstract', ?)",
-	).run(id, date);
-}
-
 let nextDevice = 1;
 function subscribeDevice(): Device {
 	const n = nextDevice++;
@@ -374,8 +361,8 @@ test("privacy: the badge number travels in the encrypted payload only", async ()
 		"news",
 	]);
 	// Read the day before, so today still gets its reminder
-	markRead(ids[0] ?? "", "2026-09-26");
-	markRead(ids[1] ?? "", "2026-09-26");
+	storeRead(db, ids[0] ?? "", "abstract", "2026-09-26");
+	storeRead(db, ids[1] ?? "", "abstract", "2026-09-26");
 	const device = subscribeDevice();
 	await cronAt(await slotAt("night", TODAY));
 	const request = pushService.requests[0];
@@ -487,9 +474,9 @@ async function checkReminder(
 	addEntries(withPapers, ["paper", "news"]);
 	addEntries(newsOnly, ["news", "report"]);
 	const [readToday] = addEntries(withRead, ["paper", "paper"]);
-	markRead(readToday ?? "", withRead);
+	storeRead(db, readToday ?? "", "abstract", withRead);
 	const [readEarlier] = addEntries(readYesterday, ["paper"]);
-	markRead(readEarlier ?? "", "2026-09-29");
+	storeRead(db, readEarlier ?? "", "abstract", "2026-09-29");
 	const device = subscribeDevice();
 
 	assert.deepEqual(await sendMinutes(withPapers, window), [

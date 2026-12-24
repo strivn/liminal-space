@@ -20,9 +20,9 @@ import type {
 	StudyPiece,
 	StudyWord,
 } from "../../shared/study-protocol.ts";
+import { digestText } from "../support/entries.ts";
 import { closeServers, serve } from "../support/local-server.ts";
 import {
-	digestText,
 	removeTempFolders,
 	runScript,
 	scriptPath,

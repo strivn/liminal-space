@@ -1,29 +1,18 @@
 // Runs scout.yml's own commands against a stand-in
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import {
-	chmodSync,
-	mkdirSync,
-	readFileSync,
-	symlinkSync,
-	writeFileSync,
-} from "node:fs";
+import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { afterAll, afterEach, expect, test } from "vitest";
 import { siteData } from "../../scripts/deploy/build-site.ts";
+import { digestText } from "../support/entries.ts";
 import { closeServers, serve } from "../support/local-server.ts";
-import {
-	digestText,
-	removeTempFolders,
-	tempFolder,
-} from "../support/run-script.ts";
+import { removeTempFolders, tempFolder } from "../support/run-script.ts";
+import { jobOf, workflowText } from "../support/workflow.ts";
 
 const ROOT = resolve(import.meta.dirname, "../..");
-const WORKFLOW = readFileSync(
-	join(ROOT, ".github/workflows/scout.yml"),
-	"utf8",
-);
+const WORKFLOW = workflowText("scout.yml");
 const OLD = "10.5555/older";
 const NEW = "10.5555/today";
 
@@ -46,12 +35,9 @@ const DIGESTS = `${digestText("2026-09-01", [paper(OLD, "An Older Study")])}\n${
 
 // A job's run steps, between two names
 function stepsOf(job: string, first: string, last: string) {
-	const from = WORKFLOW.indexOf(`\n  ${job}:\n`);
-	assert.ok(from > -1, `missing job: ${job}`);
-	const rest = WORKFLOW.slice(from + 1);
-	const end = rest.slice(1).search(/\n {2}[a-z]+:\n/);
-	const chunks = rest.slice(0, end === -1 ? rest.length : end + 1);
-	const steps = chunks.split(/\n {6}- name: /).slice(1);
+	const steps = jobOf(WORKFLOW, job)
+		.split(/\n {6}- name: /)
+		.slice(1);
 	const names = steps.map((step) => step.split("\n")[0]);
 	assert.ok(names.includes(first) && names.includes(last), names.join(", "));
 	return steps
