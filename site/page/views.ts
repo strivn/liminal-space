@@ -61,9 +61,12 @@ export function createViews(owner: boolean): {
 	document
 		.querySelector<HTMLAnchorElement>(".skip-link")
 		?.addEventListener("click", (event) => {
-			if (showing === null || isFeedView(showing)) return;
+			if (showing === null) return;
+			// The address names the view
 			event.preventDefault();
-			boxes.get(BOXES[showing])?.focus();
+			const box = boxes.get(BOXES[showing]);
+			box?.focus();
+			box?.scrollIntoView();
 		});
 
 	// Links open their entry's view

@@ -193,3 +193,15 @@ test("Keycaps show only on a page with a mouse, not on a touch screen", async ()
 	);
 	expect(touch).not.toBeNull();
 });
+
+test("the skip link moves the focus to the list and leaves News showing", async () => {
+	await openPage(ownerSite(), { owner: true, hash: "#news" });
+	const link = document.querySelector<HTMLAnchorElement>(".skip-link");
+	link?.focus();
+	const click = new MouseEvent("click", { bubbles: true, cancelable: true });
+	link?.dispatchEvent(click);
+	await settle();
+	expect(click.defaultPrevented).toBe(true);
+	expect(document.activeElement?.id).toBe("digests");
+	expect(currentView()).toBe("News");
+});
