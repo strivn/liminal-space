@@ -1,6 +1,6 @@
-// Claude's reply from Markdown
+// Replies and logs from Markdown
 import DOMPurify from "dompurify";
-import type { TokenizerAndRendererExtension } from "marked";
+import type { RendererObject, TokenizerAndRendererExtension } from "marked";
 import { Marked } from "marked";
 import { safeUrl } from "./text.ts";
 
@@ -41,18 +41,41 @@ const math: TokenizerAndRendererExtension = {
 };
 
 // Drop raw HTML and images
-const markdown = new Marked({
+const SAFE_RENDERER: RendererObject = {
+	html: (token) => escapeHtml(token.text),
+	image: () => "",
+};
+const replyMarkdown = new Marked({
+	extensions: [math],
+	renderer: SAFE_RENDERER,
+});
+// Every heading reads as one
+const logMarkdown = new Marked({
 	extensions: [math],
 	renderer: {
-		html: (token) => escapeHtml(token.text),
-		image: () => "",
+		...SAFE_RENDERER,
+		heading({ tokens }) {
+			return `<h4>${this.parser.parseInline(tokens)}</h4>\n`;
+		},
 	},
 });
 
 export function renderClaudeMarkdown(text: string): DocumentFragment {
+	return render(replyMarkdown, ALLOWED_TAGS, text);
+}
+
+export function renderLogMarkdown(text: string): DocumentFragment {
+	return render(logMarkdown, [...ALLOWED_TAGS, "h4"], text);
+}
+
+function render(
+	markdown: Marked,
+	allowedTags: string[],
+	text: string,
+): DocumentFragment {
 	const html = markdown.parse(text, { async: false });
 	const fragment = DOMPurify.sanitize(html, {
-		ALLOWED_TAGS: ALLOWED_TAGS,
+		ALLOWED_TAGS: allowedTags,
 		ALLOWED_ATTR: ["href"],
 		ALLOWED_URI_REGEXP: /^https?:/i,
 		RETURN_DOM_FRAGMENT: true,

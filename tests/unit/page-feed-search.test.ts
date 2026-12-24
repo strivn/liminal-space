@@ -344,6 +344,19 @@ test("a sentence that shows nothing says so, and the note's Reset brings the Fee
 	expect(shownTitles()).toEqual(["P1", "P2"]);
 });
 
+test("News that is empty at the starting sentence offers Show any time in place of Reset, and it shows the older news", async () => {
+	const site = monthSite([
+		{ date: TODAY, entries: papers(2) },
+		{ date: "2026-08-20", entries: [newsEntry("old", "Old news")] },
+	]);
+	await openPage(site, { hash: "#news" });
+	expect(texts(".search__empty")).toEqual(["Nothing matches. Show any time"]);
+	document.querySelector<HTMLButtonElement>(".search__empty button")?.click();
+	await vi.waitFor(() => expect(shownTitles()).toEqual(["Old news"]));
+	expect(sentence()).toContain("any time");
+	expect(texts(".search__empty")).toEqual([]);
+});
+
 test("the any time choice loads every month once and shows every day, and a month narrows to it", async () => {
 	const site = monthSite([
 		{ date: TODAY, entries: papers(2) },

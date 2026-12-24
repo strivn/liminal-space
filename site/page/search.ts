@@ -157,12 +157,14 @@ export type SearchDeps = {
 		shown: Set<string>,
 		opensDays: boolean,
 		subjects: readonly string[],
+		atStart: boolean,
 	) => void;
 };
 
 type Search = {
 	focusOn: (subject: string) => void;
 	reset: () => void;
+	showAnyTime: () => void;
 	showDay: (date: string) => void;
 	refresh: () => void;
 	rescope: () => void;
@@ -547,7 +549,12 @@ export function createSearch(
 		drawSentence();
 		drawTally(shown.size);
 		drawPanel();
-		deps.onChange(shown, opensDays(judged(sentence)), sentence.subjects);
+		deps.onChange(
+			shown,
+			opensDays(judged(sentence)),
+			sentence.subjects,
+			sameAsStart(),
+		);
 		const wanted = sentence.marks.adHoc
 			? showing({ ...sentence, marks: { ...sentence.marks, adHoc: false } })
 			: shown;
@@ -568,6 +575,7 @@ export function createSearch(
 					showing(sentence),
 					opensDays(sentence),
 					sentence.subjects,
+					sameAsStart(),
 				);
 				redrawCounts();
 			},
@@ -591,6 +599,10 @@ export function createSearch(
 		typed = "";
 		open = null;
 		apply();
+	}
+
+	function showAnyTime() {
+		pick({ time: "any" }, false);
 	}
 
 	function showDay(date: string) {
@@ -662,7 +674,15 @@ export function createSearch(
 	window.addEventListener("scroll", place, { passive: true });
 
 	apply();
-	return { focusOn, reset, showDay, refresh, rescope, arrived: apply };
+	return {
+		focusOn,
+		reset,
+		showAnyTime,
+		showDay,
+		refresh,
+		rescope,
+		arrived: apply,
+	};
 }
 
 type EntryNotes = { commented: boolean; highlighted: boolean };

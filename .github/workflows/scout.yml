@@ -374,7 +374,7 @@ jobs:
         if: always()
         run: |
           if [ "$LOG" = "success" ]; then
-            echo "The scout's log is on the owner's page, under Scout logs." >> "$GITHUB_STEP_SUMMARY"
+            echo "The scout's log is on the owner's page, under Logs." >> "$GITHUB_STEP_SUMMARY"
           else
             echo "The scout's log didn't reach the owner's page: see the step logs." >> "$GITHUB_STEP_SUMMARY"
           fi

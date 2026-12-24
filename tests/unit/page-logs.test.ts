@@ -80,9 +80,10 @@ test("#logs opens Logs on the owner's page and Selected on the public page", asy
 
 	const site = ownerSite();
 	await openPage(site, { owner: true, hash: "#logs" });
-	await settle();
 	expect(logsView().hidden).toBe(false);
-	expect(texts(".scout-log__text")).toEqual(["Scout run done: 8 papers"]);
+	await vi.waitFor(() =>
+		expect(texts(".scout-log__text")).toEqual(["Scout run done: 8 papers"]),
+	);
 	releasePage();
 
 	await openPage(site, { hash: "#logs" });
@@ -154,6 +155,76 @@ test("security: a run's log is shown as text, never as HTML", async () => {
 	await showScoutLogs(root());
 	expect(document.querySelector(".scout-log img")).toBeNull();
 	expect(texts(".scout-log__text")).toEqual(['<img src=x onerror="alert(1)">']);
+});
+
+// As scout.ts writes one run
+const logOf = (
+	outcome: string,
+	message = "Added 10 papers.",
+) => `## Run started 05:03
+
+- Started: 2026-10-28 05:03 (Asia/Jakarta)
+- Outcome: ${outcome}
+- Turns: 88
+
+### Final message
+
+${message}
+`;
+
+const sections = () => [
+	...document.querySelectorAll<HTMLDetailsElement>("details.scout-log"),
+];
+
+test("each run's heading says Worked or Failed from the run's own outcome line, and a log without one says neither", async () => {
+	answering(200, {
+		logs: [
+			run("c", "2026-10-28", logOf("success")),
+			run(
+				"b",
+				"2026-10-27",
+				logOf("failed, the session stopped early", "- Outcome: success"),
+			),
+			run("a", "2026-10-26", "Scout run done: 8 papers"),
+		],
+	});
+	await showScoutLogs(root());
+	expect(texts(".scout-log h3")).toEqual([
+		"Wednesday 28 October · Worked · run c",
+		"Tuesday 27 October · Failed · run b",
+		"Monday 26 October · run a",
+	]);
+});
+
+test("the newest run is unfolded and older runs are folded", async () => {
+	answering(200, {
+		logs: [
+			run("b", "2026-10-28", logOf("success")),
+			run("a", "2026-10-27", logOf("success")),
+		],
+	});
+	await showScoutLogs(root());
+	expect(sections().map((section) => section.open)).toEqual([true, false]);
+});
+
+test("a run's log is drawn from Markdown, so no Markdown mark is printed", async () => {
+	answering(200, {
+		logs: [
+			run(
+				"a",
+				"2026-10-28",
+				logOf("success", "Added **10 papers** to `site/digests.js`."),
+			),
+		],
+	});
+	await showScoutLogs(root());
+	const [text] = texts(".scout-log__text");
+	expect(text).toContain("Added 10 papers to site/digests.js.");
+	expect(text).not.toMatch(/##|\*\*|`|^- /m);
+	expect(texts(".scout-log__text h4")).toEqual([
+		"Run started 05:03",
+		"Final message",
+	]);
 });
 
 test("with no runs Logs says so, and when the logs can't be read it says it couldn't load them", async () => {

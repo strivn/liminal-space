@@ -13,6 +13,7 @@ import {
 } from "../../scripts/deploy/build-site.ts";
 import { FIELD_CAPS } from "../../shared/entry-checks.ts";
 import { readSearchFile } from "../../site/page/data.ts";
+import { startCloud, startWorker, stopCloud } from "../support/cloud.ts";
 import { closeServers, serve } from "./local-server.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
@@ -868,4 +869,42 @@ test("a BuildFailure thrown while writing the build keeps its own message", asyn
 		stagingStderr,
 		"build-site.ts: site/index.html has no <title> and <body> to mark as staging\n",
 	);
+});
+
+test("a wrong address under the site answers 404 with a page that names the site and links back, under the page's security policy; an address of the APIs answers in plain words", async () => {
+	const { cloud, server } = await startCloud();
+	cloud.assetsDir = builtFolder(siteCopy());
+	try {
+		await startWorker(cloud);
+		const ask = (address: string) => fetch(`${cloud.workerUrl}${address}`);
+		let page = "";
+		for (const address of [
+			"/liminal-space/nothing-here",
+			"/liminal-space/digest.html",
+			"/liminal-space/digests/2020-01-01.md",
+			"/liminal-space/owner/nothing",
+		]) {
+			const answer = await ask(address);
+			assert.equal(answer.status, 404, address);
+			page = await answer.text();
+			assert.match(page, /<h1>Liminal Space<\/h1>/, address);
+			assert.match(page, /<a [^>]*href="\/liminal-space\/"/, address);
+			assert.match(
+				answer.headers.get("content-security-policy") ?? "",
+				/^default-src 'none';/,
+				address,
+			);
+		}
+		const style = /href="(\/liminal-space\/style\.css\?v=[0-9a-f]+)"/.exec(
+			page,
+		)?.[1];
+		assert.ok(style, "the page links its stylesheet with its version");
+		assert.equal((await ask(style)).status, 200);
+
+		const api = await ask("/liminal-space/api/nothing");
+		assert.equal(api.status, 404);
+		assert.equal(await api.text(), "not found");
+	} finally {
+		await stopCloud(cloud, server);
+	}
 });
