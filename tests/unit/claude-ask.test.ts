@@ -6,6 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, test, vi } from "vitest";
 import type { JsonObject } from "../../shared/narrow.ts";
 import { isJsonObject } from "../../shared/narrow.ts";
 import type { PageComment } from "../../shared/owner-protocol.ts";
+import { ANSWER_WAIT_MS } from "../../worker/src/claude.ts";
 import {
 	type AnthropicAnswer,
 	type AnthropicBlock,
@@ -582,6 +583,104 @@ describe("what Claude is sent", () => {
 });
 
 const PIECES = ["First part. ", "Second part. ", "Third part."];
+
+async function askedAgo(threadId: string, ms: number): Promise<void> {
+	await worker.db
+		.prepare(
+			"UPDATE comments SET asked = ?1 WHERE thread_id = ?2 AND author = 'owner'",
+		)
+		.bind(new Date(Date.now() - ms).toISOString(), threadId)
+		.run();
+}
+
+async function answeringOf(threadId: string): Promise<boolean> {
+	const threads = (await readSiteState(worker.cloud)).comments[ENTRY] || [];
+	return threads.find((thread) => thread.id === threadId)?.answering === true;
+}
+
+function openAnswer(threadId: string): Promise<Response> {
+	return openAsk(worker.cloud, { entryId: ENTRY, threadId: threadId });
+}
+
+describe("an answer on its way", () => {
+	test("a second request for the same question is refused while the first runs, and allowed after the limit", async () => {
+		await seedQuestion("t1");
+		const gate = makeGate(1);
+		standIn({ kind: "text", pieces: PIECES, gate: gate });
+		const first = await openAnswer("t1");
+
+		for (const age of [0, ANSWER_WAIT_MS - 5000]) {
+			await askedAgo("t1", age);
+			const second = await ask("t1");
+			assert.equal(second.status, 409, `asked ${age} ms ago`);
+			assert.equal(second.body, "answering");
+		}
+		assert.equal(worker.cloud.anthropicRequests.length, 1);
+
+		await askedAgo("t1", ANSWER_WAIT_MS + 1000);
+		standIn({ kind: "text", pieces: ["Again."], gate: null });
+		const late = await ask("t1");
+		assert.equal(late.status, 200, late.body);
+		assert.equal(worker.cloud.anthropicRequests.length, 2);
+
+		gate.release();
+		await readAll(first);
+		assert.equal((await storedComments("t1")).length, 2, "one saved reply");
+	});
+
+	test("two requests for one question that arrive together make one call to Claude", async () => {
+		await seedQuestion("t1");
+		const gate = makeGate(1);
+		standIn({ kind: "text", pieces: PIECES, gate: gate });
+		const both = await Promise.all([openAnswer("t1"), openAnswer("t1")]);
+		assert.deepEqual(
+			both.map((response) => response.status).sort(),
+			[200, 409],
+		);
+		assert.equal(worker.cloud.anthropicRequests.length, 1);
+		gate.release();
+		await Promise.all(both.map(readAll));
+	});
+
+	test("a question whose answer failed can be asked again at once", async () => {
+		await seedQuestion("t1");
+		standIn({
+			kind: "error",
+			status: 500,
+			type: "api_error",
+			message: "boom",
+		});
+		assert.equal((await ask("t1")).status, 502);
+		assert.equal(await answeringOf("t1"), false);
+
+		const gate = makeGate(1);
+		standIn({ kind: "cut", pieces: ["Half an ans"], gate: gate });
+		const cut = await openAnswer("t1");
+		gate.release();
+		await assert.rejects(readAll(cut));
+		assert.equal(await answeringOf("t1"), false);
+
+		standIn({ kind: "text", pieces: PIECES, gate: null });
+		assert.equal((await ask("t1")).status, 200);
+	});
+
+	test("the owner's state says a thread is being answered until the reply is saved or the limit passes", async () => {
+		await seedQuestion("t1");
+		const gate = makeGate(1);
+		standIn({ kind: "text", pieces: PIECES, gate: gate });
+		const response = await openAnswer("t1");
+		assert.equal(await answeringOf("t1"), true);
+		await askedAgo("t1", ANSWER_WAIT_MS + 1000);
+		assert.equal(await answeringOf("t1"), false);
+		await askedAgo("t1", 0);
+		gate.release();
+		await readAll(response);
+		assert.equal(await answeringOf("t1"), false);
+		// A saved reply ends it
+		await askedAgo("t1", 0);
+		assert.equal(await answeringOf("t1"), false);
+	});
+});
 
 describe("the answer", () => {
 	test("Claude's text pieces join without a break, but a tool call between two pieces starts a new paragraph", async () => {

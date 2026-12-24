@@ -93,7 +93,9 @@ type CommentWarning = { text: string; entryId: string };
 type TakenComment = { comment: SavedComment; index: number };
 export type Ask =
 	| { kind: "answering"; text: string; done: boolean }
-	| { kind: "refused"; refusal: AskRefusal };
+	// The site may still answer
+	| { kind: "awaiting"; text: string; broke: boolean }
+	| { kind: "refused"; refusal: AskRefusal; text?: string };
 export type CommentStore = {
 	memory: AllComments;
 	warnings: Map<string, CommentWarning>; // by comment id
@@ -147,7 +149,7 @@ export function createCommentBoard(
 		views: () => store.views.values(),
 		articleOf: articleOf,
 	});
-	const { askAbout, askOf, fillAsk } = createAsks({
+	const { askAbout, askOf, fillAsk, settle, watch } = createAsks({
 		store: store,
 		drawEntry: drawEntry,
 		unsaved: unsaved,
@@ -457,7 +459,9 @@ export function createCommentBoard(
 			(entryId) => kept.has(entryId) || sender.pending("comments", entryId),
 			(threads) => threads,
 		);
+		settle(fresh);
 		drawAll();
+		watch();
 	}
 
 	function entryView(entry: Entry, fields: CommentFields) {
@@ -820,6 +824,7 @@ export function createCommentBoard(
 	function start() {
 		document.body.append(selection.buttons, selection.menu, panel.dialog);
 		selection.listen();
+		watch();
 
 		// Crossing 1386 px moves cards
 		columnQuery.addEventListener("change", () => {

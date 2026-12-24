@@ -3,7 +3,9 @@ import type { AskRefusal } from "../../shared/owner-protocol.ts";
 import { postChange } from "./owner.ts";
 
 type AskOutcome =
-	{ ok: true; text: string } | { ok: false; refusal: AskRefusal };
+	| { ok: true; text: string }
+	| { ok: false; refusal: AskRefusal | "answering" }
+	| { ok: false; refusal: "broke"; text: string };
 
 const REFUSAL_BY_STATUS: Record<number, AskRefusal> = {
 	503: "notSetUp",
@@ -20,7 +22,8 @@ export async function askClaude(
 		"ask",
 		JSON.stringify({ entryId: entryId, threadId: threadId }),
 	);
-	if (response === null) return { ok: false, refusal: "failed" };
+	if (response === null) return { ok: false, refusal: "broke", text: "" };
+	if (response.status === 409) return { ok: false, refusal: "answering" };
 	if (response.status !== 200 || response.body === null) {
 		return {
 			ok: false,
@@ -41,7 +44,7 @@ export async function askClaude(
 		}
 		text += decoder.decode();
 	} catch {
-		return { ok: false, refusal: "failed" };
+		return { ok: false, refusal: "broke", text: text };
 	}
 	if (text.trim() === "") return { ok: false, refusal: "failed" };
 	return { ok: true, text: text };

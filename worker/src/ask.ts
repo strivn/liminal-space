@@ -6,7 +6,12 @@ import {
 	MAX_OWNER_BODY_BYTES,
 	mentionsClaude,
 } from "../../shared/owner-protocol.ts";
-import { type AnswerOutcome, type AskContext, streamAnswer } from "./claude.ts";
+import {
+	type AnswerOutcome,
+	type AskContext,
+	answerCutoff,
+	streamAnswer,
+} from "./claude.ts";
 import { counter, runBatch } from "./d1.ts";
 import type { Env, RequestLog } from "./env.ts";
 import { notifyReply } from "./notify.ts";
@@ -28,6 +33,14 @@ const INSERT_REPLY =
 	"SELECT ?1, ?2, ?3, ?4, NULL, 'claude', ?5 " +
 	"WHERE EXISTS (SELECT 1 FROM comments WHERE thread_id = ?2 AND id = ?5) " +
 	"AND NOT EXISTS (SELECT 1 FROM comments WHERE thread_id = ?2 AND answers = ?5)";
+
+// One call per question
+const CLAIM_QUESTION =
+	"UPDATE comments SET asked = ?1 WHERE thread_id = ?2 AND id = ?3 " +
+	"AND (asked IS NULL OR asked <= ?4) " +
+	"AND NOT EXISTS (SELECT 1 FROM comments WHERE thread_id = ?2 AND answers = ?3)";
+const RELEASE_QUESTION =
+	"UPDATE comments SET asked = NULL WHERE id = ?1 AND asked = ?2";
 
 function plain(log: RequestLog, status: number, body: string, reason: string) {
 	log.reason = reason;
@@ -168,6 +181,25 @@ async function saveReply(
 	return saved.meta.changes > 0;
 }
 
+// A failed release expires
+async function releaseQuestion(
+	env: Env,
+	questionId: string,
+	asked: string,
+): Promise<void> {
+	try {
+		await env.DB.prepare(RELEASE_QUESTION).bind(questionId, asked).run();
+	} catch (error) {
+		let name = "Error";
+		if (error instanceof Error) {
+			name = error.name;
+		}
+		console.log(
+			JSON.stringify({ claude: "question not released", errorName: name }),
+		);
+	}
+}
+
 async function tellOwner(
 	env: Env,
 	entry: { id: string; title: string },
@@ -192,6 +224,7 @@ async function finish(
 	entry: { id: string; title: string },
 	threadId: string,
 	questionId: string,
+	release: () => Promise<void>,
 	writer: WritableStreamDefaultWriter<Uint8Array>,
 ): Promise<void> {
 	let told: ReplyOutcome | null = "failed";
@@ -203,6 +236,8 @@ async function finish(
 		const saved = await saveReply(env, threadId, questionId, answer.text);
 		// Nothing to announce unsaved
 		told = saved ? "replied" : null;
+		// The page reads state next
+		await release();
 		await writer.close();
 	} catch (error) {
 		let name = "Error";
@@ -210,6 +245,7 @@ async function finish(
 			name = error.name;
 		}
 		console.log(JSON.stringify({ claude: "not saved", errorName: name }));
+		await release();
 		await writer.abort(error).catch(() => {});
 	}
 	if (told !== null) await tellOwner(env, entry, told);
@@ -277,6 +313,35 @@ export async function answerAsk(
 		return plain(log, 400, context, context);
 	}
 
+	const questionId = String(comments.at(-1)?.id);
+	const asked = new Date().toISOString();
+	let claimed: D1Result<Record<string, unknown>>[];
+	try {
+		claimed = await runBatch(
+			env.DB,
+			[
+				env.DB.prepare(CLAIM_QUESTION).bind(
+					asked,
+					ids.threadId,
+					questionId,
+					answerCutoff(),
+				),
+			],
+			count,
+		);
+	} catch (error) {
+		let reason = "question claim failed";
+		if (error instanceof Error) {
+			reason = `${reason}: ${error.message}`;
+		}
+		return refusal(log, "failed", reason);
+	}
+	if (!claimed[0]?.meta.changes) {
+		const reason = "an answer to this question is already on its way";
+		return plain(log, 409, "answering", reason);
+	}
+	const release = () => releaseQuestion(env, questionId, asked);
+
 	const entry = { id: ids.entryId, title: context.title };
 	const encoder = new TextEncoder();
 	const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
@@ -300,12 +365,14 @@ export async function answerAsk(
 	const ended = await Promise.race([started, outcome]);
 	if (ended !== null) {
 		const name = ended.ok ? "failed" : ended.refusal;
+		await release();
 		ctx.waitUntil(tellOwner(env, entry, "failed"));
 		return refusal(log, name, `Claude's answer ended with no text: ${name}`);
 	}
 
-	const questionId = String(comments.at(-1)?.id);
-	ctx.waitUntil(finish(outcome, env, entry, ids.threadId, questionId, writer));
+	ctx.waitUntil(
+		finish(outcome, env, entry, ids.threadId, questionId, release, writer),
+	);
 	return new Response(readable, {
 		headers: {
 			"Content-Type": "text/plain; charset=utf-8",

@@ -3,11 +3,20 @@
 import { ASK_MESSAGES } from "../../../shared/owner-protocol.ts";
 import { askClaude } from "../claude-ask.ts";
 import type { Ask, CommentStore } from "../comment-board.ts";
+import { usableThreads } from "../comments.ts";
 import { el, status } from "../dom.ts";
-import type { Thread } from "../types.ts";
+import { loadOwnerState } from "../owner.ts";
+import type { AllComments, Thread } from "../types.ts";
 import { linkAddresses, typeset } from "../typeset.ts";
 import { foldButton } from "./cards.ts";
 import { questionOf } from "./passage.ts";
+
+const ANSWER_CHECK_MS = 3000;
+const MAX_FAILED_CHECKS = 50;
+
+function threadsIn(comments: AllComments): Thread[] {
+	return Object.values(comments).flatMap(usableThreads);
+}
 
 type AsksNeeds = {
 	store: CommentStore;
@@ -30,6 +39,8 @@ export function createAsks(needs: AsksNeeds): {
 		threadId: string,
 		ask: Ask,
 	) => void;
+	settle: (fresh: AllComments) => void;
+	watch: () => void;
 } {
 	const store = needs.store;
 	const drawEntry = needs.drawEntry;
@@ -46,8 +57,18 @@ export function createAsks(needs: AsksNeeds): {
 			showAsk(entryId, threadId);
 		});
 		if (!outcome.ok) {
-			store.asks.set(threadId, { kind: "refused", refusal: outcome.refusal });
+			const { refusal } = outcome;
+			if (refusal === "broke" || refusal === "answering") {
+				store.asks.set(threadId, {
+					kind: "awaiting",
+					text: outcome.refusal === "broke" ? outcome.text : "",
+					broke: refusal === "broke",
+				});
+			} else {
+				store.asks.set(threadId, { kind: "refused", refusal: refusal });
+			}
 			drawEntry(entryId);
+			watch();
 			return;
 		}
 		// Streamed reply stays drawn
@@ -73,14 +94,85 @@ export function createAsks(needs: AsksNeeds): {
 		);
 	}
 
+	// Threads the site may answer
+	function waiting(): string[] {
+		return threadsIn(store.memory)
+			.filter((thread) => {
+				const ask = store.asks.get(thread.id);
+				if (ask === undefined) return thread.answering === true;
+				return ask.kind === "awaiting";
+			})
+			.map((thread) => thread.id);
+	}
+
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	let failedChecks = 0;
+
+	// Redraw only once one ends
+	async function check() {
+		const ids = waiting();
+		const fresh = await loadOwnerState();
+		if (fresh === null || fresh === "refused") {
+			failedChecks += 1;
+			return;
+		}
+		failedChecks = 0;
+		const busy = new Set(
+			threadsIn(fresh.comments)
+				.filter((thread) => thread.answering)
+				.map((thread) => thread.id),
+		);
+		if (ids.some((id) => !busy.has(id))) await readAgain();
+	}
+
+	function watch() {
+		if (timer !== undefined || failedChecks >= MAX_FAILED_CHECKS) return;
+		if (waiting().length === 0) return;
+		timer = setTimeout(() => {
+			check()
+				.catch((error) => console.error("Claude's answer not read:", error))
+				.finally(() => {
+					timer = undefined;
+					watch();
+				});
+		}, ANSWER_CHECK_MS);
+	}
+
+	// Apply what the site says
+	function settle(fresh: AllComments) {
+		failedChecks = 0;
+		const threads = new Map(
+			threadsIn(fresh).map((thread) => [thread.id, thread]),
+		);
+		for (const thread of threadsIn(store.memory)) {
+			thread.answering = threads.get(thread.id)?.answering === true;
+		}
+		for (const [threadId, ask] of store.asks) {
+			if (ask.kind !== "awaiting") continue;
+			const thread = threads.get(threadId);
+			if (thread?.answering) continue;
+			if (thread === undefined || questionOf(thread) === null) {
+				store.asks.delete(threadId);
+			} else {
+				store.asks.set(threadId, {
+					kind: "refused",
+					refusal: "failed",
+					text: ask.text,
+				});
+			}
+		}
+	}
+
 	function askOf(thread: Thread): Ask | null {
 		const known = store.asks.get(thread.id);
+		const answering: Ask = { kind: "answering", text: "", done: false };
 		if (questionOf(thread) === null) {
-			if (known !== undefined && known.kind === "answering" && !known.done)
-				return known;
-			return null;
+			if (known === undefined) return thread.answering ? answering : null;
+			if (known.kind === "awaiting") return known;
+			return known.kind === "answering" && !known.done ? known : null;
 		}
 		if (known !== undefined) return known;
+		if (thread.answering) return answering;
 		const last = thread.comments.at(-1);
 		if (last === undefined || unsaved(last.id)) return null;
 		return { kind: "refused", refusal: "failed" };
@@ -94,6 +186,7 @@ export function createAsks(needs: AsksNeeds): {
 	) {
 		node.replaceChildren();
 		if (ask.kind === "refused") {
+			if (ask.text) appendReply(node, threadId, ask.text, true);
 			const note = status("warning", ASK_MESSAGES[ask.refusal]);
 			note.classList.add("comment-ask__note");
 			node.append(note);
@@ -108,15 +201,32 @@ export function createAsks(needs: AsksNeeds): {
 			}
 			return;
 		}
-		if (!ask.done) {
+		if (ask.kind === "awaiting" && ask.broke) {
+			appendReply(node, threadId, ask.text, true);
+			const note = status("warning", ASK_MESSAGES.broke);
+			note.classList.add("comment-ask__note");
+			node.append(note);
+			return;
+		}
+		const done = ask.kind === "answering" && ask.done;
+		if (!done) {
 			node.append(
 				el("p", { class: "comment-ask__note" }, ASK_MESSAGES.answering),
 			);
 		}
-		if (ask.text === "") return;
-		// Typeset only the whole reply
-		const reply = replyBox("comment-ask__text", ask.text);
-		if (ask.done) {
+		appendReply(node, threadId, ask.text, done);
+	}
+
+	function appendReply(
+		node: HTMLElement,
+		threadId: string,
+		text: string,
+		whole: boolean,
+	) {
+		if (text === "") return;
+		// Typeset only settled text
+		const reply = replyBox("comment-ask__text", text);
+		if (whole) {
 			typeset(reply);
 			linkAddresses(reply);
 		}
@@ -144,5 +254,11 @@ export function createAsks(needs: AsksNeeds): {
 		}
 	}
 
-	return { askAbout: askAbout, askOf: askOf, fillAsk: fillAsk };
+	return {
+		askAbout: askAbout,
+		askOf: askOf,
+		fillAsk: fillAsk,
+		settle: settle,
+		watch: watch,
+	};
 }

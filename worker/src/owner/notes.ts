@@ -10,6 +10,7 @@ import type {
 	Takeaway,
 	TakeawaySource,
 } from "../../../shared/owner-protocol.ts";
+import { answerCutoff } from "../claude.ts";
 import { MAX_BOUND_VALUES, type QueryCost, runBatch } from "../d1.ts";
 
 type Row = Record<string, unknown>;
@@ -93,7 +94,7 @@ export async function readState(
 				"SELECT id, entry_id, field, passage, occurrence, highlight FROM threads ORDER BY rowid",
 			),
 			db.prepare(
-				`SELECT id, thread_id, text, created, edited, author FROM comments c ORDER BY ${threadOrder("c")}`,
+				`SELECT id, thread_id, text, created, edited, author, answers, asked FROM comments c ORDER BY ${threadOrder("c")}`,
 			),
 			db.prepare("SELECT entry_id, mark, date FROM feedback"),
 			db.prepare(
@@ -168,12 +169,21 @@ export async function readState(
 		}
 		list.push(thread);
 	}
+	const answered = new Set(commentRowsRead.results.map((row) => row.answers));
+	const cutoff = answerCutoff();
 	for (const row of commentRowsRead.results) {
 		const thread = threads.get(String(row.thread_id));
 		if (thread === undefined) {
 			continue;
 		}
 		thread.comments.push(commentFromRow(row, "id"));
+		if (
+			typeof row.asked === "string" &&
+			row.asked > cutoff &&
+			!answered.has(row.id)
+		) {
+			thread.answering = true;
+		}
 	}
 	return state;
 }
