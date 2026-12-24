@@ -31,6 +31,21 @@ export function notifyPayloadOf(
 	return { kind: data.kind, line: data.line, badge: data.badge };
 }
 
+// From the worker to the open page
+export type ThreadRequest = { kind: "open-thread"; entryId: string };
+
+export function threadRequestOf(data: unknown): ThreadRequest | null {
+	if (
+		!isJsonObject(data) ||
+		data.kind !== "open-thread" ||
+		typeof data.entryId !== "string" ||
+		data.entryId === ""
+	) {
+		return null;
+	}
+	return { kind: "open-thread", entryId: data.entryId };
+}
+
 export type ReplyOutcome = "replied" | "failed";
 export const REPLY_TEXT: Record<ReplyOutcome, string> = {
 	replied: "Claude replied on",
