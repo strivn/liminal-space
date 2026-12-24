@@ -23,6 +23,7 @@ import {
 	test,
 } from "vitest";
 import { isArxivId } from "../../shared/arxiv-id.ts";
+import { FIELD_CAPS } from "../../shared/entry-checks.ts";
 import { allowLocal, closeServers, serve } from "./local-server.ts";
 
 const SCRIPT = new URL("../../scripts/scout/arxiv/arxiv.ts", import.meta.url);
@@ -319,6 +320,23 @@ describe("what a call writes", () => {
 			}),
 		).toEqual(before);
 	});
+});
+
+test("a --venue over the limit is cut at a word with an ellipsis, and the paper is kept", async () => {
+	const stand = await standIn();
+	const ran = await arxiv(
+		[
+			"--venue",
+			"word ".repeat(FIELD_CAPS.venue),
+			"--venue-source=https://www.aies-conference.com/2026/paper-sessions/",
+			"2507.11473",
+		],
+		stand,
+	);
+	const [entry] = lineOf(ran.stdout.trimEnd()).entries;
+	const venue = String(entry?.venue);
+	expect(venue.length).toBeLessThanOrEqual(FIELD_CAPS.venue);
+	expect(venue.endsWith("word…")).toBe(true);
 });
 
 describe("appending to the digests file", () => {

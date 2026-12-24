@@ -16,7 +16,7 @@ import { request } from "../../lib/http.ts";
 import { jakartaToday } from "../../lib/run-date.ts";
 import { normaliseTitle, titlesMatch } from "../plan/title-match.ts";
 import {
-	citationUrl,
+	citationPdf,
 	crossrefApi,
 	doiBase,
 	doiPath,
@@ -148,7 +148,6 @@ async function fetchJson(url: string) {
 
 export function readPage(html: string, pageUrl: string): VersionPage {
 	const tags = metaTags(html);
-	const pdf = firstMeta(tags, ["citation_pdf_url", "bepress_citation_pdf_url"]);
 	return {
 		title: firstMeta(tags, [
 			"citation_title",
@@ -159,7 +158,7 @@ export function readPage(html: string, pageUrl: string): VersionPage {
 			...metaValues(tags, "citation_author"),
 			...metaValues(tags, "bepress_citation_author"),
 		],
-		pdf: pdf === null ? null : citationUrl(pdf, pageUrl),
+		pdf: citationPdf(tags, pageUrl),
 		venue: firstMeta(tags, [
 			"citation_journal_title",
 			"bepress_citation_journal_title",

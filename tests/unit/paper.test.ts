@@ -425,11 +425,21 @@ function claimWithPublished(base: string): PaperClaim {
 	};
 }
 
+function pageNaming(pdf: string) {
+	return fixture("paper-page.html").replace(
+		"</head>",
+		`<meta name="citation_pdf_url" content="${pdf}">\n</head>`,
+	);
+}
+
 test("a published version whose page holds the title and first author's surname is appended as camera_ready with its PDF, which is not opened", async () => {
 	const stand = await serveSite({
 		pages: {
 			"/paper": { status: 200, body: fixture("paper-page.html") },
-			"/published": { status: 200, body: fixture("paper-page.html") },
+			"/published": {
+				status: 200,
+				body: pageNaming(`${PUBLISHER}/published.pdf`),
+			},
 		},
 	});
 	const claim = claimWithPublished(stand.base);
@@ -482,6 +492,38 @@ test("a published version whose page holds the title and first author's surname 
 	);
 	assert.equal(other?.camera_ready_pdf, undefined);
 	assert.equal(typeof other?.camera_ready, "object");
+});
+
+test("a published PDF its page doesn't name is left out, and the paper is kept", async () => {
+	for (const body of [
+		fixture("paper-page.html"),
+		pageNaming(`${PUBLISHER}/another.pdf`),
+	]) {
+		const stand = await serveSite({
+			pages: {
+				"/paper": { status: 200, body: fixture("paper-page.html") },
+				"/published": { status: 200, body: body },
+			},
+		});
+		const folder = tempFolder("liminal-unit-paper-");
+		const file = join(folder, "digests.js");
+		const claimFile = join(folder, "paper.json");
+		writeFileSync(claimFile, JSON.stringify(claimWithPublished(stand.base)));
+		const ran = await runScript(PAPER, ["--append", file, claimFile], {
+			LIMINAL_TODAY: TODAY,
+		});
+		assert.equal(ran.code, 0, ran.stderr);
+		assert.ok(
+			ran.stdout.includes(`left out ${PUBLISHER}/published.pdf`),
+			ran.stdout,
+		);
+		const [entry] = entriesOfLine(
+			readFileSync(file, "utf8").split("\n")[0] ?? "",
+		);
+		assert.equal(typeof entry?.camera_ready, "object");
+		assert.equal(entry?.camera_ready_pdf, undefined);
+		await closeServers();
+	}
 });
 
 test("a published version whose page lacks the title or the first author, or answers 403, is refused and nothing is appended", async () => {

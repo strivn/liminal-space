@@ -130,11 +130,15 @@ async function standIn(queue: (base: string) => Queued[], hang: string[] = []) {
 		);
 		if (paperPage !== null && paperPage[1] !== undefined) {
 			out.setHeader("content-type", "text/html");
-			out.end(
-				fixture(
-					`paper-${["paper", "published"].includes(paperPage[1]) ? "page" : paperPage[1]}.html`,
-				),
+			const page = fixture(
+				`paper-${["paper", "published"].includes(paperPage[1]) ? "page" : paperPage[1]}.html`,
 			);
+			// The publisher's page names its PDF
+			const named =
+				paperPage[1] === "published"
+					? '<meta name="citation_pdf_url" content="https://example.org/published.pdf">'
+					: "";
+			out.end(page.replace("</head>", `${named}</head>`));
 			return;
 		}
 		if (url.pathname === "/page/ok") {

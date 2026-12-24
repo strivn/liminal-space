@@ -1,6 +1,10 @@
 import { decodeHTML } from "entities";
 import { cleanText } from "../../../shared/clean-text.ts";
-import { isHttpUrl } from "../../../shared/entry-checks.ts";
+import {
+	cutAtWord,
+	FIELD_CAPS,
+	isHttpUrl,
+} from "../../../shared/entry-checks.ts";
 import { isJsonObject } from "../../../shared/narrow.ts";
 import CONSTANTS from "../../lib/constants.json" with { type: "json" };
 import { attribute, between, htmlToText, tagsNamed } from "../../lib/html.ts";
@@ -168,7 +172,7 @@ export function ojsIssues(
 		.map((issue) => issue.url);
 }
 
-export function citationUrl(value: string, pageUrl: string): string | null {
+function citationUrl(value: string, pageUrl: string): string | null {
 	const page = URL.parse(pageUrl);
 	const onOwnHost = page !== null && value.startsWith(`${page.host}/`);
 	return (
@@ -224,6 +228,12 @@ function pageDate(value: string | null) {
 
 function bareDoi(value: string) {
 	return value.replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, "");
+}
+
+// The PDF a page's tags name
+export function citationPdf(tags: [string, string][], pageUrl: string) {
+	const pdf = firstMeta(tags, ["citation_pdf_url", "bepress_citation_pdf_url"]);
+	return pdf === null ? null : citationUrl(pdf, pageUrl);
 }
 
 export function pagePaper(html: string, pageUrl: string): PagePaper | null {
@@ -313,7 +323,7 @@ export function proceedingsEntry(
 		entry.links = [{ label: "PDF", url: paper.pdf }];
 	}
 	entry.abstract = paper.abstract;
-	entry.venue = paper.note;
+	entry.venue = cutAtWord(paper.note, FIELD_CAPS.venue);
 	entry.venue_source = paper.venueSource;
 	return entry;
 }
