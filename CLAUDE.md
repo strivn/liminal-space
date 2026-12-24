@@ -39,9 +39,9 @@ The daily run, in the order `scout.yml` runs it:
    `.scout-logs/` (regular files only) into one tar file, encrypts it for a key only `publish` holds, and uploads it as an
    artifact.
 6. The job `publish` runs on a fresh checkout and is the only one of the day's run that holds the Semantic Scholar and
-   study secrets. It and, on Mondays, `older` are the only ones that hold the sync secrets. It decrypts the tar file,
-   unpacks it into a temporary folder, refuses it if it holds anything but files and folders, and copies only those paths
-   into place. `study.ts` studies the day's Chinese entries and `camera-ready.ts`
+   study secrets. The only jobs that hold the sync secrets are `publish`, `older` (Mondays) and `backfill` (a run
+   started by hand with `since`). `publish` decrypts the tar file, unpacks it into a temporary folder, refuses it if it
+   holds anything but files and folders, and copies only those paths into place. `study.ts` studies the day's Chinese entries and `camera-ready.ts`
    links each of today's papers, venue or not, to its published version in the proceedings files of `interests.md`
    (a match needs the normalised title and the first author's surname). `versions.ts` adds the published PDF and the
    preprint of today's papers, newest first, and stops starting papers after 30 minutes. `abstracts.ts` then adds an
@@ -121,7 +121,7 @@ pnpm exec bddgen && pnpm exec playwright test --grep "<scenario name>"
   the owner's copy; it knows which from its address. `site/katex/` is vendored KaTeX for TeX in
   titles and abstracts. On a mouse, `site/page/study.ts` opens a tooltip for the word under the pointer in a Chinese
   entry's title or description, from the words file the index names; it changes none of the entry's text. The page has the views Selected (the papers the owner
-  selected, by main OpenAlex topic, each with its public note), Papers (the days' papers and reports), News (the days' news items and articles) and, on the owner's copy
+  selected, by main OpenAlex topic, each with its public note), Papers (the days' papers and the reports from outside the labs), News (the days' news items, articles and lab reports) and, on the owner's copy
   only, Logs (the scout's runs, read when Logs first shows). `site/page/selected.ts` names them and says which opens
   first (the public page on Selected, the owner's on Papers, `#feed` and `#papers` Papers, `#news` News, `#selected` either, `#logs` on the owner's;
   a link to an entry opens the view holding it); Papers and News draw the same days, filtered by kind;
