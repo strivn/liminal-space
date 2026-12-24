@@ -751,3 +751,29 @@ test("saving a comment leaves another failure's Not saved notice on the page", a
 	await vi.waitFor(() => expect(leaving()).toBe(false));
 	expect(noticeText()).toContain("Not saved");
 });
+
+test("on a phone, Refresh asks first while something is unsaved", async () => {
+	vi.spyOn(console, "error").mockImplementation(() => {});
+	const asked = vi.spyOn(window, "confirm").mockReturnValue(false);
+	const site = siteOf([{ date: TODAY, entries: papers(1) }]);
+	site.owner = {
+		read: {},
+		tags: {},
+		comments: {},
+		feedback: {},
+		takeaways: {},
+	};
+	await openPage(site, { owner: true, phone: true });
+	const refresh = () =>
+		document.querySelector<HTMLElement>(".phone-bar__refresh")?.click();
+	refresh();
+	expect(asked).not.toHaveBeenCalled();
+	write("Half a comment");
+	refresh();
+	expect(asked).toHaveBeenCalledWith("Reload and lose what isn't saved?");
+	expect(leaving()).toBe(true);
+	asked.mockReturnValue(true);
+	refresh();
+	// The browser doesn't ask again
+	expect(leaving()).toBe(false);
+});
