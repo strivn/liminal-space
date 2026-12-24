@@ -1,7 +1,7 @@
 import { decodeHTML } from "entities";
 import { isUsableDescription } from "../../../shared/entry-checks.ts";
 import { isJsonObject } from "../../../shared/narrow.ts";
-import { stripTags } from "../../lib/html.ts";
+import { contentsOf, stripTags } from "../../lib/html.ts";
 import { request } from "../../lib/http.ts";
 
 export const WINDOW_MS = 48 * 3600 * 1000;
@@ -76,12 +76,12 @@ export function plainText(value: unknown): string {
 
 function bodyText(value: unknown): string {
 	const html = rawText(value);
-	const paragraphs = [...html.matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/gi)];
+	const paragraphs = contentsOf(html, "p");
 	if (paragraphs.length === 0) {
 		return markupToText(html);
 	}
 	return paragraphs
-		.map((match) => markupToText(match[1] || ""))
+		.map((paragraph) => markupToText(paragraph))
 		.filter((text) => text !== "")
 		.join(" ");
 }

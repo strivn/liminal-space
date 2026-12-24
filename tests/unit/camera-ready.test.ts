@@ -8,6 +8,7 @@ import {
 	matchPublished,
 	readProceedings,
 } from "../../scripts/scout/proceedings/camera-ready.ts";
+import { expectLinearReading } from "../support/growth.ts";
 import { closeServers, serve } from "./local-server.ts";
 import {
 	digestText,
@@ -244,6 +245,26 @@ test("A PoPETs volume index is read into each paper's title, first author and pa
 			url: "https://petsymposium.org/popets/2026/popets-2026-0002.php",
 		},
 	]);
+});
+
+test.each([
+	[
+		"a PoPETs index without authors",
+		"popets-index",
+		'<b><a href="x.php">a</a></b>',
+		64,
+	],
+	[
+		"a listing without authors",
+		"proceedings-listing",
+		'<a title="paper title" href="x">a</a>',
+		512,
+	],
+	["an OAI record with unclosed titles", "oai-pmh", "<dc:title>", 256],
+] as const)("%s takes time in step with its size", (_, format, unit, kib) => {
+	expectLinearReading(unit, kib * 1024, (page) =>
+		readProceedings(format, `<record>${page}`, "https://example.org/"),
+	);
 });
 
 test("AAAI's OAI-PMH records for AIES are read into each paper's title, first author and page", () => {
