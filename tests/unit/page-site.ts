@@ -191,6 +191,9 @@ export function stubBrowser(wide = false, phone = false) {
 		configurable: true,
 	});
 	HTMLDialogElement.prototype.showModal = function () {
+		// As browsers refuse one
+		if (!this.isConnected)
+			throw new DOMException("Not in the document", "InvalidStateError");
 		this.setAttribute("open", "");
 	};
 	HTMLDialogElement.prototype.close = function () {

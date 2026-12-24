@@ -154,6 +154,86 @@ test("Refresh reloads after the first load failed", async () => {
 	expect(reload).toHaveBeenCalledOnce();
 });
 
+test.each([
+	["Try again", () => tryAgain().click()],
+	[
+		"a return to the page",
+		() => document.dispatchEvent(new Event("visibilitychange")),
+	],
+])(
+	"comments a link asks for open once the state is read on %s",
+	async (_name, readState) => {
+		const site = ownerSite();
+		(site.owner as { comments: unknown }).comments = {
+			[FIRST]: [
+				{
+					id: "t1",
+					field: null,
+					passage: null,
+					occurrence: null,
+					comments: [
+						{
+							id: "c1",
+							text: "Does it hold?",
+							created: "2026-09-27T04:00:00.000Z",
+							edited: null,
+						},
+					],
+				},
+			],
+		};
+		site.statuses[STATE] = 500;
+		const panel = () => document.querySelector("dialog[open]");
+		await openPage(site, {
+			owner: true,
+			narrow: true,
+			hash: `?comments=open#${FIRST}`,
+		});
+		expect(panel()).toBeNull();
+		delete site.statuses[STATE];
+		readState();
+		await vi.waitFor(() =>
+			expect(panel()?.textContent).toContain("Does it hold?"),
+		);
+		document.querySelector<HTMLDialogElement>("dialog[open]")?.close();
+		document.dispatchEvent(new Event("visibilitychange"));
+		await settle();
+		expect(panel()).toBeNull();
+	},
+);
+
+test("Selected and Logs show when the digests can't be loaded", async () => {
+	const site = ownerSite();
+	site.statuses["data/index.json"] = 500;
+	site.files[LOGS] = { logs: [] };
+	vi.spyOn(console, "error").mockImplementation(() => {});
+	await openPage(site, { owner: true });
+	await go("#selected");
+	await vi.waitFor(() =>
+		expect(found<HTMLTextAreaElement>("#selected-view textarea").value).toBe(
+			"Worth it",
+		),
+	);
+	await go("#logs");
+	await vi.waitFor(() =>
+		expect(texts("#logs-view .scout-logs__none")).toHaveLength(1),
+	);
+});
+
+test("the failed digests have a Try again that reloads", async () => {
+	const site = ownerSite();
+	site.statuses["data/index.json"] = 500;
+	vi.spyOn(console, "error").mockImplementation(() => {});
+	await openPage(site, { owner: true });
+	// jsdom can't reload
+	const reload = vi.fn();
+	vi.stubGlobal("location", { reload: reload });
+	const button = found<HTMLButtonElement>("#digests button");
+	expect(button.textContent).toBe("Try again");
+	button.click();
+	expect(reload).toHaveBeenCalledOnce();
+});
+
 test("Logs asks again on the next visit after a failure", async () => {
 	const site = ownerSite();
 	site.statuses[LOGS] = 500;

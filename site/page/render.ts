@@ -152,7 +152,16 @@ export async function start(): Promise<Drawn> {
 	const failed = () => {
 		removeLoading(main);
 		narrowPage();
-		main.append(status("danger", "Couldn't load digests"));
+		const retry = el(
+			"button",
+			{ type: "button", class: "comment-action" },
+			"Try again",
+		);
+		retry.addEventListener("click", reloadPage);
+		main.append(
+			status("danger", "Couldn't load digests"),
+			el("div", { class: "comment__actions" }, retry),
+		);
 		announce("Couldn't load digests", "quiet", NOTICE_MS);
 	};
 
@@ -203,7 +212,7 @@ async function drawFromData(
 	const giveUp = () => {
 		failed();
 		views.showOpening();
-		return ALL_DRAWN;
+		return { allDrawn: showWithoutFeed(views, selectedLoad) };
 	};
 	if (index === null) return giveUp();
 	const days = index.days.filter((day) => isDay(day.date));
@@ -316,6 +325,42 @@ async function startSelected(
 				.catch((error) => console.error("Selected not drawn:", error));
 	}
 	return { owner, state, sender, notice, standoutBoard, selected, views };
+}
+
+// A failure asks again
+function logsReader(): () => void {
+	let drawn = false;
+	return () => {
+		if (drawn) return;
+		drawn = true;
+		const root = document.getElementById("logs-view");
+		if (root === null) throw new Error("index.html has no #logs-view");
+		showScoutLogs(root)
+			.then((read) => {
+				drawn = read;
+			})
+			.catch((error) => {
+				drawn = false;
+				console.error("The scout logs failed:", error);
+			});
+	};
+}
+
+// Selected and Logs need none
+async function showWithoutFeed(
+	views: Started["views"],
+	selectedLoad: Promise<Started | null>,
+) {
+	const started = await selectedLoad;
+	if (started === null) return;
+	const readLogs = logsReader();
+	views.connect(
+		() => null,
+		(view) => {
+			if (view === "selected") started.selected.draw();
+			else if (view === "logs") readLogs();
+		},
+	);
 }
 
 function drawHeader(
@@ -669,7 +714,7 @@ function render(
 		board.placeAll();
 	};
 	let shownView: View = "papers";
-	let logsDrawn = false;
+	const readLogs = logsReader();
 	// Topics and venues come later
 	let detailsLoading = true;
 	let searchEntries: SearchEntry[] = [];
@@ -703,20 +748,7 @@ function render(
 			redraw();
 			countShownDays();
 			afterFilter();
-		} else if (!logsDrawn) {
-			logsDrawn = true;
-			const logsRoot = document.getElementById("logs-view");
-			if (logsRoot === null) throw new Error("index.html has no #logs-view");
-			// A failure asks again
-			showScoutLogs(logsRoot)
-				.then((read) => {
-					logsDrawn = read;
-				})
-				.catch((error) => {
-					logsDrawn = false;
-					console.error("The scout logs failed:", error);
-				});
-		}
+		} else readLogs();
 	};
 
 	const contents = renderContents(newest, model.olderPairs, bringFirst);
