@@ -501,6 +501,22 @@ test("leaving asks while a note is unsaved, and not once it is saved", async () 
 	await vi.waitFor(() => expect(leaving()).toBe(false));
 });
 
+test("leaving asks while a note is half typed, and not once it is typed back", async () => {
+	const site = siteOf([{ date: TODAY, entries: [alignmentA] }]);
+	ownerMarks(site, { [alignmentA.id]: { date: "2026-09-20", note: "Old" } });
+	await openPage(site, { owner: true, hash: "#selected" });
+	await settle();
+	const type = (text: string) => {
+		noteBox().value = text;
+		noteBox().dispatchEvent(new Event("input", { bubbles: true }));
+	};
+	expect(leaving()).toBe(false);
+	type("Old, and more");
+	expect(leaving()).toBe(true);
+	type("Old");
+	expect(leaving()).toBe(false);
+});
+
 test("A marked paper in the public Feed carries Selected, linking to Selected", async () => {
 	const site = siteOf([{ date: TODAY, entries: [alignmentA, alignmentB] }]);
 	publicMarks(site, [{ entry: alignmentA, date: "2026-09-20" }]);

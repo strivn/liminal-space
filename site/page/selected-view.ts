@@ -185,7 +185,10 @@ export function markKicker(article: HTMLElement): void {
 	else kicker.append(" · ", link);
 }
 
-type SelectedView = { draw: (papers: MarkedPaper[]) => void };
+type SelectedView = {
+	draw: (papers: MarkedPaper[]) => void;
+	holdsTyped: () => boolean;
+};
 
 export function createSelectedView(
 	root: HTMLElement,
@@ -271,5 +274,5 @@ export function createSelectedView(
 		}
 	}
 
-	return { draw: draw };
+	return { draw: draw, holdsTyped: () => typing.drafts.size > 0 };
 }
