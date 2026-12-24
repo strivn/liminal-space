@@ -75,6 +75,17 @@ describe("what a reply may draw", () => {
 		expect(link?.getAttribute("href")).toBe("https://arxiv.org/abs/2601.00001");
 		expect(link?.getAttribute("rel")).toBe("noopener noreferrer");
 	});
+	test("security: data- and aria- attributes are dropped", () => {
+		const sanitize = DOMPurify.sanitize.bind(DOMPurify);
+		const spy = vi
+			.spyOn(DOMPurify, "sanitize")
+			.mockImplementationOnce((_html, config) =>
+				sanitize('<p data-id="1" aria-label="Close">text</p>', config ?? {}),
+			);
+		const box = drawn("text");
+		spy.mockRestore();
+		expect(box.innerHTML).toBe("<p>text</p>");
+	});
 });
 
 describe("what a log may draw", () => {

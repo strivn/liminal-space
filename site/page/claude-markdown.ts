@@ -81,6 +81,8 @@ function render(
 	const fragment = DOMPurify.sanitize(html, {
 		ALLOWED_TAGS: allowedTags,
 		ALLOWED_ATTR: ["href"],
+		ALLOW_DATA_ATTR: false,
+		ALLOW_ARIA_ATTR: false,
 		ALLOWED_URI_REGEXP: /^https?:/i,
 		RETURN_DOM_FRAGMENT: true,
 	});
