@@ -493,6 +493,22 @@ test("an unsaved note survives a refused unmark and marking the paper again", as
 	expect(noteWarnings()).toHaveLength(1);
 });
 
+test("a note refused because the sign-in ended offers Reload on its card", async () => {
+	const site = siteOf([{ date: TODAY, entries: [alignmentA] }]);
+	ownerMarks(site, { [alignmentA.id]: { date: "2026-09-20" } });
+	site.statuses["api/owner/standouts"] = 403;
+	await openPage(site, { owner: true, hash: "#selected" });
+	await settle();
+	writeNote("New");
+	await vi.waitFor(() =>
+		expect(noteWarnings()).toEqual(["Not saved: your sign-in ended"]),
+	);
+	const onCard = [...selectedView().querySelectorAll(".note button")].map(
+		(one) => one.textContent,
+	);
+	expect(onCard).toEqual(["Retry", "Reload"]);
+});
+
 test("leaving asks while a note is unsaved, and not once it is saved", async () => {
 	const site = await refusedNote(alignmentA);
 	expect(leaving()).toBe(true);

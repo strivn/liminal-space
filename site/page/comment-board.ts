@@ -280,9 +280,9 @@ export function createCommentBoard(
 		sending += 1;
 		sender
 			.send("comments", entryId, body)
-			.then((saved) => {
+			.then((failure) => {
 				sending -= 1;
-				if (saved) {
+				if (failure === null) {
 					// Redraw only after a warning
 					let clearedWarning = false;
 					for (const id of savedIds) {
@@ -300,11 +300,11 @@ export function createCommentBoard(
 				}
 				if (asking) store.asks.delete(threadId);
 				store.warnings.set(commentId, {
-					text: `Not saved: ${UNREACHABLE}`,
+					text: `Not saved: ${failure}`,
 					entryId: entryId,
 				});
 				drawEntry(entryId);
-				notice(`Not saved: ${UNREACHABLE}`);
+				notice(`Not saved: ${failure}`);
 			})
 			.catch((error) => console.error("A comment change not drawn:", error));
 	}
@@ -344,15 +344,15 @@ export function createCommentBoard(
 		};
 		sender
 			.send("comments", entryId, body)
-			.then((deleted) => {
-				if (deleted) {
+			.then((failure) => {
+				if (failure === null) {
 					// Gone comments need no warning
 					for (const item of taken) store.warnings.delete(item.comment.id);
 					return;
 				}
 				putBack(entryId, place, position, taken);
 				store.warnings.set(commentId, {
-					text: `Not deleted: ${UNREACHABLE}`,
+					text: `Not deleted: ${failure}`,
 					entryId: entryId,
 				});
 				drawEntry(entryId);
@@ -423,14 +423,14 @@ export function createCommentBoard(
 		};
 		sender
 			.send("comments", entryId, body)
-			.then((saved) => {
-				if (saved) return;
+			.then((failure) => {
+				if (failure === null) return;
 				const stored = findThread(store.memory, entryId, thread.id);
 				if (stored !== null && stored.comments.length === 0) {
 					takeThread(entryId, thread.id);
 					drawEntry(entryId);
 				}
-				notice(`Not saved: ${UNREACHABLE}`);
+				notice(`Not saved: ${failure}`);
 			})
 			.catch((error) => console.error("A highlight not drawn:", error));
 	}
@@ -450,15 +450,15 @@ export function createCommentBoard(
 		};
 		sender
 			.send("comments", entryId, body)
-			.then((removed) => {
-				if (removed) return;
+			.then((failure) => {
+				if (failure === null) return;
 				if (findThread(store.memory, entryId, threadId) === null) {
 					const threads = threadList(store.memory, entryId).slice();
 					threads.splice(Math.min(position, threads.length), 0, thread);
 					store.memory[entryId] = threads;
 					drawEntry(entryId);
 				}
-				notice(`Not removed: ${UNREACHABLE}`);
+				notice(`Not removed: ${failure}`);
 			})
 			.catch((error) => console.error("A highlight not drawn:", error));
 	}

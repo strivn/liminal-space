@@ -4,6 +4,7 @@ import { OWNER_TEXT_CHARS } from "../../shared/owner-protocol.ts";
 import { SHORT_MONTHS } from "./days.ts";
 import { el, status } from "./dom.ts";
 import { titleLinksOf } from "./entry.ts";
+import { needsSignIn, reloadButton } from "./owner.ts";
 import { SELECTED_TEXT, VIEW_NAMES } from "./selected.ts";
 import type { StandoutBoard } from "./standout-board.ts";
 import type { Entry } from "./types.ts";
@@ -137,7 +138,9 @@ function noteCard(
 			"Retry",
 		);
 		retry.addEventListener("click", save);
-		card.append(shownWarning, el("div", { class: "comment__actions" }, retry));
+		const actions = el("div", { class: "comment__actions" }, retry);
+		if (needsSignIn(warning)) actions.append(reloadButton());
+		card.append(shownWarning, actions);
 	}
 	return card;
 }

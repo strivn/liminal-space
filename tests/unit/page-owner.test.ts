@@ -777,3 +777,95 @@ test("on a phone, Refresh asks first while something is unsaved", async () => {
 	// The browser doesn't ask again
 	expect(leaving()).toBe(false);
 });
+
+const noticeReload = () =>
+	[...document.querySelectorAll<HTMLButtonElement>(".notice button")].find(
+		(one) => one.textContent === "Reload",
+	);
+
+async function likedAfterSignInEnded() {
+	const site = siteOf([{ date: TODAY, entries: papers(1) }]);
+	site.statuses["api/owner/tags"] = 403;
+	await owner(site);
+	control("arxiv:2609.00001", "Learn first").click();
+	await vi.waitFor(() => expect(noticeText()).toContain("Not saved"));
+	return site;
+}
+
+test("a press after the sign-in ended says so, with a Reload button that stays", async () => {
+	vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+	vi.setSystemTime(new Date("2026-09-27T05:00:00Z"));
+	const site = siteOf([{ date: TODAY, entries: papers(1) }]);
+	site.statuses["api/owner/tags"] = 403;
+	const opened = owner(site);
+	await vi.advanceTimersByTimeAsync(100);
+	await opened;
+	control("arxiv:2609.00001", "Learn first").click();
+	await vi.advanceTimersByTimeAsync(60_000);
+	expect(noticeText()).toContain("Not saved: your sign-in ended");
+	expect(noticeReload()).toBeDefined();
+
+	// It returns after a passing notice
+	site.statuses["api/owner/feedback"] = 500;
+	control("arxiv:2609.00001", "Like").click();
+	await vi.advanceTimersByTimeAsync(100);
+	expect(noticeText()).toContain("couldn't reach the site");
+	await vi.advanceTimersByTimeAsync(10_000);
+	expect(noticeText()).toContain("your sign-in ended");
+	expect(noticeReload()).toBeDefined();
+});
+
+test("a press the site couldn't be reached for offers no Reload", async () => {
+	const site = siteOf([{ date: TODAY, entries: papers(1) }]);
+	site.statuses["api/owner/tags"] = 500;
+	await owner(site);
+	control("arxiv:2609.00001", "Learn first").click();
+	await vi.waitFor(() =>
+		expect(noticeText()).toContain("Not saved: couldn't reach the site"),
+	);
+	expect(noticeReload()).toBeUndefined();
+});
+
+test("a comment refused because the sign-in ended offers Reload and Retry, and a later save clears both", async () => {
+	const site = siteOf([{ date: TODAY, entries: papers(1) }]);
+	site.statuses["api/owner/comments"] = 403;
+	await owner(site);
+	write("Check the baseline.");
+	submit();
+	await vi.waitFor(() =>
+		expect(cardWarning()).toContain("Not saved: your sign-in ended"),
+	);
+	const onCard = () =>
+		[...document.querySelectorAll(".comment__actions button")].map(
+			(one) => one.textContent,
+		);
+	expect(onCard()).toContain("Retry");
+	expect(onCard()).toContain("Reload");
+	expect(noticeReload()).toBeDefined();
+	delete site.statuses["api/owner/comments"];
+	retry()?.click();
+	await vi.waitFor(() => expect(noticeText()).toBe(""));
+	expect(cardWarning()).toBeUndefined();
+});
+
+test("Reload asks first while something is unsaved, and stays when the answer is no", async () => {
+	vi.spyOn(console, "error").mockImplementation(() => {});
+	await likedAfterSignInEnded();
+	const asked = vi.spyOn(window, "confirm").mockReturnValue(false);
+	write("Half a comment");
+	noticeReload()?.click();
+	expect(asked).toHaveBeenCalledTimes(1);
+	expect(leaving()).toBe(true);
+	asked.mockReturnValue(true);
+	noticeReload()?.click();
+	// Asked once, not again by the browser
+	expect(leaving()).toBe(false);
+});
+
+test("Reload asks nothing when nothing is unsaved", async () => {
+	vi.spyOn(console, "error").mockImplementation(() => {});
+	await likedAfterSignInEnded();
+	const asked = vi.spyOn(window, "confirm");
+	noticeReload()?.click();
+	expect(asked).not.toHaveBeenCalled();
+});

@@ -89,17 +89,16 @@ export function createStandoutBoard(
 		saving += 1;
 		sender
 			.send("standouts", id, { id: id, note: note })
-			.then((stored) => {
+			.then((failure) => {
 				saving -= 1;
-				const text = `Not saved: ${UNREACHABLE}`;
-				if (stored) {
+				if (failure === null) {
 					const site = siteMarks[id];
 					if (site !== undefined) site.note = note;
 					if (!warnings.delete(id)) return;
-					if (warnings.size === 0) withdraw(text);
+					if (warnings.size === 0) withdraw(`Not saved: ${UNREACHABLE}`);
 				} else {
-					warnings.set(id, text);
-					notice(text);
+					warnings.set(id, `Not saved: ${failure}`);
+					notice(`Not saved: ${failure}`);
 				}
 				changed();
 			})

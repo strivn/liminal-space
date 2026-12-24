@@ -12,6 +12,7 @@ import { siteFile } from "../data.ts";
 import { el, status } from "../dom.ts";
 import { type ActionName, actionIcon, withIcon } from "../icons.ts";
 import { colourMentions } from "../mention.ts";
+import { needsSignIn, reloadButton } from "../owner.ts";
 import type { SavedComment, Thread } from "../types.ts";
 import { linkAddresses, typeset } from "../typeset.ts";
 
@@ -171,6 +172,8 @@ export function createCards(needs: CardsNeeds): {
 			);
 			actions.append(retry);
 		}
+		if (commentWarning !== undefined && needsSignIn(commentWarning.text))
+			actions.append(reloadButton());
 		actions.append(foldButton(store.unfolded, text, comment.id));
 		// Claude's replies can't be edited
 		if (comment.author !== "claude")
