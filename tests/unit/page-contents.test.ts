@@ -6,6 +6,7 @@ import {
 	startReloadAtTop,
 } from "../../site/page/contents.ts";
 import { itemCount, shortDayLabel } from "../../site/page/days.ts";
+import type { Entry } from "../../site/page/types.ts";
 import {
 	holdFrames,
 	loadKatex,
@@ -139,7 +140,7 @@ test("the contents show today's date and titles under their groups, and each old
 		{ date: SATURDAY, entries: papers("2610", 3) },
 		{ date: THURSDAY, entries: papers("2611", 2) },
 	]);
-	await openPage(site);
+	await openPage(site, { hash: "#papers" });
 	expect(texts(".contents__date")).toEqual(["Sunday 27 September"]);
 	expect(texts(".contents__newest .contents__group")).toEqual([
 		"Papers",
@@ -158,7 +159,58 @@ test("the contents show today's date and titles under their groups, and each old
 		"Sat 26 Sep · 3 items",
 		"Thu 24 Sep · 2 items",
 	]);
-	expect(texts(".contents__count")).toEqual(["· 5 items"]);
+	expect(texts(".contents__count")).toEqual(["· 2 items"]);
+});
+
+test("a day's row and Contents count only the entries of the shown view, and follow the view", async () => {
+	const mixed = (prefix: string, paperCount: number, newsCount: number) => [
+		...papers(prefix, paperCount),
+		...Array.from({ length: newsCount }, (_, i) =>
+			newsEntry(`${prefix}-${i}`, `${prefix} news ${i + 1}`),
+		),
+	];
+	const july = "2026-07-10";
+	// Listed, then skipped on load
+	const untitled = { id: "news:bad", type: "news" } as Entry;
+	vi.spyOn(console, "warn").mockImplementation(() => {});
+	const site = siteOf([
+		{ date: TODAY, entries: mixed("2609", 2, 1) },
+		{ date: SATURDAY, entries: mixed("2610", 3, 1) },
+		{ date: THURSDAY, entries: mixed("2611", 1, 2) },
+		{ date: july, entries: [...mixed("2607", 1, 3), untitled] },
+	]);
+	const rows = () => texts(".contents__day");
+	const headings = () => texts("details.day > summary");
+	await openPage(site, { hash: "#papers" });
+	expect(texts(".contents__count")).toEqual(["· 2 items"]);
+	expect(rows()).toEqual([
+		"Sat 26 Sep · 3 items",
+		"Thu 24 Sep · 1 item",
+		"Fri 10 Jul · 1 item",
+	]);
+	expect(headings()).toEqual([
+		"Saturday 26 September · 3 items",
+		"Thursday 24 September · 1 item",
+		"Friday 10 July · 1 item",
+	]);
+
+	location.hash = "#news";
+	await settle();
+	expect(texts(".contents__count")).toEqual(["· 1 item"]);
+	expect(rows()).toEqual([
+		"Sat 26 Sep · 1 item",
+		"Thu 24 Sep · 2 items",
+		"Fri 10 Jul · 4 items",
+	]);
+
+	// The month file arrives
+	expect(headings()[2]).toBe("Friday 10 July · 4 items");
+	pageDay(july).open = true;
+	await vi.waitFor(() =>
+		expect(pageDay(july).querySelector("article")).not.toBeNull(),
+	);
+	expect(rows()[2]).toBe("Fri 10 Jul · 3 items");
+	expect(headings()[2]).toBe("Friday 10 July · 3 items");
 });
 
 test('in the contents, the surprise paper is tagged "Surprise", an ad hoc paper shows an icon labelled "Ad hoc", and other papers have no tag', async () => {

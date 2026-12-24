@@ -2,7 +2,7 @@ import type { IndexDay } from "../../shared/site-data-shape.ts";
 import { checkDigests } from "./check.ts";
 import { contentsTitles } from "./contents.ts";
 import type { MonthLoader } from "./data.ts";
-import { dayLabel, itemCount, mergeDays, shortDayLabel } from "./days.ts";
+import { dayLabel, mergeDays } from "./days.ts";
 import { announce, el, NOTICE_MS, status } from "./dom.ts";
 import { type Typesetting, typesetFolded } from "./entry.ts";
 import type { OlderDay } from "./older-day.ts";
@@ -28,12 +28,12 @@ export function skippedWarning(skipped: Skipped[]) {
 	);
 }
 
-function dayRow(date: string, count: number) {
+function dayRow(date: string) {
 	return el(
 		"summary",
 		null,
 		el("h2", { class: "day__date" }, dayLabel(date)),
-		` · ${itemCount(count)}`,
+		el("span", { class: "day__count" }),
 	);
 }
 
@@ -42,6 +42,7 @@ export type MonthsDeps = {
 	dayEntries: (day: Day, typesetting: Typesetting) => HTMLElement[];
 	drawComments: (details: HTMLElement) => void;
 	collectContents: () => void;
+	countDays: (pairs: OlderDay[]) => void;
 	redraw: () => void;
 	refilter: () => void;
 	filterDay: (pair: OlderDay) => void;
@@ -83,7 +84,7 @@ export function createMonths(model: PageModel, deps: MonthsDeps): Months {
 			const details = el(
 				"details",
 				{ class: "day", "data-date": day.date },
-				dayRow(day.date, day.entries.length),
+				dayRow(day.date),
 				...deps.dayEntries(day, "on unfold"),
 			);
 			details.addEventListener("toggle", () => {
@@ -106,7 +107,7 @@ export function createMonths(model: PageModel, deps: MonthsDeps): Months {
 			const details = el(
 				"details",
 				{ class: "day", "data-date": indexDay.date },
-				dayRow(indexDay.date, ids.length),
+				dayRow(indexDay.date),
 			);
 			main.append(details);
 			const pair: OlderDay = {
@@ -151,11 +152,6 @@ export function createMonths(model: PageModel, deps: MonthsDeps): Months {
 			if (pair.titles) pair.titles.remove();
 			return;
 		}
-		const summary = pair.details.querySelector("summary");
-		if (summary) summary.replaceWith(dayRow(pair.day.date, entries.length));
-		if (pair.row) {
-			pair.row.textContent = `${shortDayLabel(pair.day.date)} · ${itemCount(entries.length)}`;
-		}
 		if (pair.titles) pair.titles.replaceChildren(...contentsTitles(entries));
 		pair.details.append(...nodes);
 		if (!folded) deps.drawComments(pair.details);
@@ -183,6 +179,8 @@ export function createMonths(model: PageModel, deps: MonthsDeps): Months {
 				dayFailed(pair, error);
 			}
 		}
+		// Skipped entries leave the count
+		deps.countDays(pairs);
 	}
 
 	// A month's days, checked once

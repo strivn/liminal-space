@@ -11,7 +11,7 @@ import {
 } from "../../shared/site-data-shape.ts";
 import { checkDigests } from "./check.ts";
 import { createCommentBoard } from "./comment-board.ts";
-import { renderContents, trackCurrent } from "./contents.ts";
+import { countDays, renderContents, trackCurrent } from "./contents.ts";
 import {
 	createMonthLoader,
 	fetchJson,
@@ -23,13 +23,7 @@ import {
 	searchEntriesOf,
 	siteFile,
 } from "./data.ts";
-import {
-	dayLabel,
-	headerDay,
-	itemCount,
-	jakartaToday,
-	mergeDays,
-} from "./days.ts";
+import { dayLabel, headerDay, jakartaToday, mergeDays } from "./days.ts";
 import {
 	announce,
 	el,
@@ -572,6 +566,7 @@ function render(
 		dayEntries: dayEntries,
 		drawComments: (details) => board.drawIn(details),
 		collectContents: () => tracker.collect(),
+		countDays: (pairs) => countShownDays(pairs),
 		redraw: redraw,
 		refilter: () => searching?.filter.refresh(),
 		filterDay: (pair) => searching?.filter.filterDay(pair),
@@ -685,11 +680,8 @@ function render(
 		}
 	};
 	setSearchEntries(searchEntriesOf(marked.index));
-	const setContentsCount = (view: FeedView) => {
-		const inView = newest.entries.filter((entry) => feedViewOf(entry) === view);
-		const count = contents.querySelector(".contents__count");
-		if (count !== null) count.textContent = ` · ${itemCount(inView.length)}`;
-	};
+	const countShownDays = (pairs = model.olderPairs) =>
+		countDays(contents, newest, pairs, feedViewNow);
 	const holding = (id: string): FeedView | null => {
 		const entry = entryOfId.get(id);
 		return entry === undefined ? null : feedViewOf(entry);
@@ -701,7 +693,7 @@ function render(
 			feedViewNow = view;
 			searching?.search.rescope();
 			redraw();
-			setContentsCount(view);
+			countShownDays();
 			afterFilter();
 		} else if (!logsDrawn) {
 			logsDrawn = true;
@@ -720,6 +712,7 @@ function render(
 	};
 
 	const contents = renderContents(newest, model.olderPairs, bringFirst);
+	countShownDays();
 	const tracker = trackCurrent(contents);
 	const phoneBar = document.querySelector<HTMLElement>(".phone-bar");
 	if (phoneBar === null) throw new Error("index.html has no .phone-bar");
