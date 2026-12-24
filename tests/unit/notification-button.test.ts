@@ -275,6 +275,32 @@ test("when the site fails to save a push subscription, the browser unsubscribes 
 	expect(nextButton.isConnected).toBe(true);
 });
 
+test.each(["GET", "POST"])(
+	"turning notifications on after the sign-in ended (%s) says so, with Reload",
+	async (method) => {
+		browser({ permission: "default" });
+		site();
+		const answered = window.fetch;
+		vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+			if ((init?.method ?? "GET") !== method) return answered(url, init);
+			// Followed, the login page fails
+			if (init?.redirect !== "manual") throw new TypeError("Failed to fetch");
+			return { type: "opaqueredirect", status: 0 };
+		});
+		const button = notificationButton() as HTMLButtonElement;
+		document.body.append(button);
+		button.click();
+		await vi.waitFor(() =>
+			expect(document.body.textContent).toContain(
+				"Notifications weren't turned on: your sign-in ended",
+			),
+		);
+		expect(
+			[...document.querySelectorAll("button")].map((one) => one.textContent),
+		).toContain("Reload");
+	},
+);
+
 type Rules = { createScriptURL: (input: string) => string };
 
 // The browser's policy factory

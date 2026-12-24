@@ -1,8 +1,14 @@
 import { isJsonObject } from "../../shared/narrow.ts";
 import { SERVICE_WORKER_POLICY } from "../../shared/notify-protocol.ts";
-import { fetchJson } from "./data.ts";
 import { el } from "./dom.ts";
-import { notice, OWNER_API, postChange } from "./owner.ts";
+import {
+	failureOf,
+	notice,
+	OWNER_API,
+	postChange,
+	SIGNED_OUT,
+	UNREACHABLE,
+} from "./owner.ts";
 import type { Day, ReadState } from "./types.ts";
 
 export const TURN_ON_NOTIFICATIONS = "Turn on notifications";
@@ -62,11 +68,17 @@ function keyBytes(key: string): Uint8Array<ArrayBuffer> {
 }
 
 async function subscribeThisDevice(): Promise<string | null> {
-	const key = await fetchJson(`${OWNER_API}push`);
+	// Access redirects ended sign-ins
+	const key = await fetch(`${OWNER_API}push`, { redirect: "manual" }).catch(
+		() => null,
+	);
+	if (key === null) return UNREACHABLE;
+	if (failureOf(key) === SIGNED_OUT) return SIGNED_OUT;
+	const json: unknown = await key.json().catch(() => null);
 	if (
 		key.status !== 200 ||
-		!isJsonObject(key.json) ||
-		typeof key.json.publicKey !== "string"
+		!isJsonObject(json) ||
+		typeof json.publicKey !== "string"
 	) {
 		return "the site can't send notifications";
 	}
@@ -77,12 +89,12 @@ async function subscribeThisDevice(): Promise<string | null> {
 	await navigator.serviceWorker.ready;
 	const subscription = await registration.pushManager.subscribe({
 		userVisibleOnly: true,
-		applicationServerKey: keyBytes(key.json.publicKey),
+		applicationServerKey: keyBytes(json.publicKey),
 	});
 	const answer = await postChange("push", JSON.stringify(subscription));
-	if (answer === null || answer.status !== 204) {
+	if (answer?.status !== 204) {
 		await subscription.unsubscribe().catch(() => {});
-		return "couldn't reach the site";
+		return failureOf(answer) ?? UNREACHABLE;
 	}
 	return null;
 }
