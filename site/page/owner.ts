@@ -93,12 +93,14 @@ export type Sender = {
 	moves: () => number;
 };
 
-export function createSender(): Sender {
+// Nothing saves while blocked
+export function createSender(blocked: () => boolean = () => false): Sender {
 	const queues = new Map<string, Promise<Failure | null>>();
 	const waiting = new Map<string, number>(); // key: route and entry id
 	let moved = 0;
 
 	function send(route: OwnerRoute, entryId: string, change: object) {
+		if (blocked()) return Promise.resolve<Failure | null>(UNREACHABLE);
 		const body = JSON.stringify(change);
 		const key = `${route} ${entryId}`;
 		waiting.set(key, (waiting.get(key) || 0) + 1);

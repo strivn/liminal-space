@@ -1,5 +1,7 @@
 // Selected draws without the feed
 
+import { announce, NOTICE_MS } from "./dom.ts";
+import { SELECTED_TEXT } from "./selected.ts";
 import { fetchMarkedPapers } from "./selected-data.ts";
 import { createSelectedView, type MarkedPaper } from "./selected-view.ts";
 import type { StandoutBoard } from "./standout-board.ts";
@@ -17,8 +19,11 @@ export function createSelected(
 	board: StandoutBoard | null,
 	// A fetch already under way
 	early: Promise<MarkedPaper[] | null> | null,
+	ready: () => boolean,
 ): Selected {
-	const view = createSelectedView(root, board);
+	// Read-only until marks arrive
+	const marking = () => (ready() ? board : null);
+	const view = createSelectedView(root, marking);
 	let fetched: MarkedPaper[] | null = null;
 	let loading: Promise<MarkedPaper[]> | null = null;
 	let failed = false;
@@ -28,6 +33,7 @@ export function createSelected(
 	function fetchPapers(asked = fetchMarkedPapers(address)) {
 		loading = asked.then((papers) => {
 			failed = papers === null;
+			if (failed) announce(SELECTED_TEXT.failed, "quiet", NOTICE_MS);
 			if (papers !== null) fetched = papers;
 			return fetched ?? [];
 		});
@@ -53,16 +59,17 @@ export function createSelected(
 
 	function show() {
 		const onFailure = failed ? retry : null;
-		if (fetched === null || board === null) {
+		const marks = marking();
+		if (fetched === null || marks === null) {
 			view.draw(fetched ?? [], onFailure);
 			return;
 		}
 		const entries = new Map(fetched.map((one) => [one.entry.id, one.entry]));
 		const papers: MarkedPaper[] = [];
 		let missing = false;
-		for (const [id, mark] of Object.entries(board.marks())) {
+		for (const [id, mark] of Object.entries(marks.marks())) {
 			if (!mark.date) continue;
-			const entry = entries.get(id) ?? board.entryOf(id);
+			const entry = entries.get(id) ?? marks.entryOf(id);
 			if (entry !== undefined)
 				papers.push({ entry: entry, date: mark.date, note: mark.note });
 			else if (!sought.has(id)) {

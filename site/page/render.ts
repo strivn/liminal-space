@@ -30,7 +30,14 @@ import {
 	jakartaToday,
 	mergeDays,
 } from "./days.ts";
-import { el, startStatusRegion, status, targetElement } from "./dom.ts";
+import {
+	announce,
+	el,
+	NOTICE_MS,
+	startStatusRegion,
+	status,
+	targetElement,
+} from "./dom.ts";
 import {
 	drawHeatmap,
 	drawHeatStrip,
@@ -89,6 +96,7 @@ import { type MarkedPaper, markKicker } from "./selected-view.ts";
 import { createShelf } from "./shelf.ts";
 import { listenForShortcuts } from "./shortcuts.ts";
 import { createStandoutBoard, type StandoutBoard } from "./standout-board.ts";
+import { emptyState } from "./state.ts";
 import { startStudy } from "./study.ts";
 import { createTagBoard } from "./tag-board.ts";
 import { createTakeawayBoard } from "./takeaway-board.ts";
@@ -142,6 +150,7 @@ export async function start(): Promise<Drawn> {
 		removeLoading(main);
 		narrowPage();
 		main.append(status("danger", "Couldn't load digests"));
+		announce("Couldn't load digests", "quiet", NOTICE_MS);
 	};
 
 	// Status region comes first
@@ -212,14 +221,13 @@ async function drawFromData(
 	}
 	const started = await selectedLoad;
 	if (started === null) return ALL_DRAWN;
-	const { owner } = started;
 	// Selected's papers download first
 	if (isOwnerPage() && openingView(location.hash, true) === "selected")
 		await started.selected.load();
 	// Public entries link to Selected
 	const published = isOwnerPage() ? [] : await started.selected.load();
 	removeLoading(main);
-	const drawn = render(
+	return render(
 		main,
 		lines,
 		unloadedDays,
@@ -230,16 +238,14 @@ async function drawFromData(
 		fetchSearchEntries,
 		setRefresh,
 	);
-	if (isOwnerPage() && owner === null) {
-		const header = document.getElementById("freshness");
-		if (header === null) throw new Error("index.html has no #freshness");
-		header.append(status("warning", "Couldn't load your reading state"));
-	}
-	return drawn;
 }
+
+const STATE_FAILED = "Couldn't load your reading state";
 
 type Started = {
 	owner: OwnerData | null;
+	// Owner's state not read yet
+	state: { missing: boolean };
 	sender: Sender;
 	notice: (text: string) => void;
 	standoutBoard: StandoutBoard;
@@ -261,13 +267,16 @@ async function startSelected(
 	const answer = ownerPage ? await loadOwnerState() : null;
 	if (answer === "refused" && signInAgainOnce(sessionStorage, location))
 		return null;
-	const owner = answer === "refused" ? null : answer;
-	if (owner !== null) {
+	if (answer !== null && answer !== "refused") {
 		try {
 			sessionStorage.removeItem(SIGNED_IN_AGAIN);
 		} catch {}
 	}
-	const sender = createSender();
+	// Refused draws the public page
+	const state = { missing: ownerPage && answer === null };
+	let owner = answer === "refused" ? null : answer;
+	if (state.missing) owner = emptyState();
+	const sender = createSender(() => state.missing);
 	let notice = (text: string) => console.warn(text);
 	if (owner !== null) notice = ownerNotice;
 	const standoutBoard = createStandoutBoard(
@@ -280,6 +289,7 @@ async function startSelected(
 		address,
 		owner === null ? null : standoutBoard,
 		early,
+		() => !state.missing,
 	);
 	if (owner !== null)
 		askBeforeLeaving([standoutBoard.holdsUnsaved, selected.holdsTyped]);
@@ -294,7 +304,7 @@ async function startSelected(
 				})
 				.catch((error) => console.error("Selected not drawn:", error));
 	}
-	return { owner, sender, notice, standoutBoard, selected, views };
+	return { owner, state, sender, notice, standoutBoard, selected, views };
 }
 
 function drawHeader(
@@ -376,17 +386,31 @@ function startSearch(
 	};
 }
 
-function startReadingPlace(
-	main: HTMLElement,
-	phoneBar: HTMLElement,
-	setRefresh: SetRefresh,
-) {
+// The reader's line stays put
+function holdingPlace(main: HTMLElement, top: number, change: () => void) {
+	const line = [
+		...main.querySelectorAll<HTMLElement>(".entry__title, .entry p"),
+	].find(
+		(one) =>
+			one.getClientRects().length > 0 && one.getBoundingClientRect().top >= top,
+	);
+	const before = line?.getBoundingClientRect().top ?? 0;
+	change();
+	if (line === undefined || window.scrollY === 0) return;
+	window.scrollBy(0, line.getBoundingClientRect().top - before);
+}
+
+// What the sticky bar covers
+function barBottom(): number {
+	if (!window.matchMedia(PHONE_QUERY).matches) return 0;
+	const phoneBar = document.querySelector<HTMLElement>(".phone-bar");
 	const viewsNav = document.querySelector<HTMLElement>(".views-nav");
-	if (viewsNav === null) throw new Error("index.html has no .views-nav");
-	const barBottom = () => {
-		if (!window.matchMedia(PHONE_QUERY).matches) return 0;
-		return placeLine(phoneBar, viewsNav);
-	};
+	if (phoneBar === null || viewsNav === null)
+		throw new Error("index.html has no .phone-bar or .views-nav");
+	return placeLine(phoneBar, viewsNav);
+}
+
+function startReadingPlace(main: HTMLElement, setRefresh: SetRefresh) {
 	restoreReadingPlace(barBottom, isEntryAddress(location.hash), Date.now());
 	const keepPlace = startSavingPlace(main, barBottom);
 	setRefresh(() => refreshKeepingPlace(keepPlace));
@@ -397,7 +421,7 @@ function render(
 	lines: unknown[],
 	unloadedDays: IndexDay[],
 	loadMonth: MonthLoader,
-	{ owner, sender, notice, standoutBoard, selected, views }: Started,
+	{ owner, state, sender, notice, standoutBoard, selected, views }: Started,
 	marked: { index: SiteIndex; papers: MarkedPaper[] },
 	wordsFiles: ReadonlyMap<string, string>,
 	loadSearch: () => Promise<SearchEntry[] | null>,
@@ -440,15 +464,7 @@ function render(
 		warning: warning,
 	};
 
-	let saved: OwnerData = {
-		read: Object.create(null),
-		tags: Object.create(null),
-		comments: Object.create(null),
-		feedback: Object.create(null),
-		takeaways: Object.create(null),
-		standouts: Object.create(null),
-	};
-	if (owner !== null) saved = owner;
+	const saved = owner ?? emptyState();
 	const readState: ReadState = saved.read;
 	const toggleViews: (() => void)[] = [];
 	const board = createCommentBoard(saved.comments, sender, notice, () =>
@@ -464,7 +480,8 @@ function render(
 	const redraw = () => {
 		for (const showPressed of toggleViews) showPressed();
 		searching?.search.refresh();
-		if (owner !== null) {
+		// Unread counts would mislead
+		if (owner !== null && !state.missing) {
 			if (progressLine !== null)
 				drawProgress(progressLine, newest.entries, readState);
 			const barLine = document.querySelector<HTMLElement>(
@@ -472,18 +489,16 @@ function render(
 			);
 			if (barLine === null) throw new Error("index.html has no bar line");
 			drawBarProgress(barLine, newest.entries, readState);
-			const days = heatmapData(model);
-			drawHeatmap(heatmap, days, readState, today, openHeatmapDay);
+			const heat = heatmapData(model);
+			drawHeatmap(heatmap, heat, readState, today, openHeatmapDay);
 			drawHeatStrip(
 				document.getElementById("heat-strip"),
-				days,
+				heat,
 				readState,
 				today,
 				openHeatmapDay,
 			);
 			drawShelf();
-		}
-		if (owner !== null) {
 			showBadge(unreadToday(days, readState, today)).catch((error) =>
 				console.error("The app badge failed:", error),
 			);
@@ -561,16 +576,43 @@ function render(
 		fillMonth: fillMonth,
 	});
 
-	if (owner !== null) {
+	const startComments = () => {
 		try {
 			board.start();
 		} catch (error) {
 			console.error("Comments not shown:", error);
 			header.append(status("danger", "Couldn't show comments"));
 		}
+	};
+	if (owner !== null && !state.missing) startComments();
+
+	const page = document.getElementById("page");
+	if (page === null) throw new Error("index.html has no #page");
+	const unread = status("warning", STATE_FAILED);
+	const retry = el(
+		"button",
+		{ type: "button", class: "comment-action" },
+		"Try again",
+	);
+	const retrying = el("div", { class: "comment__actions" }, retry);
+	if (state.missing || (owner === null && isOwnerPage())) {
+		header.append(unread);
+		announce(STATE_FAILED, "quiet", NOTICE_MS);
+	}
+	// Owner's controls wait, hidden
+	if (state.missing) {
+		page.classList.add("page--stateless");
+		header.append(retrying);
+		retry.addEventListener("click", () => {
+			refreshState()
+				.then((read) => {
+					if (!read) announce(STATE_FAILED, "quiet", NOTICE_MS);
+				})
+				.catch((error) => console.error("The state not shown:", error));
+		});
 	}
 
-	function applyState(fresh: OwnerData) {
+	function showState(fresh: OwnerData) {
 		readBoard.replace(fresh.read);
 		tagBoard.replace(fresh.tags);
 		feedbackBoard.replace(fresh.feedback);
@@ -578,6 +620,20 @@ function render(
 		standoutBoard.replace(fresh.standouts);
 		board.replace(fresh.comments);
 		redraw();
+	}
+	function applyState(fresh: OwnerData) {
+		if (!state.missing) {
+			showState(fresh);
+			return;
+		}
+		holdingPlace(main, barBottom(), () => {
+			state.missing = false;
+			page?.classList.remove("page--stateless");
+			unread.remove();
+			retrying.remove();
+			startComments();
+			showState(fresh);
+		});
 	}
 	const refreshState = createStateRefresh(sender, applyState);
 
@@ -719,7 +775,7 @@ function render(
 	if (owner !== null) refreshOnReturn(refreshState);
 	startStudy(main, wordsFiles, readSiteFile);
 	redraw();
-	startReadingPlace(main, phoneBar, setRefresh);
+	startReadingPlace(main, setRefresh);
 	async function takeSearch() {
 		const entries = await loadSearch();
 		if (entries !== null) setSearchEntries(entries);
