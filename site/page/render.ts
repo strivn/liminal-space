@@ -196,6 +196,9 @@ async function drawFromData(
 	const started = await selectedLoad;
 	if (started === null) return ALL_DRAWN;
 	const { owner } = started;
+	// Selected's papers download first
+	if (isOwnerPage() && openingView(location.hash, true) === "selected")
+		await started.selected.load();
 	// Public entries link to Selected
 	const published = isOwnerPage() ? [] : await started.selected.load();
 	removeLoading(main);

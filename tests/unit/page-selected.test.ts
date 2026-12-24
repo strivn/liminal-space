@@ -819,6 +819,31 @@ test("The owner's Selected, opened by #selected, is drawn before the feed's file
 	await opened;
 });
 
+test("The owner's Selected gets its papers before the rest of the feed is asked for", async () => {
+	const older = {
+		date: "2026-09-24",
+		entries: [paperEntry("2609.24000", "Older")],
+	};
+	const site = siteOf([
+		{ date: TODAY, entries: [alignmentA] },
+		...BETWEEN,
+		older,
+	]);
+	ownerMarks(site, { [alignmentA.id]: { date: "2026-09-25", note: "" } });
+	const papers = feedHeld();
+	site.holds["api/owner/selected"] = papers.promise;
+	const opened = openPage(site, { owner: true, hash: "#selected" });
+	await vi.waitFor(() =>
+		expect(site.requested).toContain("api/owner/selected"),
+	);
+	await settle();
+	const rest = ["data/months/2026-09.json", "data/search.json"];
+	expect(site.requested.filter((path) => rest.includes(path))).toEqual([]);
+	papers.release();
+	await opened;
+	expect(site.requested).toEqual(expect.arrayContaining(rest));
+});
+
 test("A paper marked on this page is in the owner's Selected at once, asking for nothing again", async () => {
 	const site = siteOf([{ date: TODAY, entries: [alignmentA] }]);
 	ownerMarks(site, {});
