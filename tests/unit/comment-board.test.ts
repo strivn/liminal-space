@@ -1184,6 +1184,25 @@ describe("highlights", () => {
 		).toBe("Commented: steering vectors fail");
 	});
 
+	test("closing the panel a commented passage opened puts the focus back on it", () => {
+		const page = openPage({
+			screen: "narrow",
+			saved: {
+				[ENTRY_ID]: [
+					passageThread("t1", "steering vectors fail", 1, comment("c1", "A")),
+				],
+			},
+		});
+		const view = page.views[0] as CommentView;
+		markIn(view).focus();
+		markIn(view).dispatchEvent(
+			new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+		);
+		expect(page.board.sheet.contains(document.activeElement)).toBe(true);
+		page.board.sheet.close();
+		expect(document.activeElement).toBe(markIn(view));
+	});
+
 	test("after Remove highlight the focus stays on the entry's title", () => {
 		const page = openPage({
 			saved: { [ENTRY_ID]: [highlightOn("h1", "steering vectors fail")] },

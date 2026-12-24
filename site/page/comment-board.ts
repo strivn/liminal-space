@@ -136,14 +136,27 @@ export function createCommentBoard(
 	let sending = 0; // unanswered comment saves
 
 	let panelView: CommentView | null = null;
+	let panelThread: string | null = null;
 	const panel = createPanel({
 		titleId: "comment-panel-title",
 		title: "Comments",
 		onClose: () => {
 			const view = panelView;
+			const thread = panelThread;
 			panelView = null;
+			panelThread = null;
 			// Open box keeps its text
 			if (view) drawView(view);
+			const lost =
+				document.activeElement === document.body ||
+				panel.dialog.contains(document.activeElement);
+			// The redraw replaced the highlight
+			if (view && thread !== null && lost)
+				view.article
+					?.querySelector<HTMLElement>(
+						`mark.comment-mark[data-thread="${CSS.escape(thread)}"]`,
+					)
+					?.focus({ preventScroll: true });
 		},
 	});
 	const panelBody = panel.body;
@@ -576,6 +589,7 @@ export function createCommentBoard(
 	function openPanel(view: CommentView, threadId: string | null) {
 		const previous = panelView;
 		panelView = view;
+		panelThread = threadId;
 		if (previous && previous !== view) drawView(previous);
 		if (!panel.dialog.open) panel.open(phoneQuery.matches);
 		drawView(view);
