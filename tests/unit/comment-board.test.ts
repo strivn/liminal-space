@@ -450,6 +450,26 @@ describe("writing a comment", () => {
 		expect(page.posted).toHaveLength(0);
 	});
 
+	test("cancelling the only draft in an empty comment panel closes the panel", () => {
+		const page = openPage({ screen: "narrow" });
+		const view = page.views[0] as CommentView;
+		view.addButton.click();
+		expect(page.board.sheet.hasAttribute("open")).toBe(true);
+		press(page.board.sheet, "Cancel");
+		expect(page.board.sheet.hasAttribute("open")).toBe(false);
+	});
+
+	test("cancelling a draft in a panel with other comments keeps the panel open", () => {
+		const page = openPage({
+			screen: "narrow",
+			saved: { [ENTRY_ID]: [wholeThread("t1", comment("c1", "Kept"))] },
+		});
+		const view = page.views[0] as CommentView;
+		view.addButton.click();
+		press(page.board.sheet, "Cancel");
+		expect(page.board.sheet.hasAttribute("open")).toBe(true);
+	});
+
 	test("security: a comment shows its text as written, with HTML as plain text, line breaks kept and web addresses as links", () => {
 		const text = "Line one\n<b>not bold</b> https://example.com";
 		const page = openPage({

@@ -532,6 +532,9 @@ export function createCommentBoard(
 	function closeDraft(view: CommentView) {
 		view.draft = null;
 		drawView(view);
+		// Nothing left to show
+		if (panelView === view && panelBody.childElementCount === 0)
+			panel.dialog.close();
 	}
 
 	function openPanel(view: CommentView, threadId: string | null) {
