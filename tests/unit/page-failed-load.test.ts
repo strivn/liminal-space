@@ -202,6 +202,24 @@ test.each([
 	},
 );
 
+test("Selected and Logs show when the digests can't be loaded", async () => {
+	const site = ownerSite();
+	site.statuses["data/index.json"] = 500;
+	site.files[LOGS] = { logs: [] };
+	vi.spyOn(console, "error").mockImplementation(() => {});
+	await openPage(site, { owner: true });
+	await go("#selected");
+	await vi.waitFor(() =>
+		expect(found<HTMLTextAreaElement>("#selected-view textarea").value).toBe(
+			"Worth it",
+		),
+	);
+	await go("#logs");
+	await vi.waitFor(() =>
+		expect(texts("#logs-view .scout-logs__none")).toHaveLength(1),
+	);
+});
+
 test("Logs asks again on the next visit after a failure", async () => {
 	const site = ownerSite();
 	site.statuses[LOGS] = 500;
