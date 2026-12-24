@@ -15,7 +15,6 @@ const ALLOWED_TAGS = [
 	"ol",
 	"li",
 	"blockquote",
-	"a",
 ];
 
 function escapeHtml(text: string): string {
@@ -49,7 +48,7 @@ const replyMarkdown = new Marked({
 	extensions: [math],
 	renderer: SAFE_RENDERER,
 });
-// Every heading reads as one
+// Headings match, links are text
 const logMarkdown = new Marked({
 	extensions: [math],
 	renderer: {
@@ -57,11 +56,16 @@ const logMarkdown = new Marked({
 		heading({ tokens }) {
 			return `<h4>${this.parser.parseInline(tokens)}</h4>\n`;
 		},
+		link({ href, text, tokens }) {
+			const address = escapeHtml(href);
+			if (text === href) return address;
+			return `${this.parser.parseInline(tokens)} (${address})`;
+		},
 	},
 });
 
 export function renderClaudeMarkdown(text: string): DocumentFragment {
-	return render(replyMarkdown, ALLOWED_TAGS, text);
+	return render(replyMarkdown, [...ALLOWED_TAGS, "a"], text);
 }
 
 export function renderLogMarkdown(text: string): DocumentFragment {
