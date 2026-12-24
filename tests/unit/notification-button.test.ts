@@ -200,15 +200,18 @@ describe("turning notifications on", () => {
 		expect(calls).toHaveLength(0);
 	});
 
-	test("closing the browser's question leaves the switch off and says nothing", async () => {
-		const device = browser({ permission: "default", answer: "default" });
+	test("closing the browser's question leaves the switch off, even with an old subscription", async () => {
+		const device = browser({
+			permission: "default",
+			answer: "default",
+			subscribed: true,
+		});
 		site();
 		const button = notificationButton() as HTMLButtonElement;
 		document.body.append(button);
 		button.click();
-		await vi.waitFor(() =>
-			expect(device.requestPermission).toHaveBeenCalledTimes(1),
-		);
+		await new Promise((done) => setTimeout(done, 0));
+		expect(device.requestPermission).toHaveBeenCalledTimes(1);
 		expect(button.textContent).toBe(TURN_ON_NOTIFICATIONS);
 		expect(said()).toBe("");
 	});
