@@ -20,6 +20,7 @@ import { afterAll, test, vi } from "vitest";
 import { idsInText } from "../../scripts/digests/digests-file.ts";
 import type * as Arxiv from "../../scripts/scout/arxiv/api.ts";
 import type { Paper } from "../../scripts/scout/arxiv/api.ts";
+import { FIELD_CAPS } from "../../shared/entry-checks.ts";
 import type { JsonObject } from "../../shared/narrow.ts";
 import { allowLocal } from "./local-server.ts";
 
@@ -1097,4 +1098,21 @@ test("limit: arXiv's HTTP 400 error feed for a rejected query is not a failure t
 	};
 
 	assert.equal(arxiv.apiFailed(answer), false);
+});
+
+test("A comment or journal reference over its limit is cut at a word with an ellipsis", async () => {
+	const arxiv: typeof Arxiv = await import(SCRIPT.href);
+	const long = "word ".repeat(FIELD_CAPS.comment);
+	const feed = HEP_TH.replace(
+		/(<arxiv:(comment|journal_ref)[^>]*>)[\s\S]*?(<\/arxiv:\2>)/g,
+		`$1${long}$3`,
+	);
+	const entry = firstEntry(arxiv.parseFeed(feed));
+	for (const [text, limit] of [
+		[entry.comment, FIELD_CAPS.comment],
+		[entry.journal_ref, FIELD_CAPS.journalRef],
+	] as const) {
+		assert.ok(text !== undefined && text.length <= limit, String(text?.length));
+		assert.ok(text.endsWith("word…"), text.slice(-20));
+	}
 });
