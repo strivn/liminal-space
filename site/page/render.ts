@@ -614,9 +614,15 @@ function render(
 			logsDrawn = true;
 			const logsRoot = document.getElementById("logs-view");
 			if (logsRoot === null) throw new Error("index.html has no #logs-view");
-			showScoutLogs(logsRoot).catch((error) =>
-				console.error("The scout logs failed:", error),
-			);
+			// A failure asks again
+			showScoutLogs(logsRoot)
+				.then((read) => {
+					logsDrawn = read;
+				})
+				.catch((error) => {
+					logsDrawn = false;
+					console.error("The scout logs failed:", error);
+				});
 		}
 	};
 
