@@ -5,6 +5,7 @@ import {
 	type IndexDay,
 	NEWEST_PATH,
 	SEARCH_PATH,
+	SELECTED_PATH,
 	type SearchEntry,
 	type SiteIndex,
 } from "../../shared/site-data-shape.ts";
@@ -49,8 +50,10 @@ import {
 	createSender,
 	createStateRefresh,
 	loadOwnerState,
+	OWNER_API,
 	notice as ownerNotice,
 	refreshOnReturn,
+	type Sender,
 	SIGNED_IN_AGAIN,
 	signInAgainOnce,
 } from "./owner.ts";
@@ -76,15 +79,12 @@ import {
 	feedViewOf,
 	isEntryAddress,
 	isFeedView,
+	openingView,
 	type View,
 } from "./selected.ts";
-import { fetchMarkedPapers, ownerMarkedPapers } from "./selected-data.ts";
-import {
-	createSelectedView,
-	type MarkedPaper,
-	markKicker,
-	type Notes,
-} from "./selected-view.ts";
+import { fetchMarkedPapers } from "./selected-data.ts";
+import { createSelected, type Selected } from "./selected-page.ts";
+import { type MarkedPaper, markKicker } from "./selected-view.ts";
 import { createShelf } from "./shelf.ts";
 import { listenForShortcuts } from "./shortcuts.ts";
 import { createStandoutBoard, type StandoutBoard } from "./standout-board.ts";
@@ -157,18 +157,18 @@ async function drawFromData(
 	main: HTMLElement,
 	failed: () => void,
 ): Promise<Drawn> {
-	let ownerLoad: Promise<OwnerData | "refused" | null> = Promise.resolve(null);
-	let markedLoad: Promise<MarkedPaper[]> = Promise.resolve([]);
-	if (isOwnerPage()) ownerLoad = loadOwnerState();
-	else markedLoad = fetchMarkedPapers();
+	const views = createViews(isOwnerPage());
+	const selectedLoad = startSelected(views);
 	const newestLoad = fetchJson(siteFile(NEWEST_PATH));
 	const answer = await fetchJson(siteFile(INDEX_PATH));
 	let index: SiteIndex | null = null;
 	if (answer.status === 200) index = readIndex(answer.json);
-	if (index === null) {
+	const giveUp = () => {
 		failed();
+		views.showOpening();
 		return ALL_DRAWN;
-	}
+	};
+	if (index === null) return giveUp();
 	const days = index.days.filter((day) => isDay(day.date));
 	const loadMonth = createMonthLoader(index);
 	const newestDay = days[0];
@@ -188,30 +188,24 @@ async function drawFromData(
 				lines = await loadMonth(newestDay.month);
 			} catch (error) {
 				console.error("Newest month not loaded:", error);
-				failed();
-				return ALL_DRAWN;
+				return giveUp();
 			}
 			unloadedDays = days.filter((day) => day.month !== newestDay.month);
 		}
 	}
-	const ownerAnswer = await ownerLoad;
-	if (ownerAnswer === "refused" && signInAgainOnce(sessionStorage, location))
-		return ALL_DRAWN;
-	const owner = ownerAnswer === "refused" ? null : ownerAnswer;
-	if (owner !== null) {
-		try {
-			sessionStorage.removeItem(SIGNED_IN_AGAIN);
-		} catch {}
-	}
-	const marked = { index: index, papers: await markedLoad };
+	const started = await selectedLoad;
+	if (started === null) return ALL_DRAWN;
+	const { owner } = started;
+	// Public entries link to Selected
+	const published = isOwnerPage() ? [] : await started.selected.load();
 	removeLoading(main);
 	const drawn = render(
 		main,
 		lines,
 		unloadedDays,
 		loadMonth,
-		owner,
-		marked,
+		started,
+		{ index: index, papers: published },
 		wordsFilesOf(index),
 		fetchSearchEntries,
 	);
@@ -221,6 +215,65 @@ async function drawFromData(
 		header.append(status("warning", "Couldn't load your reading state"));
 	}
 	return drawn;
+}
+
+type Started = {
+	owner: OwnerData | null;
+	sender: Sender;
+	notice: (text: string) => void;
+	standoutBoard: StandoutBoard;
+	selected: Selected;
+	views: ReturnType<typeof createViews>;
+};
+
+// Selected doesn't wait for the feed
+async function startSelected(
+	views: ReturnType<typeof createViews>,
+): Promise<Started | null> {
+	const root = document.getElementById("selected-view");
+	if (root === null) throw new Error("index.html has no #selected-view");
+	const ownerPage = isOwnerPage();
+	const opens = openingView(location.hash, ownerPage) === "selected";
+	const address = ownerPage ? `${OWNER_API}selected` : siteFile(SELECTED_PATH);
+	// Asked alongside the state
+	const early = opens ? fetchMarkedPapers(address) : null;
+	const answer = ownerPage ? await loadOwnerState() : null;
+	if (answer === "refused" && signInAgainOnce(sessionStorage, location))
+		return null;
+	const owner = answer === "refused" ? null : answer;
+	if (owner !== null) {
+		try {
+			sessionStorage.removeItem(SIGNED_IN_AGAIN);
+		} catch {}
+	}
+	const sender = createSender();
+	let notice = (text: string) => console.warn(text);
+	if (owner !== null) notice = ownerNotice;
+	const standoutBoard = createStandoutBoard(
+		owner?.standouts ?? Object.create(null),
+		sender,
+		notice,
+	);
+	const selected = createSelected(
+		root,
+		address,
+		owner === null ? null : standoutBoard,
+		early,
+	);
+	if (owner !== null)
+		askBeforeLeaving([standoutBoard.holdsUnsaved, selected.holdsTyped]);
+	// Public entries need them too
+	if (opens || !ownerPage) {
+		const loaded = selected.load();
+		if (opens)
+			loaded
+				.then(() => {
+					selected.draw();
+					views.showOpening();
+				})
+				.catch((error) => console.error("Selected not drawn:", error));
+	}
+	return { owner, sender, notice, standoutBoard, selected, views };
 }
 
 function drawHeader(
@@ -243,37 +296,6 @@ function drawHeader(
 	}
 	if (warning) header.append(warning);
 	return progressLine;
-}
-
-function createSelected(
-	owner: boolean,
-	standoutBoard: StandoutBoard,
-	marked: { index: SiteIndex; papers: MarkedPaper[] },
-	loadMonth: MonthLoader,
-): { holdsTyped: () => boolean; draw: () => void } {
-	const root = document.getElementById("selected-view");
-	if (root === null) throw new Error("index.html has no #selected-view");
-	let notes: Notes | null = null;
-	if (owner) notes = standoutBoard;
-	const view = createSelectedView(root, notes);
-	let drawing = 0;
-	async function draw() {
-		const drawn = ++drawing;
-		let papers = marked.papers;
-		if (owner)
-			papers = await ownerMarkedPapers(
-				standoutBoard.marks(),
-				marked.index,
-				loadMonth,
-			);
-		if (drawn === drawing) view.draw(papers);
-	}
-	return {
-		holdsTyped: view.holdsTyped,
-		draw: () => {
-			draw().catch((error) => console.error("Selected not drawn:", error));
-		},
-	};
 }
 
 function startSearch(
@@ -353,7 +375,7 @@ function render(
 	lines: unknown[],
 	unloadedDays: IndexDay[],
 	loadMonth: MonthLoader,
-	owner: OwnerData | null,
+	{ owner, sender, notice, standoutBoard, selected, views }: Started,
 	marked: { index: SiteIndex; papers: MarkedPaper[] },
 	wordsFiles: ReadonlyMap<string, string>,
 	loadSearch: () => Promise<SearchEntry[] | null>,
@@ -373,6 +395,7 @@ function render(
 		if (warning) header.append(warning);
 		narrowPage();
 		main.append(el("p", { class: "empty" }, "No digests yet"));
+		views.showOpening();
 		return ALL_DRAWN;
 	}
 
@@ -405,9 +428,6 @@ function render(
 	if (owner !== null) saved = owner;
 	const readState: ReadState = saved.read;
 	const toggleViews: (() => void)[] = [];
-	const sender = createSender();
-	let notice = (text: string) => console.warn(text);
-	if (owner !== null) notice = ownerNotice;
 	const board = createCommentBoard(saved.comments, sender, notice, () =>
 		refreshState(),
 	);
@@ -418,7 +438,6 @@ function render(
 	);
 	const feedbackBoard = createFeedbackBoard(saved.feedback, sender, notice);
 	const takeawayBoard = createTakeawayBoard(saved.takeaways, sender, notice);
-	const standoutBoard = createStandoutBoard(saved.standouts, sender, notice);
 	const redraw = () => {
 		for (const showPressed of toggleViews) showPressed();
 		searching?.search.refresh();
@@ -539,12 +558,6 @@ function render(
 	}
 	const refreshState = createStateRefresh(sender, applyState);
 
-	const selected = createSelected(
-		owner !== null,
-		standoutBoard,
-		marked,
-		loadMonth,
-	);
 	if (owner !== null)
 		askBeforeLeaving([
 			board.holdsUnsaved,
@@ -557,9 +570,6 @@ function render(
 		board.placeAll();
 	};
 	let shownView: View = "papers";
-	standoutBoard.onChange(() => {
-		if (shownView === "selected") selected.draw();
-	});
 	let logsDrawn = false;
 	// Topics and venues come later
 	let detailsLoading = true;
@@ -588,7 +598,7 @@ function render(
 		const entry = entryOfId.get(id);
 		return entry === undefined ? null : feedViewOf(entry);
 	};
-	const views = createViews(owner !== null, holding, (view) => {
+	const showView = (view: View) => {
 		shownView = view;
 		if (view === "selected") selected.draw();
 		else if (isFeedView(view)) {
@@ -605,7 +615,7 @@ function render(
 				console.error("The scout logs failed:", error),
 			);
 		}
-	});
+	};
 
 	const contents = renderContents(newest, model.olderPairs, bringFirst);
 	const tracker = trackCurrent(contents);
@@ -663,7 +673,7 @@ function render(
 			model.newestSection.scrollIntoView({ block: "start" });
 	}
 
-	views.showOpening();
+	views.connect(holding, showView);
 	listenForShortcuts({
 		views: views.keys,
 		highlight: board.highlightSelection,

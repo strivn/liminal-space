@@ -8,6 +8,7 @@ import type { Entry, Standouts } from "./types.ts";
 
 export type StandoutBoard = {
 	toggles: (entry: Entry) => HTMLElement;
+	entryOf: (id: string) => Entry | undefined;
 	marks: () => Standouts;
 	setNote: (id: string, note: string) => void;
 	warning: (id: string) => string | undefined;
@@ -38,6 +39,8 @@ export function createStandoutBoard(
 	// Unsaved notes, by entry
 	const warnings = new Map<string, string>();
 	let saving = 0;
+	// Entries this page has drawn
+	const drawn = new Map<string, Entry>();
 
 	function changed() {
 		for (const showPressed of views) showPressed();
@@ -106,6 +109,7 @@ export function createStandoutBoard(
 	}
 
 	function toggles(entry: Entry) {
+		drawn.set(entry.id, entry);
 		const group = railToggles(
 			[
 				{
@@ -138,6 +142,7 @@ export function createStandoutBoard(
 
 	return {
 		toggles: toggles,
+		entryOf: (id) => drawn.get(id),
 		marks: () => marks,
 		setNote: setNote,
 		warning: (id) => warnings.get(id),

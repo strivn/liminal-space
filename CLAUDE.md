@@ -125,9 +125,10 @@ pnpm exec bddgen && pnpm exec playwright test --grep "<scenario name>"
   only, Logs (the scout's runs, read when Logs first shows). `site/page/selected.ts` names them and says which opens
   first (the public page on Selected, the owner's on Papers, `#feed` and `#papers` Papers, `#news` News, `#selected` either, `#logs` on the owner's;
   a link to an entry opens the view holding it); Papers and News draw the same days, filtered by kind;
-  `views.ts` shows one, `selected-view.ts` draws Selected, `scout-logs.ts` draws Logs and `standout-board.ts` saves
-  the owner's marks and notes. The public Selected
-  reads `data/selected.json`; the owner's reads their saved marks and loads the months that hold the marked papers.
+  `views.ts` shows one, `selected-page.ts` loads Selected and `selected-view.ts` draws it, `scout-logs.ts` draws Logs
+  and `standout-board.ts` saves the owner's marks and notes. Selected draws without waiting for the feed: the public
+  one reads `data/selected.json`; the owner's gets the marked papers from the owner API and draws them by their saved
+  marks.
 - `worker/src/`: the Cloudflare Worker (`wrangler.jsonc`): sync, owner, connector (MCP) and log routes, Access
   checks, and the crons that dispatch GitHub workflows. `index.ts` holds the route table (`ROUTES`), which
   `routes.ts` dispatches through the path, method, token and same-site checks in that order; each route's handler

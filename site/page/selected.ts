@@ -19,6 +19,10 @@ export const VIEW_KEYS: Record<View, string> = {
 export const SELECTED_TEXT = {
 	mark: "Select",
 	noTopic: "No topic yet",
+	loading: "Loading the selected papers…",
+	none: "No papers selected yet",
+	failed: "Couldn't load the selected papers",
+	retry: "Try again",
 	filterByTopic: "Filter by topic",
 	note: "Note",
 	addNote: "Add a note",

@@ -189,7 +189,9 @@ export function markKicker(article: HTMLElement): void {
 }
 
 type SelectedView = {
-	draw: (papers: MarkedPaper[]) => void;
+	// A retry means loading failed
+	draw: (papers: MarkedPaper[], retry: (() => void) | null) => void;
+	wait: () => void;
 	holdsTyped: () => boolean;
 };
 
@@ -200,8 +202,32 @@ export function createSelectedView(
 	let picked: string | null = null;
 	let shown: MarkedPaper[] = [];
 	const typing: Typing = { drafts: new Map(), redrawing: false };
+	let refocusRetry = false;
 
-	function draw(papers: MarkedPaper[]) {
+	function failure(retry: () => void): HTMLElement[] {
+		const button = el(
+			"button",
+			{ type: "button", class: "comment-action" },
+			SELECTED_TEXT.retry,
+		);
+		button.addEventListener("click", () => {
+			refocusRetry = document.activeElement === button;
+			retry();
+		});
+		return [
+			status("danger", SELECTED_TEXT.failed),
+			el("div", { class: "comment__actions" }, button),
+		];
+	}
+
+	function wait() {
+		root.replaceChildren(
+			el("h2", null, VIEW_NAMES.selected),
+			el("p", { class: "empty loading" }, SELECTED_TEXT.loading),
+		);
+	}
+
+	function draw(papers: MarkedPaper[], retry: (() => void) | null) {
 		const active = document.activeElement;
 		const focused =
 			active instanceof HTMLTextAreaElement &&
@@ -230,13 +256,16 @@ export function createSelectedView(
 			);
 			button.addEventListener("click", () => {
 				picked = one.label === picked ? null : one.label;
-				draw(shown);
+				draw(shown, retry);
 			});
 			return button;
 		});
 		const rows = shown
 			.filter((paper) => picked === null || topicOf(paper.entry) === picked)
 			.map((paper, position) => paperRow(paper, position, notes, typing));
+		let list: HTMLElement[] = [el("div", { class: "standouts" }, ...rows)];
+		if (shown.length === 0 && retry === null)
+			list = [el("p", { class: "empty" }, SELECTED_TEXT.none)];
 		const filter: HTMLElement[] = [];
 		if (buttons.length > 0)
 			filter.push(
@@ -259,13 +288,17 @@ export function createSelectedView(
 					),
 				),
 			);
+		const failing = retry === null ? [] : failure(retry);
 		typing.redrawing = true;
 		root.replaceChildren(
 			el("h2", null, VIEW_NAMES.selected),
+			...failing,
 			...filter,
-			el("div", { class: "standouts" }, ...rows),
+			...list,
 		);
 		typing.redrawing = false;
+		if (refocusRetry) failing[1]?.querySelector("button")?.focus();
+		refocusRetry = false;
 		if (focused !== null) {
 			const restored = [
 				...root.querySelectorAll<HTMLTextAreaElement>(".standout__note"),
@@ -277,5 +310,5 @@ export function createSelectedView(
 		}
 	}
 
-	return { draw: draw, holdsTyped: () => typing.drafts.size > 0 };
+	return { draw: draw, wait: wait, holdsTyped: () => typing.drafts.size > 0 };
 }

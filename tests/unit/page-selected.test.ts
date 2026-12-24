@@ -546,7 +546,7 @@ test("A marked paper in the public Feed carries Selected, linking to Selected", 
 	expect(mark(alignmentB.id)).toBeNull();
 });
 
-test("The owner's Selected lists a marked paper from a month the page has not loaded", async () => {
+test("The owner's Selected gets a marked paper of an older month without loading that month", async () => {
 	const old = aboutTopic(
 		paperEntry("2607.00001", "Old July paper"),
 		"Alignment",
@@ -557,10 +557,10 @@ test("The owner's Selected lists a marked paper from a month the page has not lo
 	]);
 	ownerMarks(site, { [old.id]: { date: "2026-09-01", note: "From July" } });
 	await openPage(site, { owner: true });
-	expect(site.requested).not.toContain("data/months/2026-07.json");
 	location.hash = "#selected";
 	await settle();
-	expect(site.requested).toContain("data/months/2026-07.json");
+	expect(site.requested).toContain("api/owner/selected");
+	expect(site.requested).not.toContain("data/months/2026-07.json");
 	expect(listedTitles()).toEqual(["Old July paper"]);
 	expect(selectedView().querySelector("textarea")?.value).toBe("From July");
 });
@@ -774,4 +774,128 @@ test("A lab's report, article or news item is in News; another site's report is 
 		"papers",
 	);
 	expect(feedViewOf({ id: "arxiv:2501.00001", type: "paper" })).toBe("papers");
+});
+
+const feedHeld = () => {
+	let release = () => {};
+	const promise = new Promise<void>((done) => {
+		release = done;
+	});
+	return { promise: promise, release: release };
+};
+
+test("The public Selected is drawn before the feed's files arrive", async () => {
+	const site = siteOf([{ date: TODAY, entries: [alignmentA] }]);
+	publicMarks(site, [{ entry: alignmentA, date: "2026-09-25" }]);
+	const feed = feedHeld();
+	site.holds["data/index.json"] = feed.promise;
+	site.holds["data/newest.json"] = feed.promise;
+	const opened = openPage(site);
+	await vi.waitFor(() => expect(listedTitles()).toEqual([alignmentA.title]));
+	expect(selectedView().hidden).toBe(false);
+	expect(document.querySelectorAll("#digests article")).toHaveLength(0);
+	feed.release();
+	await opened;
+	expect(listedTitles()).toEqual([alignmentA.title]);
+});
+
+test("The owner's Selected, opened by #selected, is drawn before the feed's files arrive", async () => {
+	const site = siteOf([{ date: TODAY, entries: [alignmentA] }]);
+	ownerMarks(site, { [alignmentA.id]: { date: "2026-09-25", note: "Mine" } });
+	const feed = feedHeld();
+	site.holds["data/index.json"] = feed.promise;
+	site.holds["data/newest.json"] = feed.promise;
+	const opened = openPage(site, { owner: true, hash: "#selected" });
+	await vi.waitFor(() => expect(listedTitles()).toEqual([alignmentA.title]));
+	expect(selectedView().querySelector("textarea")?.value).toBe("Mine");
+	feed.release();
+	await opened;
+});
+
+test("A paper marked on this page is in the owner's Selected at once, asking for nothing again", async () => {
+	const site = siteOf([{ date: TODAY, entries: [alignmentA] }]);
+	ownerMarks(site, {});
+	await openPage(site, { owner: true, hash: "#selected" });
+	location.hash = "#papers";
+	await settle();
+	feedView()
+		.querySelector<HTMLButtonElement>("button[aria-label='Select']")
+		?.click();
+	location.hash = "#selected";
+	await settle();
+	expect(listedTitles()).toEqual([alignmentA.title]);
+	expect(
+		site.requested.filter((path) => path === "api/owner/selected"),
+	).toHaveLength(1);
+});
+
+test("A paper marked on another device shows in Selected once the page reads its state again", async () => {
+	const old = paperEntry("2607.00001", "Old July paper");
+	const site = siteOf([
+		{ date: TODAY, entries: [alignmentA] },
+		{ date: "2026-07-10", entries: [old] },
+	]);
+	ownerMarks(site, {});
+	await openPage(site, { owner: true, hash: "#selected" });
+	expect(listedTitles()).toEqual([]);
+	ownerMarks(site, { [old.id]: { date: "2026-09-26" } });
+	vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+	document.dispatchEvent(new Event("visibilitychange"));
+	await vi.waitFor(() => expect(listedTitles()).toEqual(["Old July paper"]));
+});
+
+test("Selected says No papers selected yet for a list that is empty", async () => {
+	const site = siteOf([{ date: TODAY, entries: [alignmentA] }]);
+	publicMarks(site, []);
+	await openPage(site);
+	expect(texts("#selected-view .empty")).toEqual(["No papers selected yet"]);
+	expect(texts("#selected-view .status")).toEqual([]);
+});
+
+test("When the selected papers couldn't load, Selected says so, and Try again loads them", async () => {
+	const site = siteOf([{ date: TODAY, entries: [alignmentA] }]);
+	publicMarks(site, [{ entry: alignmentA, date: "2026-09-25" }]);
+	site.statuses["data/selected.json"] = 503;
+	await openPage(site);
+	const failure = ["Couldn't load the selected papers"];
+	expect(texts("#selected-view .status")).toEqual(failure);
+	expect(texts("#selected-view .empty")).toEqual([]);
+	const again = () => {
+		const button = selectedView().querySelector("button");
+		if (button === null) throw new Error("no Try again button");
+		expect(button.textContent).toBe("Try again");
+		button.focus();
+		button.click();
+	};
+	again();
+	await vi.waitFor(() =>
+		expect(texts("#selected-view .status")).toEqual(failure),
+	);
+	expect(document.activeElement?.textContent).toBe("Try again");
+	delete site.statuses["data/selected.json"];
+	again();
+	await vi.waitFor(() => expect(listedTitles()).toEqual([alignmentA.title]));
+	expect(texts("#selected-view .status")).toEqual([]);
+});
+
+test("The owner's Selected says it couldn't load when the Worker fails, not that nothing is selected", async () => {
+	const site = siteOf([{ date: TODAY, entries: [alignmentA] }]);
+	ownerMarks(site, { [alignmentA.id]: { date: "2026-09-25" } });
+	site.statuses["api/owner/selected"] = 503;
+	await openPage(site, { owner: true, hash: "#selected" });
+	await settle();
+	expect(texts("#selected-view .status")).toEqual([
+		"Couldn't load the selected papers",
+	]);
+	expect(texts("#selected-view .empty")).toEqual([]);
+});
+
+test("With the reading state not loaded, the owner's Selected shows the papers without note boxes", async () => {
+	const site = siteOf([{ date: TODAY, entries: [alignmentA] }]);
+	ownerMarks(site, { [alignmentA.id]: { date: "2026-09-25", note: "Mine" } });
+	site.statuses["api/owner/state"] = 500;
+	await openPage(site, { owner: true, hash: "#selected" });
+	await settle();
+	expect(listedTitles()).toEqual([alignmentA.title]);
+	expect(selectedView().querySelector("textarea")).toBeNull();
 });
