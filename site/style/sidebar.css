@@ -142,3 +142,31 @@
 		padding-bottom: 16px;
 	}
 }
+
+.heatfold {
+	display: none;
+}
+/* Low windows fold the heatmap */
+@media (min-width: 1080px) and (max-height: 750px) and (pointer: fine) {
+	.page--with-contents:not(.page--selected, .page--logs)
+		.heatfold:has(+ .heatmap) {
+		display: flex;
+		flex: none;
+		align-self: flex-start;
+		align-items: center;
+		gap: 8px;
+		margin-top: 8px;
+		color: var(--text-secondary);
+		font-size: 12px;
+		cursor: pointer;
+	}
+	.heatfold input {
+		margin: 0;
+		accent-color: var(--text);
+	}
+	.page--with-contents:not(.page--selected, .page--logs)
+		.heatfold:not(:has(input:checked))
+		+ .heatmap {
+		display: none;
+	}
+}

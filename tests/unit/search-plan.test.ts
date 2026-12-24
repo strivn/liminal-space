@@ -9,6 +9,7 @@ import type { Topic } from "../../scripts/scout/plan/interests.ts";
 import type * as Pool from "../../scripts/scout/plan/pool.ts";
 import type * as TopicSearch from "../../scripts/scout/plan/topic-search.ts";
 import type * as VenueLists from "../../scripts/scout/proceedings/venue-lists.ts";
+import { expectLinearReading } from "../support/growth.ts";
 import { closeServers } from "./local-server.ts";
 import type { ArxivPaper } from "./search-stand-ins.ts";
 import {
@@ -1307,4 +1308,11 @@ test("limit: A title lookup refused once is retried and then finds the paper, wi
 	);
 	assert.ok(result.lines.some((line) => line.includes("2606.12345")));
 	assert.equal(stderr.match(/retry \d of 4/g)?.length, 1);
+});
+
+test("a news feed of unclosed items takes time in step with its size", () => {
+	expectLinearReading("<item><title>", 256 * 1024, (page) => {
+		news.addItems(page, new Map());
+		news.addItems(`<item>${page}</item>`, new Map());
+	});
 });

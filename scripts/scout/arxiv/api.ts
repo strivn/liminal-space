@@ -19,6 +19,7 @@ import { setTimeout as pause } from "node:timers/promises";
 import { decodeXML } from "entities";
 import { XMLParser } from "fast-xml-parser";
 import { isArxivId, normalizeId } from "../../../shared/arxiv-id.ts";
+import { cutAtWord, FIELD_CAPS } from "../../../shared/entry-checks.ts";
 import { errorCode, isJsonObject } from "../../../shared/narrow.ts";
 import CONSTANTS from "../../lib/constants.json" with { type: "json" };
 import { request } from "../../lib/http.ts";
@@ -142,10 +143,10 @@ function paperEntry(fields: PaperFields): Paper {
 	paper.links = [{ label: "PDF", url: `https://arxiv.org/pdf/${fields.id}` }];
 	paper.abstract = fields.abstract;
 	if (fields.journalRef) {
-		paper.journal_ref = fields.journalRef;
+		paper.journal_ref = cutAtWord(fields.journalRef, FIELD_CAPS.journalRef);
 	}
 	if (fields.comment) {
-		paper.comment = fields.comment;
+		paper.comment = cutAtWord(fields.comment, FIELD_CAPS.comment);
 	}
 	return paper;
 }

@@ -26,17 +26,21 @@ import {
 	isJsonObject,
 	type JsonObject,
 } from "../../shared/narrow.ts";
+import { SERVICE_WORKER_POLICY } from "../../shared/notify-protocol.ts";
 import {
 	type CharDictionaryRow,
 	type CharDrawing,
 	type CharFile,
 	type CharPart,
 	charFilePath,
+	FIRST_DAYS,
 	INDEX_PATH,
 	type IndexDay,
 	type IndexEntry,
 	MONTHS_FOLDER,
 	type MonthLine,
+	NEWEST_PATH,
+	type NewestFile,
 	SEARCH_PATH,
 	SELECTED_PATH,
 	type SearchEntry,
@@ -54,6 +58,7 @@ const SITE_FOLDER =
 	fileURLToPath(new URL("../../site/", import.meta.url));
 const PAGE_FILES = [
 	"index.html",
+	"404.html",
 	"app.js",
 	"claude-markdown.js",
 	"study-strokes.js",
@@ -84,7 +89,7 @@ const CONTENT_SECURITY_POLICY =
 	`img-src 'self' data: https://arxiv.org ${LAB_IMAGES.join(" ")}; ` +
 	"font-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; " +
 	// Only DOMPurify may write HTML
-	"require-trusted-types-for 'script'; trusted-types dompurify";
+	`require-trusted-types-for 'script'; trusted-types dompurify ${SERVICE_WORKER_POLICY}`;
 const KEEP_A_YEAR = "  Cache-Control: public, max-age=31536000, immutable";
 const KEPT_FILES = [
 	"app.js",
@@ -111,6 +116,8 @@ const HEADERS = [
 	`/${PAGE_PATH}/${SELECTED_PATH}`,
 	"  Cache-Control: no-cache",
 	`/${PAGE_PATH}/${SEARCH_PATH}`,
+	"  Cache-Control: no-cache",
+	`/${PAGE_PATH}/${NEWEST_PATH}`,
 	"  Cache-Control: no-cache",
 	...KEPT_FILES.flatMap((kept) => [
 		`/${PAGE_PATH}/${kept.replace(/\/$/, "/*")}`,
@@ -438,12 +445,14 @@ function keywordsOf(openalex: unknown): string[] {
 	);
 }
 
-export function preloadLinks(index: SiteIndex): string {
-	const newest = index.days[0];
-	if (newest === undefined) return "";
-	const file = index.months[newest.month];
-	if (file === undefined) return "";
-	return `  <link rel="preload" href="data/${file}" as="fetch" crossorigin>\n`;
+// Served at any depth
+function writeNotFound(page: string) {
+	const file = join(page, "404.html");
+	const html = readFileSync(file, "utf8");
+	writeFileSync(file, html.replace(RELATIVE_ADDRESS, `$1="/${PAGE_PATH}/`));
+	// The APIs answer in words
+	mkdirSync(join(page, "api"));
+	writeFileSync(join(page, "api", "404.html"), "not found");
 }
 
 function writeBuild(
@@ -464,24 +473,13 @@ function writeBuild(
 			recursive: true,
 		});
 	}
-	// Preload newest month before copying
-	const indexHtml = join(page, "index.html");
-	const fontPreload = '  <link rel="preload" href="fonts/';
-	const pageHtml = readFileSync(indexHtml, "utf8");
-	if (!pageHtml.includes(fontPreload)) {
-		throw new BuildFailure(
-			"site/index.html has no font preload to put the month's beside",
-		);
-	}
-	writeFileSync(
-		indexHtml,
-		pageHtml.replace(fontPreload, preloadLinks(data.index) + fontPreload),
-	);
 	// Version kept files, dependencies first
 	versionReferences(page, "katex/katex.min.css", CSS_REFERENCE);
 	versionReferences(page, "style.css", CSS_REFERENCE);
 	versionReferences(page, "app.js", SCRIPT_REFERENCE);
 	versionReferences(page, "index.html", HTML_REFERENCE);
+	versionReferences(page, "404.html", HTML_REFERENCE);
+	writeNotFound(page);
 	if (staging !== null) {
 		markStaging(join(page, "index.html"), staging);
 	}
@@ -507,6 +505,13 @@ function writeBuild(
 		lines.push(...month.lines);
 	});
 	writeFileSync(join(page, SEARCH_PATH), JSON.stringify(searchFile(lines)));
+	const first = new Set(
+		data.index.days.slice(0, FIRST_DAYS).map((day) => day.date),
+	);
+	const newest: NewestFile = {
+		lines: lines.filter((line) => first.has(line.date)),
+	};
+	writeFileSync(join(page, NEWEST_PATH), JSON.stringify(newest));
 	mkdirSync(join(page, DIGESTS_FOLDER));
 	digestFiles(data).forEach((text, name) => {
 		writeFileSync(join(page, DIGESTS_FOLDER, name), text);

@@ -16,7 +16,7 @@ import { request } from "../../lib/http.ts";
 import { jakartaToday } from "../../lib/run-date.ts";
 import { normaliseTitle, titlesMatch } from "../plan/title-match.ts";
 import {
-	citationUrl,
+	citationPdf,
 	crossrefApi,
 	doiBase,
 	doiPath,
@@ -36,6 +36,9 @@ const BUDGET_MS = 30 * 60_000;
 const MAX_ANSWER_BYTES = 5 * 1024 * 1024;
 const MAX_LOCATIONS = 4;
 const OPENALEX_SELECT = "title,doi,locations,authorships";
+const OPENALEX_BATCH = 50;
+// Room for duplicate records
+const OPENALEX_PER_PAGE = 100;
 const FIELDS = ["camera_ready", "camera_ready_pdf", "preprint"] as const;
 const ARXIV_DOI_PREFIX = "10.48550/arXiv.";
 const ARXIV_ADDRESS =
@@ -145,7 +148,6 @@ async function fetchJson(url: string) {
 
 export function readPage(html: string, pageUrl: string): VersionPage {
 	const tags = metaTags(html);
-	const pdf = firstMeta(tags, ["citation_pdf_url", "bepress_citation_pdf_url"]);
 	return {
 		title: firstMeta(tags, [
 			"citation_title",
@@ -156,7 +158,7 @@ export function readPage(html: string, pageUrl: string): VersionPage {
 			...metaValues(tags, "citation_author"),
 			...metaValues(tags, "bepress_citation_author"),
 		],
-		pdf: pdf === null ? null : citationUrl(pdf, pageUrl),
+		pdf: citationPdf(tags, pageUrl),
 		venue: firstMeta(tags, [
 			"citation_journal_title",
 			"bepress_citation_journal_title",
@@ -309,14 +311,94 @@ function publishedLocations(locations: JsonObject[], ownDoi: string) {
 	return candidates.sort((a, b) => rank(a) - rank(b)).slice(0, MAX_LOCATIONS);
 }
 
-async function openalexWork(entry: JsonObject, doi: string) {
-	const api = process.env.OPENALEX_API || "https://api.openalex.org";
-	const url = `${api}/works?filter=doi:${encodeURIComponent(doi)}&per_page=1&select=${OPENALEX_SELECT}`;
-	const answer = await fetchJson(url);
-	if (!isJsonObject(answer) || !Array.isArray(answer.results)) {
-		return null;
+function openalexApi() {
+	return process.env.OPENALEX_API || "https://api.openalex.org";
+}
+
+function openalexUrl(filter: string, perPage: number) {
+	return `${openalexApi()}/works?filter=doi:${filter}&per_page=${perPage}&select=${OPENALEX_SELECT}`;
+}
+
+// DOIs a record answers to
+function doisOf(work: JsonObject) {
+	const locations = Array.isArray(work.locations)
+		? work.locations.filter(isJsonObject)
+		: [];
+	const dois: string[] = [];
+	for (const address of locations.flatMap(addressesOf)) {
+		if (DOI_ADDRESS.test(address)) {
+			dois.push(address.replace(DOI_ADDRESS, ""));
+		}
+		const arxivId = (address.match(ARXIV_ADDRESS) ??
+			address.match(ARXIV_DOI))?.[1];
+		if (arxivId !== undefined) {
+			dois.push(ARXIV_DOI_PREFIX + arxivId);
+		}
 	}
-	const work = answer.results.find(isJsonObject);
+	return dois.map((doi) => doi.toLowerCase());
+}
+
+// That DOI's record goes first
+function workFor(doi: string, works: JsonObject[]) {
+	const asked = doi.toLowerCase();
+	return (
+		works.find(
+			(work) =>
+				String(work.doi).replace(DOI_ADDRESS, "").toLowerCase() === asked,
+		) ?? works.find((work) => doisOf(work).includes(asked))
+	);
+}
+
+// Separators would split the filter
+function askableDoi(doi: string | null) {
+	return doi === null || /[,|]/.test(doi) ? null : doi;
+}
+
+function openalexDoi(entry: JsonObject) {
+	const id = typeof entry.id === "string" ? entry.id : "";
+	if (id.startsWith("doi:")) {
+		return askableDoi(id.slice("doi:".length));
+	}
+	const arxivId = id.toLowerCase().startsWith("arxiv:") ? normalizeId(id) : "";
+	return isArxivId(arxivId) ? askableDoi(ARXIV_DOI_PREFIX + arxivId) : null;
+}
+
+// Asks in batches, remembers answers
+function openalexLookup(upcoming: string[]) {
+	const answered = new Map<string, JsonObject | undefined>();
+	async function ask(doi: string) {
+		const batch = [...new Set([doi, ...upcoming])]
+			.filter((each) => !answered.has(each))
+			.slice(0, OPENALEX_BATCH);
+		const filter = batch.map((each) => encodeURIComponent(each)).join("|");
+		const answer = await fetchJson(openalexUrl(filter, OPENALEX_PER_PAGE));
+		const results =
+			isJsonObject(answer) && Array.isArray(answer.results)
+				? answer.results.filter(isJsonObject)
+				: [];
+		for (const each of batch) {
+			answered.set(each, workFor(each, results));
+		}
+	}
+	return {
+		answered: answered,
+		async work(doi: string) {
+			if (!answered.has(doi)) {
+				await ask(doi);
+			}
+			return answered.get(doi);
+		},
+	};
+}
+
+type Openalex = ReturnType<typeof openalexLookup>;
+
+async function openalexWork(
+	entry: JsonObject,
+	doi: string,
+	openalex: Openalex,
+) {
+	const work = await openalex.work(doi);
 	if (work === undefined) {
 		return null;
 	}
@@ -336,7 +418,11 @@ async function openalexWork(entry: JsonObject, doi: string) {
 	const locations = Array.isArray(work.locations)
 		? work.locations.filter(isJsonObject)
 		: [];
-	return { url: url, locations: locations };
+	// Names this paper's record alone
+	return {
+		url: openalexUrl(encodeURIComponent(doi), 1),
+		locations: locations,
+	};
 }
 
 async function publishedVersion(
@@ -399,23 +485,26 @@ async function nameDownloadHost(pdf: string) {
 	}
 }
 
-export async function findVersions(entry: JsonObject): Promise<Versions> {
-	const found = await versionsOf(entry);
+export async function findVersions(
+	entry: JsonObject,
+	openalex: Openalex = openalexLookup([]),
+): Promise<Versions> {
+	const found = await versionsOf(entry, openalex);
 	if (found.camera_ready_pdf !== undefined) {
 		await nameDownloadHost(found.camera_ready_pdf);
 	}
 	return found;
 }
 
-async function versionsOf(entry: JsonObject): Promise<Versions> {
+async function versionsOf(
+	entry: JsonObject,
+	openalex: Openalex,
+): Promise<Versions> {
 	const found: Versions = {};
 	const id = typeof entry.id === "string" ? entry.id : "";
 	const arxivId = id.toLowerCase().startsWith("arxiv:") ? normalizeId(id) : "";
 	const doi = id.startsWith("doi:") ? id.slice("doi:".length) : null;
-	let openalexDoi = doi;
-	if (isArxivId(arxivId)) {
-		openalexDoi = ARXIV_DOI_PREFIX + arxivId;
-	}
+	const ownDoi = openalexDoi(entry);
 	let isPreprint = false;
 	if (doi !== null) {
 		const path = doiPath(doi);
@@ -439,13 +528,12 @@ async function versionsOf(entry: JsonObject): Promise<Versions> {
 			}
 		}
 	}
-	const lacksPublished =
-		entry.camera_ready === undefined && entry.camera_ready_pdf === undefined;
-	const wantsPublished = (isPreprint || arxivId !== "") && lacksPublished;
+	const wantsPublished =
+		(isPreprint || arxivId !== "") && lacksPublished(entry);
 	const wantsPreprint =
 		doi !== null && !isPreprint && entry.preprint === undefined;
-	if (openalexDoi !== null && (wantsPublished || wantsPreprint)) {
-		const work = await openalexWork(entry, openalexDoi);
+	if (ownDoi !== null && (wantsPublished || wantsPreprint)) {
+		const work = await openalexWork(entry, ownDoi, openalex);
 		if (work !== null && wantsPreprint) {
 			const preprint = locationsPreprint(work.locations);
 			if (preprint !== null) {
@@ -453,7 +541,7 @@ async function versionsOf(entry: JsonObject): Promise<Versions> {
 			}
 		}
 		if (work !== null && wantsPublished) {
-			Object.assign(found, await publishedVersion(entry, openalexDoi, work));
+			Object.assign(found, await publishedVersion(entry, ownDoi, work));
 		}
 	}
 	const held = entry.camera_ready;
@@ -481,9 +569,48 @@ function wantsVersions(entry: JsonObject) {
 	return entry.id.startsWith("doi:") && entry.preprint === undefined;
 }
 
-function isLookedUp(entry: JsonObject) {
+function lacksPublished(entry: JsonObject) {
+	return (
+		entry.camera_ready === undefined && entry.camera_ready_pdf === undefined
+	);
+}
+
+// Worth asking about ahead
+function mayWantOpenalex(entry: JsonObject) {
+	const id = String(entry.id);
+	if (!id.startsWith("doi:")) {
+		return lacksPublished(entry);
+	}
+	const { preprint } = entry;
+	if (preprint === undefined) {
+		return true;
+	}
+	const isItselfPreprint =
+		isJsonObject(preprint) && `doi:${preprint.doi}` === id;
+	return isItselfPreprint && lacksPublished(entry);
+}
+
+// Whether a lookup sends requests
+function asksAgain(entry: JsonObject, openalex: Openalex) {
 	const id = String(entry.id).toLowerCase();
-	return id.startsWith("doi:") || id.startsWith("arxiv:");
+	if (id.startsWith("doi:")) {
+		return true;
+	}
+	if (!id.startsWith("arxiv:")) {
+		return false;
+	}
+	const doi = openalexDoi(entry);
+	if (entry.camera_ready !== undefined || doi === null) {
+		return true;
+	}
+	if (!openalex.answered.has(doi)) {
+		return true;
+	}
+	const locations = openalex.answered.get(doi)?.locations;
+	return (
+		Array.isArray(locations) &&
+		publishedLocations(locations.filter(isJsonObject), doi).length > 0
+	);
 }
 
 async function main(args: string[]) {
@@ -520,8 +647,14 @@ async function main(args: string[]) {
 	const changed = new Set<number>();
 	let filled = 0;
 	let checked = 0;
+	const openalex = openalexLookup(
+		targets
+			.filter((target) => mayWantOpenalex(target.entry))
+			.map((target) => openalexDoi(target.entry))
+			.filter((doi) => doi !== null),
+	);
 	for (const target of targets) {
-		if (checked > 0 && isLookedUp(target.entry)) {
+		if (checked > 0 && asksAgain(target.entry, openalex)) {
 			// biome-ignore lint/performance/noAwaitInLoops: one paper at a time, paced
 			await sleep(PAUSE_MS);
 		}
@@ -529,7 +662,7 @@ async function main(args: string[]) {
 			break;
 		}
 		checked += 1;
-		const versions = await findVersions(target.entry);
+		const versions = await findVersions(target.entry, openalex);
 		const updated: JsonObject = { ...target.entry };
 		for (const field of FIELDS) {
 			if (versions[field] !== undefined && updated[field] === undefined) {

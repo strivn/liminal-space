@@ -77,11 +77,16 @@ let region: HTMLElement | null = null;
 // Last text and its timer
 let written = "";
 let clearTimer = 0;
+// Shown until released
+let held: { text: string; control: HTMLElement } | null = null;
 
 export function startStatusRegion(): void {
 	region = el("div", { class: "notice", role: "status" });
 	document.body.append(region);
+	held = null;
 }
+
+export const NOTICE_MS = 5000;
 
 // VoiceOver skips repeated messages
 export function announce(
@@ -98,8 +103,37 @@ export function announce(
 	if (look === "notice") holder.replaceChildren(status("warning", message));
 	else holder.replaceChildren(message);
 	window.clearTimeout(clearTimer);
-	clearTimer = window.setTimeout(() => {
-		holder.replaceChildren();
-		written = "";
-	}, ms);
+	clearTimer = window.setTimeout(clearRegion, ms);
+}
+
+function clearRegion(): void {
+	region?.replaceChildren();
+	written = "";
+	if (held !== null) showHeld(held);
+}
+
+function showHeld(notice: { text: string; control: HTMLElement }): void {
+	if (region === null) return;
+	written = notice.text;
+	region.classList.remove("notice--quiet");
+	region.replaceChildren(status("warning", notice.text), notice.control);
+}
+
+// A notice with a control
+export function hold(text: string, control: HTMLElement): void {
+	held = { text: text, control: control };
+	window.clearTimeout(clearTimer);
+	showHeld(held);
+}
+
+export function release(): void {
+	if (held === null) return;
+	const showing = region?.contains(held.control) === true;
+	held = null;
+	if (showing) clearRegion();
+}
+
+// Only while it still shows
+export function withdraw(text: string): void {
+	if (written.trimEnd() === text) clearRegion();
 }

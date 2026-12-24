@@ -12,6 +12,7 @@ import { siteFile } from "../data.ts";
 import { el, status } from "../dom.ts";
 import { type ActionName, actionIcon, withIcon } from "../icons.ts";
 import { colourMentions } from "../mention.ts";
+import { needsSignIn, reloadButton } from "../owner.ts";
 import type { SavedComment, Thread } from "../types.ts";
 import { linkAddresses, typeset } from "../typeset.ts";
 
@@ -38,6 +39,7 @@ type CardsNeeds = {
 		boxClass: string,
 		text: string,
 	) => HTMLParagraphElement | HTMLDivElement;
+	retrySave: (entryId: string, threadId: string, commentId: string) => void;
 };
 
 export function foldButton(
@@ -92,6 +94,7 @@ export function createCards(needs: CardsNeeds): {
 	const articleOf = needs.articleOf;
 	const drawView = needs.drawView;
 	const replyBox = needs.replyBox;
+	const retrySave = needs.retrySave;
 
 	function actionButton(text: ActionName, onClick: () => void) {
 		const button = withIcon(
@@ -158,6 +161,19 @@ export function createCards(needs: CardsNeeds): {
 		// Streamed reply stays open
 		if (comment.author === "claude" && isLast && store.unfolded.has(thread.id))
 			store.unfolded.add(comment.id);
+		if (commentWarning?.text.startsWith("Not saved")) {
+			const retry = el(
+				"button",
+				{ type: "button", class: "comment-action" },
+				"Retry",
+			);
+			retry.addEventListener("click", () =>
+				retrySave(view.entry.id, thread.id, comment.id),
+			);
+			actions.append(retry);
+		}
+		if (commentWarning !== undefined && needsSignIn(commentWarning.text))
+			actions.append(reloadButton());
 		actions.append(foldButton(store.unfolded, text, comment.id));
 		// Claude's replies can't be edited
 		if (comment.author !== "claude")

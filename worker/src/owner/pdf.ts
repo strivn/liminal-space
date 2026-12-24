@@ -1,3 +1,4 @@
+import { isHttpUrl } from "../../../shared/entry-checks.ts";
 import { MAX_ID_LENGTH } from "../../../shared/owner-protocol.ts";
 import { isRelayPdfUrl } from "../../../shared/pdf-relay.ts";
 import { counter, countOne } from "../d1.ts";
@@ -132,16 +133,18 @@ export async function answerOwnerPdf(
 		return refuse(log, 400, "bad request", "the request names no paper id");
 	}
 	let stored: unknown;
+	let page: unknown;
 	try {
 		const answer = await countOne(
 			env.DB.prepare(
-				"SELECT json_extract(json, '$.camera_ready_pdf') AS pdf FROM entries WHERE id = ?",
+				"SELECT json_extract(json, '$.camera_ready_pdf') AS pdf, json_extract(json, '$.camera_ready.url') AS page FROM entries WHERE id = ?",
 			)
 				.bind(id)
 				.all(),
 			counter(log),
 		);
 		stored = answer.results[0]?.pdf;
+		page = answer.results[0]?.page;
 	} catch (error) {
 		return tryAgain(log, "pdf lookup failed", error);
 	}
@@ -197,6 +200,15 @@ export async function answerOwnerPdf(
 		if (error instanceof NotAPdf) {
 			reason = error.message;
 		}
-		return refuse(log, 502, "bad gateway", reason);
+		// A viewer's part can't redirect
+		if (asked !== null) {
+			return refuse(log, 502, "bad gateway", reason);
+		}
+		// Only addresses the paper stores
+		return refuse(log, 302, "", reason, {
+			Location: isHttpUrl(page) ? page : stored,
+			"Cache-Control": "no-store",
+			"Referrer-Policy": "no-referrer",
+		});
 	}
 }

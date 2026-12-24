@@ -10,9 +10,19 @@ import type {
 	Takeaway,
 	TakeawaySource,
 } from "../../../shared/owner-protocol.ts";
-import { MAX_BOUND_VALUES, type QueryCost, runBatch } from "../d1.ts";
+import type { SelectedFile } from "../../../shared/site-data-shape.ts";
+import { answerCutoff } from "../claude.ts";
+import { countOne, MAX_BOUND_VALUES, type QueryCost, runBatch } from "../d1.ts";
 
 type Row = Record<string, unknown>;
+
+// A reply follows its question
+export function threadOrder(comment: string): string {
+	return (
+		`COALESCE((SELECT q.rowid FROM comments q WHERE q.id = ${comment}.answers), ` +
+		`${comment}.rowid), ${comment}.rowid`
+	);
+}
 
 const TAKEAWAY_COLUMNS =
 	"id, entry_id, takeaway, recall_question, created, edited, source";
@@ -85,7 +95,7 @@ export async function readState(
 				"SELECT id, entry_id, field, passage, occurrence, highlight FROM threads ORDER BY rowid",
 			),
 			db.prepare(
-				"SELECT id, thread_id, text, created, edited, author FROM comments ORDER BY rowid",
+				`SELECT id, thread_id, text, created, edited, author, answers, asked FROM comments c ORDER BY ${threadOrder("c")}`,
 			),
 			db.prepare("SELECT entry_id, mark, date FROM feedback"),
 			db.prepare(
@@ -160,14 +170,46 @@ export async function readState(
 		}
 		list.push(thread);
 	}
+	const answered = new Set(commentRowsRead.results.map((row) => row.answers));
+	const cutoff = answerCutoff();
 	for (const row of commentRowsRead.results) {
 		const thread = threads.get(String(row.thread_id));
 		if (thread === undefined) {
 			continue;
 		}
 		thread.comments.push(commentFromRow(row, "id"));
+		if (
+			typeof row.asked === "string" &&
+			row.asked > cutoff &&
+			!answered.has(row.id)
+		) {
+			thread.answering = true;
+		}
 	}
 	return state;
+}
+
+// Every marked paper, one query
+export async function readSelected(
+	db: D1Database,
+	count: (cost: QueryCost) => void,
+): Promise<SelectedFile> {
+	const answer = await countOne(
+		db
+			.prepare(
+				"SELECT standouts.date, standouts.note, entries.json FROM standouts " +
+					"JOIN entries ON entries.id = standouts.entry_id WHERE standouts.date IS NOT NULL",
+			)
+			.all<Row>(),
+		count,
+	);
+	return {
+		papers: answer.results.map((row) => ({
+			entry: JSON.parse(String(row.json)),
+			date: String(row.date),
+			note: String(row.note),
+		})),
+	};
 }
 
 export async function notesFor(
@@ -182,7 +224,7 @@ export async function notesFor(
 	const statements: D1PreparedStatement[] = [];
 	for (let start = 0; start < ids.length; start += MAX_BOUND_VALUES) {
 		const chunk = ids.slice(start, start + MAX_BOUND_VALUES);
-		const marks = chunk.map(() => "?").join(", ");
+		const marks = chunk.map((_id, k) => `?${k + 1}`).join(", ");
 		statements.push(
 			db
 				.prepare(
@@ -194,9 +236,11 @@ export async function notesFor(
 					`SELECT entry_id, to_read, learn_first FROM tags WHERE entry_id IN (${marks})`,
 				)
 				.bind(...chunk),
+			// Selections share this statement
 			db
 				.prepare(
-					`SELECT entry_id, mark, date FROM feedback WHERE entry_id IN (${marks})`,
+					`SELECT entry_id, mark, date, NULL AS note FROM feedback WHERE entry_id IN (${marks}) ` +
+						`UNION ALL SELECT entry_id, NULL, date, note FROM standouts WHERE date IS NOT NULL AND entry_id IN (${marks})`,
 				)
 				.bind(...chunk),
 			db
@@ -204,7 +248,7 @@ export async function notesFor(
 					"SELECT t.id, t.entry_id, t.field, t.passage, t.occurrence, t.highlight, " +
 						"c.id AS comment_id, c.text, c.created, c.edited, c.author " +
 						`FROM threads t LEFT JOIN comments c ON c.thread_id = t.id WHERE t.entry_id IN (${marks}) ` +
-						"ORDER BY t.rowid, c.rowid",
+						`ORDER BY t.rowid, ${threadOrder("c")}`,
 				)
 				.bind(...chunk),
 			db
@@ -223,6 +267,7 @@ export async function notesFor(
 				read: null,
 				tags: null,
 				feedback: null,
+				selected: null,
 				threads: [],
 				takeaways: [],
 			};
@@ -258,7 +303,12 @@ export async function notesFor(
 			noteOf(String(row.entry_id)).tags = tags;
 		}
 		for (const row of feedbackRows.results) {
-			noteOf(String(row.entry_id)).feedback = feedbackFromRow(row);
+			const note = noteOf(String(row.entry_id));
+			if (row.mark === null) {
+				note.selected = { date: String(row.date), note: String(row.note) };
+			} else {
+				note.feedback = feedbackFromRow(row);
+			}
 		}
 		for (const row of threadRows.results) {
 			const id = String(row.id);

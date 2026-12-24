@@ -128,6 +128,7 @@ function mount(entries: SearchEntry[], options: Mount = {}) {
 	const loaded: string[][] = [];
 	const marksCalls = new Map<string, number>();
 	const search = createSearch(root, TODAY, {
+		loading: () => false,
 		entries: () => entries,
 		marksOf:
 			marks === null
@@ -203,6 +204,13 @@ test("the sentence reads Show me [everything] about [any subject] from [any venu
 	pick("read", "To read");
 	expect(sentenceText()).toBe(
 		"Show me papers about Ethics of AI or red teaming from ICML 2026, in October, unread and tagged To read.",
+	);
+});
+test("the choice that shows the newest digest's entries reads newest day, not today", () => {
+	mount(ENTRIES);
+	pick("time", "newest day");
+	expect(sentenceText()).toBe(
+		"Show me everything about any subject from any venue, newest day.",
 	);
 });
 test("a topic shows only papers whose main OpenAlex topic it is, and a keyword shows only papers that carry it", () => {
@@ -309,7 +317,7 @@ test("the time blank shows today, the last week, one month or any time, and load
 	expect(page.loaded).toEqual([["2026-11"]]);
 	pick("time", "in October");
 	pick("time", "in September");
-	pick("time", "today");
+	pick("time", "newest day");
 	pick("time", "in the last week");
 	expect(page.loaded.slice(1)).toEqual([
 		["2026-10"],
@@ -510,7 +518,7 @@ test("a picked choice shows checked and Search says it is still looking while ol
 	// Only this month, still loading
 	expect(held.calls.map((call) => call.months)).toEqual([["2026-11"]]);
 	expect(looking().hidden).toBe(true);
-	pick("time", "today");
+	pick("time", "newest day");
 	expect(looking().hidden).toBe(true);
 
 	pick("time", "any time");
@@ -914,10 +922,12 @@ test("on a wide window the choices open beside the sidebar, so the sentence and 
 		"search-choices-title",
 	);
 
-	expect(document.querySelector(".search__count b")?.textContent).toBe("5");
+	expect(document.querySelector(".search__count")?.textContent).toBe(
+		"5 entries",
+	);
 	word("Ethics of AI").click();
 	expect(page.panel().hidden).toBe(false);
-	expect(document.querySelector(".search__count b")?.textContent).toBe("1");
+	expect(document.querySelector(".search__count")?.textContent).toBe("1 entry");
 	expect(document.querySelector(".search__sentence")?.textContent).toContain(
 		"about Ethics of AI",
 	);
@@ -1112,7 +1122,7 @@ test("a page whose search file is not the search shape offers no topics, keyword
 	blank("venue").click();
 	expect(labels()).toEqual(["any venue"]);
 	expect(document.querySelectorAll("main article")).toHaveLength(1);
-	expect(tallyText()).toBe("1 of 1 entries");
+	expect(tallyText()).toBe("1 of 1 entry");
 });
 
 function twoDays() {
@@ -1164,7 +1174,7 @@ test("a choice made in the bar's menu narrows Papers and News, and the menu show
 	expect(hiddenIds()).toEqual(["news:n1", "news:n2"]);
 
 	blank("time").click();
-	word("today").click();
+	word("newest day").click();
 	expect(hiddenIds()).toEqual(["arxiv:2609.00002", "news:n1", "news:n2"]);
 
 	location.hash = "#news";
@@ -1180,7 +1190,7 @@ test("a choice made in the bar's menu narrows Papers and News, and the menu show
 	menu.open = true;
 	expect(menu.contains(document.getElementById("search"))).toBe(true);
 	expect(sentenceText()).toBe(
-		"Show me everything about any subject from any venue, today.",
+		"Show me everything about any subject from any venue, newest day.",
 	);
 });
 

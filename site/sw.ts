@@ -1,5 +1,9 @@
 import { isJsonObject } from "../shared/narrow.ts";
-import { NOTIFY_TITLE, notifyPayloadOf } from "../shared/notify-protocol.ts";
+import {
+	NOTIFY_TITLE,
+	notifyPayloadOf,
+	type ThreadRequest,
+} from "../shared/notify-protocol.ts";
 
 const scope = self as unknown as ServiceWorkerGlobalScope;
 
@@ -51,28 +55,25 @@ function entryIdOf(data: unknown): string | null {
 }
 
 async function openOwnerPage(entryId: string | null): Promise<void> {
-	let address = OWNER_PAGE;
-	if (entryId !== null) {
-		address = `${OWNER_PAGE}?comments=open#${encodeURIComponent(entryId)}`;
-	}
 	const windows = await scope.clients.matchAll({
 		type: "window",
 		includeUncontrolled: true,
 	});
-	for (const open of windows) {
-		if (new URL(open.url).pathname.startsWith(OWNER_PAGE)) {
-			if (entryId !== null) {
-				try {
-					// biome-ignore lint/performance/noAwaitInLoops: move one window, then stop
-					await (await open.navigate(address))?.focus();
-					return;
-				} catch {
-					break;
-				}
-			}
-			await open.focus();
-			return;
+	const open = windows.find((each) =>
+		new URL(each.url).pathname.startsWith(OWNER_PAGE),
+	);
+	if (open !== undefined) {
+		// A reload would lose drafts
+		if (entryId !== null) {
+			const request: ThreadRequest = { kind: "open-thread", entryId: entryId };
+			open.postMessage(request);
 		}
+		await open.focus();
+		return;
+	}
+	let address = OWNER_PAGE;
+	if (entryId !== null) {
+		address = `${OWNER_PAGE}?comments=open#${encodeURIComponent(entryId)}`;
 	}
 	await scope.clients.openWindow(address);
 }

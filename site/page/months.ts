@@ -2,8 +2,8 @@ import type { IndexDay } from "../../shared/site-data-shape.ts";
 import { checkDigests } from "./check.ts";
 import { contentsTitles } from "./contents.ts";
 import type { MonthLoader } from "./data.ts";
-import { dayLabel, itemCount, mergeDays, shortDayLabel } from "./days.ts";
-import { el, status } from "./dom.ts";
+import { dayLabel, mergeDays } from "./days.ts";
+import { announce, el, NOTICE_MS, status } from "./dom.ts";
 import { type Typesetting, typesetFolded } from "./entry.ts";
 import type { OlderDay } from "./older-day.ts";
 import type { PageModel } from "./page-model.ts";
@@ -28,12 +28,12 @@ export function skippedWarning(skipped: Skipped[]) {
 	);
 }
 
-function dayRow(date: string, count: number) {
+function dayRow(date: string) {
 	return el(
 		"summary",
 		null,
 		el("h2", { class: "day__date" }, dayLabel(date)),
-		` · ${itemCount(count)}`,
+		el("span", { class: "day__count" }),
 	);
 }
 
@@ -42,6 +42,7 @@ export type MonthsDeps = {
 	dayEntries: (day: Day, typesetting: Typesetting) => HTMLElement[];
 	drawComments: (details: HTMLElement) => void;
 	collectContents: () => void;
+	countDays: (pairs: OlderDay[]) => void;
 	redraw: () => void;
 	refilter: () => void;
 	filterDay: (pair: OlderDay) => void;
@@ -50,15 +51,12 @@ export type MonthsDeps = {
 type Months = {
 	drawDays: (main: HTMLElement, days: Day[], laterDays: IndexDay[]) => void;
 	fillMonth: (month: string, monthLines: unknown[], asked?: OlderDay) => void;
-	drawLater: (days: Day[]) => Promise<void>;
+	drawLater: () => Promise<void>;
 	showDayError: (pair: OlderDay) => void;
 	openOlderDay: (pair: OlderDay) => void;
 	bringFirst: (pair: OlderDay) => void;
 	loadMonths: (months: string[], wanted: ReadonlySet<string>) => Promise<void>;
 };
-
-// Days drawn before the first paint
-export const FIRST_DAYS = 3;
 
 function afterPaint() {
 	return new Promise<void>((done) =>
@@ -75,6 +73,8 @@ export function createMonths(model: PageModel, deps: MonthsDeps): Months {
 	const loaded = new Map<string, Day[]>();
 	const loading = new Set<string>();
 	let draining = false;
+	// Then others may fill it
+	let restFailed = false;
 	let search: { pairs: Set<OlderDay>; done: () => void } | null = null;
 
 	function drawDays(main: HTMLElement, days: Day[], laterDays: IndexDay[]) {
@@ -84,7 +84,7 @@ export function createMonths(model: PageModel, deps: MonthsDeps): Months {
 			const details = el(
 				"details",
 				{ class: "day", "data-date": day.date },
-				dayRow(day.date, day.entries.length),
+				dayRow(day.date),
 				...deps.dayEntries(day, "on unfold"),
 			);
 			details.addEventListener("toggle", () => {
@@ -107,7 +107,7 @@ export function createMonths(model: PageModel, deps: MonthsDeps): Months {
 			const details = el(
 				"details",
 				{ class: "day", "data-date": indexDay.date },
-				dayRow(indexDay.date, ids.length),
+				dayRow(indexDay.date),
 			);
 			main.append(details);
 			const pair: OlderDay = {
@@ -140,6 +140,7 @@ export function createMonths(model: PageModel, deps: MonthsDeps): Months {
 		const folded = pair.month === newestMonth && !pair.details.open;
 		const nodes = deps.dayEntries(day, folded ? "on unfold" : "now");
 		pair.ids = null;
+		clearLoading(pair);
 		if (pair.error !== null) {
 			pair.error.remove();
 			pair.error = null;
@@ -151,14 +152,13 @@ export function createMonths(model: PageModel, deps: MonthsDeps): Months {
 			if (pair.titles) pair.titles.remove();
 			return;
 		}
-		const summary = pair.details.querySelector("summary");
-		if (summary) summary.replaceWith(dayRow(pair.day.date, entries.length));
-		if (pair.row) {
-			pair.row.textContent = `${shortDayLabel(pair.day.date)} · ${itemCount(entries.length)}`;
-		}
 		if (pair.titles) pair.titles.replaceChildren(...contentsTitles(entries));
 		pair.details.append(...nodes);
 		if (!folded) deps.drawComments(pair.details);
+	}
+
+	function clearLoading(pair: OlderDay) {
+		pair.details.querySelector(".day__loading")?.remove();
 	}
 
 	function waitingDays(month: string) {
@@ -179,6 +179,8 @@ export function createMonths(model: PageModel, deps: MonthsDeps): Months {
 				dayFailed(pair, error);
 			}
 		}
+		// Skipped entries leave the count
+		deps.countDays(pairs);
 	}
 
 	// A month's days, checked once
@@ -188,9 +190,13 @@ export function createMonths(model: PageModel, deps: MonthsDeps): Months {
 		const checkedMonth = checkDigests(monthLines);
 		const days = mergeDays(checkedMonth.lines);
 		loaded.set(month, days);
-		// Newest month's skips already shown
-		if (month !== newestMonth && checkedMonth.skipped.length > 0) {
-			for (const item of checkedMonth.skipped) model.skipped.push(item);
+		// Some were shown already
+		const shown = new Set(model.skipped.map((s) => `${s.id} ${s.reason}`));
+		const added = checkedMonth.skipped.filter(
+			(s) => !shown.has(`${s.id} ${s.reason}`),
+		);
+		if (added.length > 0) {
+			for (const item of added) model.skipped.push(item);
 			const updated = skippedWarning(model.skipped);
 			if (model.warning) model.warning.replaceWith(updated);
 			else model.header.append(updated);
@@ -202,7 +208,7 @@ export function createMonths(model: PageModel, deps: MonthsDeps): Months {
 	// Asked fills only that day
 	function fillMonth(month: string, monthLines: unknown[], asked?: OlderDay) {
 		let waiting = waitingDays(month);
-		if (month === newestMonth || asked !== undefined)
+		if ((month === newestMonth && !restFailed) || asked !== undefined)
 			waiting = waiting.filter((pair) => pair === asked);
 		if (waiting.length === 0) return;
 		fillDays(waiting, daysOf(month, monthLines));
@@ -303,7 +309,17 @@ export function createMonths(model: PageModel, deps: MonthsDeps): Months {
 		}
 	}
 
-	async function drawLater(days: Day[]) {
+	async function drawLater() {
+		if (waitingDays(newestMonth).length === 0) return;
+		let days: Day[];
+		try {
+			days = daysOf(newestMonth, await deps.loadMonth(newestMonth));
+		} catch (error) {
+			console.error(`${newestMonth} not loaded:`, error);
+			restFailed = true;
+			for (const pair of waitingDays(newestMonth)) markError(pair);
+			return;
+		}
 		let drawn = 0;
 		for (const pair of waitingDays(newestMonth)) {
 			// Opened or followed meanwhile
@@ -325,7 +341,9 @@ export function createMonths(model: PageModel, deps: MonthsDeps): Months {
 
 	// Also marks drawn days
 	function markError(pair: OlderDay) {
+		clearLoading(pair);
 		if (pair.error !== null) return;
+		announce("Couldn't load this day", "quiet", NOTICE_MS);
 		const error = status("danger", "Couldn't load this day");
 		error.classList.add("day__error");
 		const summary = pair.details.querySelector("summary");
@@ -344,6 +362,13 @@ export function createMonths(model: PageModel, deps: MonthsDeps): Months {
 			pair.error.remove();
 			pair.error = null;
 		}
+		// Shows while the month arrives
+		if (pair.details.querySelector(".day__loading") === null)
+			pair.details
+				.querySelector("summary")
+				?.after(
+					el("p", { class: "empty loading day__loading" }, "Loading this day…"),
+				);
 		// Unqueued day goes first
 		if (!queue.includes(pair)) {
 			queue.unshift(pair);

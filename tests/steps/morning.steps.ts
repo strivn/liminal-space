@@ -65,6 +65,19 @@ Given("arXiv has the paper {string}", async ({ world }, title: string) => {
 		throw new Error(`the stand-in for arXiv has no paper "${title}"`);
 	}
 	const feed = fs.readFileSync(path.join(FIXTURES, paper.feed));
+	await startArxiv(world, feed, paper.id);
+});
+
+const NO_PAPERS = '<feed xmlns="http://www.w3.org/2005/Atom"></feed>';
+
+Given(
+	"arXiv has no paper with the id {string}",
+	async ({ world }, id: string) => {
+		await startArxiv(world, NO_PAPERS, id);
+	},
+);
+
+async function startArxiv(world: World, feed: string | Buffer, id: string) {
 	const server = http.createServer((_request, response) => {
 		response.writeHead(200, { "Content-Type": "application/atom+xml" });
 		response.end(feed);
@@ -79,9 +92,9 @@ Given("arXiv has the paper {string}", async ({ world }, title: string) => {
 	}
 	standIns.set(world, {
 		url: `http://127.0.0.1:${address.port}/api/query`,
-		id: paper.id,
+		id: id,
 	});
-});
+}
 
 export function arxivStandIn(world: object): { url: string; id: string } {
 	const arxiv = standIns.get(world);

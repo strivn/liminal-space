@@ -51,22 +51,44 @@ details.day > summary:hover,
 }
 
 .scout-log {
-	padding: 16px 0;
 	border-top: 1px solid var(--border);
 }
+.scout-log > summary {
+	padding: 16px 0;
+	cursor: pointer;
+}
 .scout-log__date {
-	margin: 0 0 8px;
+	display: inline;
+	margin: 0;
 	font-size: 14px;
 	font-weight: 600;
 	color: var(--text-secondary);
 }
 .scout-log__text {
-	margin: 0;
+	margin: 0 0 16px;
 	font-family: var(--font-sans);
 	font-size: 13px;
 	line-height: 20px;
-	white-space: pre-wrap;
 	overflow-wrap: anywhere;
+}
+pre.scout-log__text {
+	white-space: pre-wrap;
+}
+.scout-log__text :is(h4, p, ul, ol, pre, blockquote) {
+	margin: 8px 0 0;
+}
+.scout-log__text h4 {
+	font-size: 13px;
+	font-weight: 600;
+}
+.scout-log__text > :first-child {
+	margin-top: 0;
+}
+.scout-log__text :is(ul, ol) {
+	padding-left: 20px;
+}
+.scout-log__text pre {
+	overflow-x: auto;
 }
 .scout-logs__none {
 	margin: 16px 0;

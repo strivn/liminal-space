@@ -1,9 +1,19 @@
 import { decodeHTML } from "entities";
 import { cleanText } from "../../../shared/clean-text.ts";
-import { isHttpUrl } from "../../../shared/entry-checks.ts";
+import {
+	cutAtWord,
+	FIELD_CAPS,
+	isHttpUrl,
+} from "../../../shared/entry-checks.ts";
 import { isJsonObject } from "../../../shared/narrow.ts";
 import CONSTANTS from "../../lib/constants.json" with { type: "json" };
-import { attribute, between, htmlToText, tagsNamed } from "../../lib/html.ts";
+import {
+	attribute,
+	between,
+	htmlToText,
+	tagCursor,
+	tagsNamed,
+} from "../../lib/html.ts";
 import { request } from "../../lib/http.ts";
 
 const POPETS_BASE = process.env.POPETS_BASE || "https://petsymposium.org";
@@ -115,17 +125,57 @@ function absolute(href: string, pageUrl: string) {
 	return parsed.href;
 }
 
-function linkedPapers(html: string, pattern: RegExp, pageUrl: string) {
+// How a title link sits
+type LinkShape = {
+	// The <a> tag, capturing href
+	link: RegExp;
+	before: (lead: string) => boolean;
+	// Right after </a>
+	after: string;
+};
+
+const POPETS_TITLE: LinkShape = {
+	link: /^<a href="([^"]+\.php)">$/,
+	before: (lead) => lead.endsWith("<li><b>"),
+	after: "</b>",
+};
+const ANTHOLOGY_TITLE: LinkShape = {
+	link: /^<a class=["']?align-middle["']? href=["']?([^"' >]+)["']?>$/,
+	before: (lead) => lead.endsWith("<strong>"),
+	after: "</strong>",
+};
+const OJS_TITLE: LinkShape = {
+	link: /^<a [^>]*href="([^"]+)"[^>]*>$/,
+	before: (lead) => lead.trimEnd().endsWith('<h3 class="title">'),
+	after: "",
+};
+const OJS_ISSUE: LinkShape = {
+	link: /^<a class="title" href="([^"]+)">$/,
+	before: () => true,
+	after: "",
+};
+
+function linkedPapers(html: string, shape: LinkShape, pageUrl: string) {
 	const origin = new URL(pageUrl).origin;
 	const papers: IndexPaper[] = [];
-	for (const match of html.matchAll(pattern)) {
-		const url = absolute(match[1] || "", pageUrl);
-		const title = htmlText(match[2] || "");
+	const next = tagCursor(tagsNamed(html, ["a"]));
+	for (;;) {
+		const link = next(
+			(tag) =>
+				shape.link.test(tag.text) && shape.before(html.slice(0, tag.start)),
+		);
+		const linkEnd = next(
+			(tag) => tag.text === "</a>" && html.startsWith(shape.after, tag.end),
+		);
+		if (link === undefined || linkEnd === undefined) {
+			return papers;
+		}
+		const url = absolute(shape.link.exec(link.text)?.[1] || "", pageUrl);
+		const title = htmlText(html.slice(link.end, linkEnd.start));
 		if (url !== null && title !== "" && new URL(url).origin === origin) {
 			papers.push({ title: title, url: url });
 		}
 	}
-	return papers;
 }
 
 export function indexPapers(
@@ -134,24 +184,12 @@ export function indexPapers(
 	pageUrl: string,
 ): IndexPaper[] {
 	if (format === "popets") {
-		return linkedPapers(
-			html,
-			/<li><b><a href="([^"]+\.php)">([\s\S]*?)<\/a><\/b>/g,
-			pageUrl,
-		);
+		return linkedPapers(html, POPETS_TITLE, pageUrl);
 	}
 	if (format === "anthology") {
-		return linkedPapers(
-			html,
-			/<strong><a class=["']?align-middle["']? href=["']?([^"' >]+)["']?>([\s\S]*?)<\/a><\/strong>/g,
-			pageUrl,
-		);
+		return linkedPapers(html, ANTHOLOGY_TITLE, pageUrl);
 	}
-	return linkedPapers(
-		html,
-		/<h3 class="title">\s*<a [^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g,
-		pageUrl,
-	);
+	return linkedPapers(html, OJS_TITLE, pageUrl);
 }
 
 export function ojsIssues(
@@ -159,16 +197,12 @@ export function ojsIssues(
 	pageUrl: string,
 	label: string,
 ): string[] {
-	return linkedPapers(
-		html,
-		/<a class="title" href="([^"]+)">([\s\S]*?)<\/a>/g,
-		pageUrl,
-	)
+	return linkedPapers(html, OJS_ISSUE, pageUrl)
 		.filter((issue) => issue.title.includes(`(${label})`))
 		.map((issue) => issue.url);
 }
 
-export function citationUrl(value: string, pageUrl: string): string | null {
+function citationUrl(value: string, pageUrl: string): string | null {
 	const page = URL.parse(pageUrl);
 	const onOwnHost = page !== null && value.startsWith(`${page.host}/`);
 	return (
@@ -224,6 +258,12 @@ function pageDate(value: string | null) {
 
 function bareDoi(value: string) {
 	return value.replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, "");
+}
+
+// PDF from the page's tags
+export function citationPdf(tags: [string, string][], pageUrl: string) {
+	const pdf = firstMeta(tags, ["citation_pdf_url", "bepress_citation_pdf_url"]);
+	return pdf === null ? null : citationUrl(pdf, pageUrl);
 }
 
 export function pagePaper(html: string, pageUrl: string): PagePaper | null {
@@ -313,7 +353,7 @@ export function proceedingsEntry(
 		entry.links = [{ label: "PDF", url: paper.pdf }];
 	}
 	entry.abstract = paper.abstract;
-	entry.venue = paper.note;
+	entry.venue = cutAtWord(paper.note, FIELD_CAPS.venue);
 	entry.venue_source = paper.venueSource;
 	return entry;
 }

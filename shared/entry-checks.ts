@@ -29,6 +29,10 @@ export const FIELD_CAPS = {
 	description: 20_000,
 	linkLabel: 300,
 	url: 2048,
+	caption: 5000,
+	comment: 2000,
+	venue: 500,
+	journalRef: 1000,
 };
 export const MAX_AUTHORS = 1000;
 export const MAX_LINKS = 50;
@@ -41,6 +45,9 @@ const CAPPED_FIELDS = [
 	["url", FIELD_CAPS.url],
 	["venue_source", FIELD_CAPS.url],
 	["pick_source", FIELD_CAPS.url],
+	["comment", FIELD_CAPS.comment],
+	["venue", FIELD_CAPS.venue],
+	["journal_ref", FIELD_CAPS.journalRef],
 ] as const;
 
 type CheckMode = "add" | "check";
@@ -435,6 +442,9 @@ function figureProblems(figure: unknown) {
 	if (figure.from !== undefined && !isHttpUrl(figure.from)) {
 		problems.push("figure.from must be http or https");
 	}
+	if (isOver(figure.caption, FIELD_CAPS.caption)) {
+		problems.push(`figure.caption is over ${FIELD_CAPS.caption} characters`);
+	}
 	return problems;
 }
 
@@ -448,6 +458,9 @@ function cameraReadyProblems(value: unknown) {
 	}
 	if (!hasText(value.venue)) {
 		problems.push("camera_ready.venue is missing");
+	}
+	if (isOver(value.venue, FIELD_CAPS.venue)) {
+		problems.push(`camera_ready.venue is over ${FIELD_CAPS.venue} characters`);
 	}
 	if (!isHttpUrl(value.from)) {
 		problems.push("camera_ready.from must be http or https");

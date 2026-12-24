@@ -3,6 +3,7 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
 import { afterAll, afterEach, test } from "vitest";
+import { FIELD_CAPS } from "../../shared/entry-checks.ts";
 import { closeServers, serve } from "./local-server.ts";
 import {
 	digestText,
@@ -390,4 +391,19 @@ test("A page stored 25 hours ago is fetched again, and the new copy replaces the
 	assert.deepEqual(readdirSync(join(run.store, "liminal-arxiv-html")), [
 		"2609.00001.json",
 	]);
+});
+
+test("a caption over the limit is cut at a word with an ellipsis, and the paper keeps its figure", async () => {
+	const long = "word ".repeat(FIELD_CAPS.caption);
+	const { base } = await serveHtml({
+		"/html/2609.35544": html(pageWith('<img src="a.svg">', long)),
+	});
+	const run = setup([paper("2609.35544")]);
+	const ran = await runFigure(run, base, ["2609.35544"]);
+	assert.equal(ran.code, 0, ran.stderr);
+	const [entry] = firstLineEntries(run.file);
+	const caption = (entry as { figure: { caption: string } }).figure.caption;
+	assert.ok(caption.length <= FIELD_CAPS.caption, String(caption.length));
+	assert.ok(caption.startsWith("Figure 1: word word"));
+	assert.ok(caption.endsWith("word…"), caption.slice(-20));
 });

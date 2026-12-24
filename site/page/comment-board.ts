@@ -5,6 +5,7 @@ import {
 	type AskRefusal,
 	type CommentsChange,
 	mentionsClaude,
+	openQuestion,
 	type ThreadPlace,
 } from "../../shared/owner-protocol.ts";
 import type { renderClaudeMarkdown } from "./claude-markdown.ts";
@@ -14,7 +15,6 @@ import { createEditor } from "./comments/editor.ts";
 import {
 	fieldText,
 	newId,
-	questionOf,
 	unwrapPassages,
 	wrapPassage,
 } from "./comments/passage.ts";
@@ -24,17 +24,17 @@ import {
 	deleteQuestion,
 	findPassage,
 	findThread,
+	mergeThreads,
 	removeComment,
 	threadList,
 	threadPlace,
 	usableThreads,
 } from "./comments.ts";
-import { el } from "./dom.ts";
+import { el, withdraw } from "./dom.ts";
 import { railButton } from "./icons.ts";
 import { type Sender, UNREACHABLE } from "./owner.ts";
 import { PHONE_QUERY } from "./phone.ts";
 import { createPanel } from "./sheet.ts";
-import { takeSiteState } from "./state.ts";
 import type {
 	AllComments,
 	Entry,
@@ -81,6 +81,8 @@ export type CommentBoard = {
 	placeAll: () => void;
 	drawIn: (container: Element) => void;
 	replace: (fresh: AllComments) => void;
+	holdsUnsaved: () => boolean;
+	answering: () => boolean;
 	threadsOf: (entryId: string) => Thread[];
 	sheet: HTMLDialogElement;
 	sheetHandle: HTMLElement;
@@ -93,7 +95,9 @@ type CommentWarning = { text: string; entryId: string };
 type TakenComment = { comment: SavedComment; index: number };
 export type Ask =
 	| { kind: "answering"; text: string; done: boolean }
-	| { kind: "refused"; refusal: AskRefusal };
+	// The site may still answer
+	| { kind: "awaiting"; text: string; broke: boolean }
+	| { kind: "refused"; refusal: AskRefusal | "signedOut"; text?: string };
 export type CommentStore = {
 	memory: AllComments;
 	warnings: Map<string, CommentWarning>; // by comment id
@@ -129,16 +133,39 @@ export function createCommentBoard(
 		openThreads: new Set(),
 	};
 	let lastDraftView: CommentView | null = null;
+	let sending = 0; // unanswered comment saves
+	// Changes on their way
+	type Outgoing = {
+		entryId: string;
+		save?: string[];
+		delete?: string[];
+		addThread?: string;
+		dropThread?: string;
+	};
+	const outgoing = new Set<Outgoing>();
 
 	let panelView: CommentView | null = null;
+	let panelThread: string | null = null;
 	const panel = createPanel({
 		titleId: "comment-panel-title",
 		title: "Comments",
 		onClose: () => {
 			const view = panelView;
+			const thread = panelThread;
 			panelView = null;
+			panelThread = null;
 			// Open box keeps its text
 			if (view) drawView(view);
+			const lost =
+				document.activeElement === document.body ||
+				panel.dialog.contains(document.activeElement);
+			// The redraw replaced the highlight
+			if (view && thread !== null && lost)
+				view.article
+					?.querySelector<HTMLElement>(
+						`mark.comment-mark[data-thread="${CSS.escape(thread)}"]`,
+					)
+					?.focus({ preventScroll: true });
 		},
 	});
 	const panelBody = panel.body;
@@ -147,7 +174,7 @@ export function createCommentBoard(
 		views: () => store.views.values(),
 		articleOf: articleOf,
 	});
-	const { askAbout, askOf, fillAsk } = createAsks({
+	const { answering, askAbout, askOf, fillAsk, settle, watch } = createAsks({
 		store: store,
 		drawEntry: drawEntry,
 		unsaved: unsaved,
@@ -180,6 +207,7 @@ export function createCommentBoard(
 		articleOf: articleOf,
 		drawView: drawView,
 		replyBox: replyBox,
+		retrySave: retrySave,
 	});
 
 	function viewOf(node: Element) {
@@ -199,6 +227,32 @@ export function createCommentBoard(
 		return warning !== undefined && warning.text.startsWith("Not saved");
 	}
 
+	function anyUnsaved() {
+		return [...store.warnings.keys()].some(unsaved);
+	}
+
+	function halfWritten(view: CommentView) {
+		const draft = view.draft;
+		if (draft === null || draft.text.trim() === "") return false;
+		if (draft.kind !== "edit") return true;
+		const thread = findThread(store.memory, view.entry.id, draft.threadId);
+		const edited = thread?.comments.find(
+			(each) => isJsonObject(each) && each.id === draft.commentId,
+		);
+		return !isJsonObject(edited) || edited.text !== draft.text;
+	}
+
+	function holdsUnsaved() {
+		return (
+			sending > 0 || anyUnsaved() || [...store.views.values()].some(halfWritten)
+		);
+	}
+
+	function retrySave(entryId: string, threadId: string, commentId: string) {
+		commitSave(entryId, threadId, commentId, () => {});
+		drawEntry(entryId);
+	}
+
 	function commitSave(
 		entryId: string,
 		threadId: string,
@@ -206,6 +260,7 @@ export function createCommentBoard(
 		change: (all: AllComments) => void,
 	) {
 		change(store.memory);
+		let resent = unsaved(commentId);
 		store.warnings.delete(commentId);
 		store.openThreads.add(threadId);
 		const thread = findThread(store.memory, entryId, threadId);
@@ -213,18 +268,15 @@ export function createCommentBoard(
 		if (thread === null) return;
 
 		// A mention asks Claude
-		let asking = false;
 		const shown = usableThreads(store.memory[entryId]).find(
 			(each) => each.id === threadId,
 		);
-		if (shown !== undefined) {
-			const question = questionOf(shown);
-			asking = question !== null && question.id === commentId;
-		}
+		const question = shown === undefined ? null : openQuestion(shown.comments);
+		const asking = question?.id === commentId;
 		const earlier = store.asks.get(threadId);
 		if (asking) {
 			store.asks.set(threadId, { kind: "answering", text: "", done: false });
-		} else if (earlier !== undefined && earlier.kind === "refused") {
+		} else if (earlier?.kind === "refused" && question === null) {
 			store.asks.delete(threadId);
 		}
 
@@ -245,16 +297,23 @@ export function createCommentBoard(
 			save: save,
 			delete: [],
 		};
+		sending += 1;
+		const onWay: Outgoing = { entryId: entryId, save: savedIds };
+		outgoing.add(onWay);
 		sender
 			.send("comments", entryId, body)
-			.then((saved) => {
-				if (saved) {
+			.then((failure) => {
+				sending -= 1;
+				outgoing.delete(onWay);
+				if (failure === null) {
 					// Redraw only after a warning
 					let clearedWarning = false;
 					for (const id of savedIds) {
 						if (store.warnings.delete(id)) clearedWarning = true;
 					}
 					if (clearedWarning) drawEntry(entryId);
+					resent ||= clearedWarning;
+					if (resent && !anyUnsaved()) withdraw(`Not saved: ${UNREACHABLE}`);
 					if (asking) {
 						askAbout(entryId, threadId).catch((error) =>
 							console.error("Claude's answer not drawn:", error),
@@ -264,10 +323,11 @@ export function createCommentBoard(
 				}
 				if (asking) store.asks.delete(threadId);
 				store.warnings.set(commentId, {
-					text: `Not saved: ${UNREACHABLE}`,
+					text: `Not saved: ${failure}`,
 					entryId: entryId,
 				});
 				drawEntry(entryId);
+				notice(`Not saved: ${failure}`);
 			})
 			.catch((error) => console.error("A comment change not drawn:", error));
 	}
@@ -305,17 +365,22 @@ export function createCommentBoard(
 			save: [],
 			delete: taken.map((item) => item.comment.id),
 		};
+		const onWay: Outgoing = { entryId: entryId, delete: body.delete };
+		if (index === 0 && findThread(store.memory, entryId, thread.id) === null)
+			onWay.dropThread = thread.id;
+		outgoing.add(onWay);
 		sender
 			.send("comments", entryId, body)
-			.then((deleted) => {
-				if (deleted) {
+			.then((failure) => {
+				outgoing.delete(onWay);
+				if (failure === null) {
 					// Gone comments need no warning
 					for (const item of taken) store.warnings.delete(item.comment.id);
 					return;
 				}
 				putBack(entryId, place, position, taken);
 				store.warnings.set(commentId, {
-					text: `Not deleted: ${UNREACHABLE}`,
+					text: `Not deleted: ${failure}`,
 					entryId: entryId,
 				});
 				drawEntry(entryId);
@@ -384,16 +449,19 @@ export function createCommentBoard(
 			delete: [],
 			highlight: true,
 		};
+		const onWay: Outgoing = { entryId: entryId, addThread: thread.id };
+		outgoing.add(onWay);
 		sender
 			.send("comments", entryId, body)
-			.then((saved) => {
-				if (saved) return;
+			.then((failure) => {
+				outgoing.delete(onWay);
+				if (failure === null) return;
 				const stored = findThread(store.memory, entryId, thread.id);
 				if (stored !== null && stored.comments.length === 0) {
 					takeThread(entryId, thread.id);
 					drawEntry(entryId);
 				}
-				notice(`Not saved: ${UNREACHABLE}`);
+				notice(`Not saved: ${failure}`);
 			})
 			.catch((error) => console.error("A highlight not drawn:", error));
 	}
@@ -411,17 +479,20 @@ export function createCommentBoard(
 			delete: [],
 			highlight: false,
 		};
+		const onWay: Outgoing = { entryId: entryId, dropThread: threadId };
+		outgoing.add(onWay);
 		sender
 			.send("comments", entryId, body)
-			.then((removed) => {
-				if (removed) return;
+			.then((failure) => {
+				outgoing.delete(onWay);
+				if (failure === null) return;
 				if (findThread(store.memory, entryId, threadId) === null) {
 					const threads = threadList(store.memory, entryId).slice();
 					threads.splice(Math.min(position, threads.length), 0, thread);
 					store.memory[entryId] = threads;
 					drawEntry(entryId);
 				}
-				notice(`Not removed: ${UNREACHABLE}`);
+				notice(`Not removed: ${failure}`);
 			})
 			.catch((error) => console.error("A highlight not drawn:", error));
 	}
@@ -445,19 +516,38 @@ export function createCommentBoard(
 		}
 	}
 
-	// Keep pending local changes
+	// Keep what the site lacks
 	function replace(fresh: AllComments) {
-		const kept = new Set<string>();
-		for (const warning of store.warnings.values()) {
-			if (warning.text.startsWith("Not saved")) kept.add(warning.entryId);
+		const changing = new Set<string>();
+		for (const change of outgoing) changing.add(change.entryId);
+		for (const [id, warning] of store.warnings) {
+			if (unsaved(id)) changing.add(warning.entryId);
 		}
-		store.memory = takeSiteState(
-			fresh,
-			store.memory,
-			(entryId) => kept.has(entryId) || sender.pending("comments", entryId),
-			(threads) => threads,
-		);
+		const changes = [...outgoing];
+		const unstored = {
+			sending: (id: string) =>
+				unsaved(id) || changes.some((change) => change.save?.includes(id)),
+			deleting: (id: string) =>
+				changes.some((change) => change.delete?.includes(id)),
+			addingThread: (id: string) =>
+				changes.some((change) => change.addThread === id),
+			droppingThread: (id: string) =>
+				changes.some((change) => change.dropThread === id),
+		};
+		const next: AllComments = Object.assign(Object.create(null), fresh);
+		for (const entryId of changing) {
+			const merged = mergeThreads(
+				threadList(fresh, entryId),
+				threadList(store.memory, entryId),
+				unstored,
+			);
+			if (merged.length > 0) next[entryId] = merged;
+			else delete next[entryId];
+		}
+		store.memory = next;
+		settle(fresh);
 		drawAll();
+		watch();
 	}
 
 	function entryView(entry: Entry, fields: CommentFields) {
@@ -528,11 +618,15 @@ export function createCommentBoard(
 	function closeDraft(view: CommentView) {
 		view.draft = null;
 		drawView(view);
+		// Nothing left to show
+		if (panelView === view && panelBody.childElementCount === 0)
+			panel.dialog.close();
 	}
 
 	function openPanel(view: CommentView, threadId: string | null) {
 		const previous = panelView;
 		panelView = view;
+		panelThread = threadId;
 		if (previous && previous !== view) drawView(previous);
 		if (!panel.dialog.open) panel.open(phoneQuery.matches);
 		drawView(view);
@@ -546,7 +640,13 @@ export function createCommentBoard(
 		if (card instanceof HTMLElement) card.focus();
 	}
 
+	// Asked before the start
+	let wanted: string | null = null;
 	function openComments(entryId: string) {
+		if (!panel.dialog.isConnected) {
+			wanted = entryId;
+			return;
+		}
 		if (columnQuery.matches) return;
 		for (const view of store.views.values()) {
 			if (view.entry.id === entryId) openPanel(view, null);
@@ -703,6 +803,14 @@ export function createCommentBoard(
 				return item;
 			}
 			wrapPassage(element, start, start + passage.length, id);
+			const mark = element.querySelector(
+				`mark.comment-mark[data-thread="${CSS.escape(id)}"]`,
+			);
+			// Tab reaches the first piece
+			const kind = thread?.comments.length === 0 ? "Highlight" : "Commented";
+			mark?.setAttribute("tabindex", "0");
+			mark?.setAttribute("role", "button");
+			mark?.setAttribute("aria-label", `${kind}: ${passage}`);
 			item.rank = RANK[field];
 			item.start = start;
 			return item;
@@ -820,6 +928,7 @@ export function createCommentBoard(
 	function start() {
 		document.body.append(selection.buttons, selection.menu, panel.dialog);
 		selection.listen();
+		watch();
 
 		// Crossing 1386 px moves cards
 		columnQuery.addEventListener("change", () => {
@@ -836,6 +945,7 @@ export function createCommentBoard(
 			details.addEventListener("toggle", placeAll);
 
 		drawAll();
+		if (wanted !== null) openComments(wanted);
 	}
 
 	return {
@@ -845,6 +955,8 @@ export function createCommentBoard(
 		placeAll: placeAll,
 		drawIn: drawIn,
 		replace: replace,
+		holdsUnsaved: holdsUnsaved,
+		answering: answering,
 		threadsOf: (entryId) => usableThreads(store.memory[entryId]),
 		sheet: panel.dialog,
 		sheetHandle: panel.handle,

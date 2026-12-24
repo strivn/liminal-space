@@ -3,7 +3,8 @@ import { readingLine } from "./comments.ts";
 import { dayLabel, itemCount, shortDayLabel } from "./days.ts";
 import { el, targetElement } from "./dom.ts";
 import { iconSvg, menuIcon, withIcon } from "./icons.ts";
-import { hrefId, type OlderDay, olderDayIds } from "./older-day.ts";
+import { hrefId, type OlderDay, olderDayEntries } from "./older-day.ts";
+import { type FeedView, feedViewOf, isEntryAddress } from "./selected.ts";
 import { contentsGroups } from "./text.ts";
 import type { Day, Entry } from "./types.ts";
 import { typeset } from "./typeset.ts";
@@ -52,18 +53,37 @@ function atTop(details: HTMLElement) {
 	return Math.abs(details.getBoundingClientRect().top - margin) <= 2;
 }
 
+// Counts the shown view's entries
+export function countDays(
+	box: HTMLElement,
+	newest: Day,
+	older: OlderDay[],
+	view: FeedView,
+) {
+	const items = (entries: { id: string; type: string }[]) =>
+		itemCount(entries.filter((entry) => feedViewOf(entry) === view).length);
+	const total = box.querySelector(".contents__count");
+	if (total !== null) total.textContent = ` · ${items(newest.entries)}`;
+	for (const pair of older) {
+		const count = items(olderDayEntries(pair));
+		const heading = pair.details.querySelector(".day__count");
+		if (heading !== null) heading.textContent = ` · ${count}`;
+		if (pair.row)
+			pair.row.textContent = `${shortDayLabel(pair.day.date)} · ${count}`;
+	}
+}
+
 function contentsDay(
 	day: Day,
 	details: HTMLDetailsElement,
-	count: number,
 	first: () => void,
 	broughtUp: () => void,
 ): [HTMLButtonElement, HTMLDivElement] {
-	const row = el(
-		"button",
-		{ type: "button", class: "contents__day", "aria-expanded": "false" },
-		`${shortDayLabel(day.date)} · ${itemCount(count)}`,
-	);
+	const row = el("button", {
+		type: "button",
+		class: "contents__day",
+		"aria-expanded": "false",
+	});
 	const titles = el(
 		"div",
 		{ class: "contents__day-titles", hidden: "" },
@@ -121,11 +141,7 @@ export function renderContents(
 			menuIcon("contents__icon"),
 			el("span", { class: "contents__name" }, "Contents"),
 			// Phones can hide the count
-			el(
-				"span",
-				{ class: "contents__count" },
-				` · ${itemCount(newest.entries.length)}`,
-			),
+			el("span", { class: "contents__count" }),
 		),
 		list,
 	);
@@ -145,7 +161,6 @@ export function renderContents(
 		const rowAndTitles = contentsDay(
 			pair.day,
 			pair.details,
-			olderDayIds(pair).length,
 			() => bringFirst(pair),
 			closeIfNarrow,
 		);
@@ -376,7 +391,8 @@ export function startReloadAtTop() {
 	window.addEventListener("pagehide", () => {
 		history.scrollRestoration = "auto";
 	});
-	if (location.hash)
+	// A view's name stays
+	if (isEntryAddress(location.hash))
 		history.replaceState(null, "", location.pathname + location.search);
 	// Chrome restores before DOMContentLoaded
 	document.addEventListener("DOMContentLoaded", () => window.scrollTo(0, 0), {

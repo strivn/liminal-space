@@ -210,7 +210,8 @@ describe("which address the route fetches", () => {
 					? new Response(null, { status: 302, headers: { location: target } })
 					: pdfAnswer();
 			const answer = await getPdf("?id=doi%3A10.1%2Fredirect", OWNER);
-			assert.equal(answer.status, 502, target);
+			assert.equal(answer.status, 302, target);
+			assert.equal(answer.headers.get("Location"), PMLR_PDF, target);
 			assert.deepEqual(asked, [PMLR_PDF], target);
 		}
 
@@ -229,10 +230,9 @@ describe("which address the route fetches", () => {
 		asked.length = 0;
 		upstream = (url) =>
 			new Response(null, { status: 302, headers: { location: `${url}?x` } });
-		assert.equal(
-			(await getPdf("?id=doi%3A10.1%2Fredirect", OWNER)).status,
-			502,
-		);
+		const looping = await getPdf("?id=doi%3A10.1%2Fredirect", OWNER);
+		assert.equal(looping.status, 302);
+		assert.equal(looping.headers.get("Location"), PMLR_PDF);
 		assert.ok(asked.length <= 5, `followed ${asked.length} redirects`);
 	});
 });
@@ -256,7 +256,7 @@ test("security: the PDF route refuses a request without the owner's Access token
 	assert.deepEqual(asked, []);
 });
 
-test("the PDF route answers 404 for an unknown paper and 502 when the host's answer is not a PDF", async () => {
+test("the PDF route answers 404 for an unknown paper and sends the reader on when the host's answer is not a PDF", async () => {
 	storePaper("doi:10.1/a", { camera_ready_pdf: PMLR_PDF });
 	storePaper("doi:10.1/none", {});
 	upstream = () => pdfAnswer();
@@ -275,12 +275,45 @@ test("the PDF route answers 404 for an unknown paper and 502 when the host's ans
 	];
 	for (const answer of notPdf) {
 		upstream = () => answer;
-		assert.equal((await getPdf("?id=doi%3A10.1%2Fa", OWNER)).status, 502);
+		assert.equal((await getPdf("?id=doi%3A10.1%2Fa", OWNER)).status, 302);
 	}
 	upstream = () => {
 		throw new TypeError("network down");
 	};
-	assert.equal((await getPdf("?id=doi%3A10.1%2Fa", OWNER)).status, 502);
+	assert.equal((await getPdf("?id=doi%3A10.1%2Fa", OWNER)).status, 302);
+});
+
+const PAGE = "https://publisher.example.org/papers/a";
+
+function storePublished(id: string, page: string) {
+	storePaper(id, {
+		camera_ready_pdf: PMLR_PDF,
+		camera_ready: { url: page, venue: "ICML 2026", from: page },
+	});
+}
+
+test("a PDF the publisher refuses opens the publisher's page", async () => {
+	storePublished("doi:10.1/a", PAGE);
+	upstream = () => new Response("sign in", { status: 403 });
+	const answer = await getPdf("?id=doi%3A10.1%2Fa", OWNER);
+	assert.equal(answer.status, 302);
+	assert.equal(answer.headers.get("Location"), PAGE);
+	assert.equal(answer.headers.get("Cache-Control"), "no-store");
+	assert.equal(answer.headers.get("Referrer-Policy"), "no-referrer");
+});
+
+test("security: a refused PDF sends the reader only to the paper's stored address", async () => {
+	storePublished("doi:10.1/a", PAGE);
+	const evil = "https://evil.example.org/";
+	upstream = () =>
+		new Response(null, { status: 403, headers: { location: evil } });
+	const query = `?id=doi%3A10.1%2Fa&page=${evil}&url=${evil}`;
+	const answer = await getPdf(query, OWNER);
+	assert.equal(answer.headers.get("Location"), PAGE);
+
+	storePublished("doi:10.1/b", "javascript:alert(1)");
+	const script = await getPdf("?id=doi%3A10.1%2Fb", OWNER);
+	assert.equal(script.headers.get("Location"), PMLR_PDF);
 });
 
 describe("opening a large PDF", () => {

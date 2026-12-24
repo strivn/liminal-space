@@ -1935,3 +1935,43 @@ test("a stored paper whose title holds a control character is refused by the che
 		"author",
 	);
 });
+
+test("A stored paper's caption, comment, venue, journal reference or published venue over its limit is refused", async () => {
+	const { entryProblems, FIELD_CAPS }: typeof EntryChecks = await import(
+		CHECKS.href
+	);
+	const over = (limit: number) => "a".repeat(limit + 1);
+	const published = {
+		url: "https://publisher.example.org/paper",
+		from: "https://publisher.example.org/paper",
+	};
+	const cases: [string, JsonObject, number][] = [
+		[
+			"figure.caption",
+			{
+				figure: {
+					src: "https://arxiv.org/html/2609.00001v1/x1.png",
+					caption: over(FIELD_CAPS.caption),
+				},
+			},
+			FIELD_CAPS.caption,
+		],
+		["comment", { comment: over(FIELD_CAPS.comment) }, FIELD_CAPS.comment],
+		["venue", { venue: over(FIELD_CAPS.venue) }, FIELD_CAPS.venue],
+		[
+			"journal_ref",
+			{ journal_ref: over(FIELD_CAPS.journalRef) },
+			FIELD_CAPS.journalRef,
+		],
+		[
+			"camera_ready.venue",
+			{ camera_ready: { ...published, venue: over(FIELD_CAPS.venue) } },
+			FIELD_CAPS.venue,
+		],
+	];
+	for (const [field, more, limit] of cases) {
+		assert.deepEqual(entryProblems(paper(1, more), "check"), [
+			`${field} is over ${limit} characters`,
+		]);
+	}
+});

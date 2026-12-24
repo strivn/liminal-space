@@ -72,6 +72,7 @@ export type WholeAnchor = {
 export type Thread = {
 	id: string;
 	highlight?: boolean;
+	answering?: boolean;
 	comments: SavedComment[];
 } & (PassageAnchor | WholeAnchor);
 export type StoredThread = Record<string, unknown> & { comments: unknown[] };

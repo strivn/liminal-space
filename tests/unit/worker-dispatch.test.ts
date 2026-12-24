@@ -355,6 +355,7 @@ const POLICIES: Policy[] = [
 	postFrom("/liminal-space/api/sync/study", "sync", FORBIDDEN),
 	postFrom("/liminal-space/mcp", "connector", UNAUTHORIZED),
 	ownerRead("state"),
+	ownerRead("selected"),
 	ownerRead("logs"),
 	ownerRead("pdf"),
 	ownerChange("takeaways"),
@@ -373,6 +374,7 @@ const POLICIES: Policy[] = [
 		needsLiminal: ["POST"],
 		needsOrigin: ["POST"],
 	},
+	ownerChange("push/off"),
 ];
 
 let cloud: Cloud;
@@ -514,7 +516,7 @@ async function policyOf(path: string): Promise<Policy> {
 	return policy;
 }
 
-test("each of the 15 routes answers with the methods, the caller's token and the owner POST headers listed for it", async () => {
+test("each of the 16 routes answers with the methods, the caller's token and the owner POST headers listed for it", async () => {
 	const policies: Policy[] = [];
 	for (const each of POLICIES) {
 		policies.push(await policyOf(each.path));

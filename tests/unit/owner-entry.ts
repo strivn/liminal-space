@@ -44,7 +44,7 @@ export function ownerEntry(entry: Entry) {
 		tagBoard: createTagBoard(Object.create(null), sender, notice, () => {}),
 		feedbackBoard: createFeedbackBoard(Object.create(null), sender, notice),
 		standoutBoard: createStandoutBoard(Object.create(null), sender, notice),
-		takeawayBoard: createTakeawayBoard(Object.create(null), sender),
+		takeawayBoard: createTakeawayBoard(Object.create(null), sender, notice),
 	});
 	document.body.append(article);
 	return article;

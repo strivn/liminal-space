@@ -10,6 +10,7 @@ import { dirname } from "node:path";
 import { type ParseArgsOptionsConfig, parseArgs } from "node:util";
 import { isArxivId, normalizeId } from "../../../shared/arxiv-id.ts";
 import { cleanEntry } from "../../../shared/clean-text.ts";
+import { cutAtWord, FIELD_CAPS } from "../../../shared/entry-checks.ts";
 import { errorCode } from "../../../shared/narrow.ts";
 import {
 	appendDigestLine,
@@ -482,7 +483,7 @@ function addOutsideFacts(paper: Paper, options: Options) {
 		paper.pick_source = options.pickSource;
 	}
 	if (options.venue) {
-		paper.venue = options.venue;
+		paper.venue = cutAtWord(options.venue, FIELD_CAPS.venue);
 		paper.venue_source = options.venueSource as string;
 	}
 	if (options.adHoc) {

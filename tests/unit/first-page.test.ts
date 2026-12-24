@@ -11,6 +11,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterAll, afterEach, expect, test } from "vitest";
+import type * as FirstPage from "../../scripts/scout/arxiv/first-page.ts";
+import { expectLinearReading } from "../support/growth.ts";
 import { twoPagePdf } from "../support/pdf.ts";
 import { closeServers, serve } from "./local-server.ts";
 import { removeTempFolders, runScript, tempFolder } from "./run-script.ts";
@@ -390,4 +392,19 @@ test("A page stored an hour ago is read without a request, and one stored 25 hou
 	expect(arxiv.seen.map((request) => request.path)).toEqual([
 		"/html/2501.00020",
 	]);
+});
+
+test("an arXiv page of unclosed headings takes time in step with its size", async () => {
+	const { headingLines }: typeof FirstPage = await import(SCRIPT.href);
+	const openings =
+		'<span class="ltx_contact_name"><h1 class="ltx_title ltx_title_document">' +
+		'<div class="ltx_authors"><span class="ltx_role_affiliation">';
+	const affiliation = '<span class="ltx_role_affiliation">A</span>';
+	expectLinearReading(openings, 1024 * 1024, (page) => {
+		headingLines(page);
+		headingLines(`${affiliation}${page}`);
+		// Openings that never end
+		const unended = "<x ".repeat(page.length / 32);
+		headingLines(`<span class="ltx_role_affiliation">${unended}</span>`);
+	});
 });

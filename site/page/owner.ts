@@ -1,6 +1,6 @@
 import { isJsonObject } from "../../shared/narrow.ts";
 import { fetchJson } from "./data.ts";
-import { announce } from "./dom.ts";
+import { announce, el, hold, NOTICE_MS, release } from "./dom.ts";
 import {
 	feedbackOf,
 	readStateOf,
@@ -12,7 +12,10 @@ import type { AllComments, OwnerData } from "./types.ts";
 
 export const OWNER_API = "../api/owner/";
 export const UNREACHABLE = "couldn't reach the site";
-const NOTICE_MS = 5000;
+export const SIGNED_OUT = "your sign-in ended";
+
+// Why a save failed
+type Failure = typeof UNREACHABLE | typeof SIGNED_OUT;
 
 export const SIGNED_IN_AGAIN = "liminal-signed-in-again";
 
@@ -63,10 +66,19 @@ export async function postChange(route: string, body: string) {
 			method: "POST",
 			headers: { "X-Liminal": "1", "Content-Type": "application/json" },
 			body: body,
+			// Access redirects ended sign-ins
+			redirect: "manual",
 		});
 	} catch {
 		return null;
 	}
+}
+
+export function failureOf(response: Response | null): Failure | null {
+	if (response === null) return UNREACHABLE;
+	if (response.type === "opaqueredirect" || response.status === 403)
+		return SIGNED_OUT;
+	return response.status === 200 ? null : UNREACHABLE;
 }
 
 export type OwnerRoute =
@@ -76,22 +88,24 @@ export type Sender = {
 		route: OwnerRoute,
 		entryId: string,
 		change: object,
-	) => Promise<boolean>;
+	) => Promise<Failure | null>;
 	pending: (route: OwnerRoute, entryId: string) => boolean;
 	moves: () => number;
 };
 
-export function createSender(): Sender {
-	const queues = new Map<string, Promise<boolean>>();
+// Nothing saves while blocked
+export function createSender(blocked: () => boolean = () => false): Sender {
+	const queues = new Map<string, Promise<Failure | null>>();
 	const waiting = new Map<string, number>(); // key: route and entry id
 	let moved = 0;
 
 	function send(route: OwnerRoute, entryId: string, change: object) {
+		if (blocked()) return Promise.resolve<Failure | null>(UNREACHABLE);
 		const body = JSON.stringify(change);
 		const key = `${route} ${entryId}`;
 		waiting.set(key, (waiting.get(key) || 0) + 1);
 		moved += 1;
-		const before = queues.get(entryId) || Promise.resolve(true);
+		const before = queues.get(entryId) || Promise.resolve(null);
 		const sent = before
 			.then(() => postChange(route, body))
 			.then((response) => {
@@ -100,7 +114,10 @@ export function createSender(): Sender {
 				if (left === 0) waiting.delete(key);
 				else waiting.set(key, left);
 				if (queues.get(entryId) === sent) queues.delete(entryId);
-				return response !== null && response.status === 200;
+				const failure = failureOf(response);
+				// Saving works, so signed in
+				if (failure === null) release();
+				return failure;
 			});
 		queues.set(entryId, sent);
 		return sent;
@@ -132,19 +149,24 @@ export function sendOrRollBack(
 ): void {
 	sender
 		.send(route, entryId, change)
-		.then((stored) => {
-			if (stored) {
+		.then((failure) => {
+			if (failure === null) {
 				steps.stored();
 				return;
 			}
 			if (!steps.superseded()) steps.rollBack();
-			notice(`Not saved: ${UNREACHABLE}`);
+			notice(`Not saved: ${failure}`);
 		})
 		.catch((error) => console.error(label, error));
 }
 
+export function needsSignIn(text: string): boolean {
+	return text.endsWith(SIGNED_OUT);
+}
+
 export function notice(text: string): void {
-	announce(text, "notice", NOTICE_MS);
+	if (needsSignIn(text)) hold(text, reloadButton());
+	else announce(text, "notice", NOTICE_MS);
 }
 
 export function createStateRefresh(
@@ -165,6 +187,37 @@ export function createStateRefresh(
 		return true;
 	}
 	return refreshState;
+}
+
+let unsavedChecks: (() => boolean)[] = [];
+let leaving = false;
+export const holdsUnsavedText = () => unsavedChecks.some((check) => check());
+
+export function askBeforeLeaving(holdsUnsaved: (() => boolean)[]): void {
+	unsavedChecks = holdsUnsaved;
+	leaving = false;
+	window.addEventListener("beforeunload", (event) => {
+		if (!leaving && holdsUnsavedText()) event.preventDefault();
+	});
+}
+
+// iOS asks nothing on reload
+export function reloadPage(): void {
+	if (holdsUnsavedText()) {
+		if (!window.confirm("Reload and lose what isn't saved?")) return;
+		leaving = true;
+	}
+	window.location.reload();
+}
+
+export function reloadButton(): HTMLButtonElement {
+	const button = el(
+		"button",
+		{ type: "button", class: "comment-action" },
+		"Reload",
+	);
+	button.addEventListener("click", reloadPage);
+	return button;
 }
 
 export function refreshOnReturn(refreshState: () => Promise<boolean>): void {

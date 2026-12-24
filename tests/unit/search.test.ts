@@ -12,6 +12,7 @@ import type * as PoolModule from "../../scripts/scout/plan/pool.ts";
 import type * as TitleMatch from "../../scripts/scout/plan/title-match.ts";
 import type * as VenueLists from "../../scripts/scout/proceedings/venue-lists.ts";
 import type * as Search from "../../scripts/scout/search.ts";
+import { expectLinearReading } from "../support/growth.ts";
 import { allowLocal, closeServers, serve } from "./local-server.ts";
 
 const SCRIPT = new URL("../../scripts/scout/search.ts", import.meta.url);
@@ -1207,3 +1208,25 @@ test("a conference list above its own larger limit is still refused and named", 
 		await closeServers();
 	}
 });
+
+test.each([
+	[
+		"a table of cells",
+		'<table class="has-fixed-layout"><tr>',
+		"<td>",
+		"</tr></table>",
+	],
+	["a table", "", '<table class="has-fixed-layout">', ""],
+	["a table of rows", '<table class="has-fixed-layout">', "<tr>", "</table>"],
+	["a PETS list", "", '<div class="accepted-list">', ""],
+	["a PETS item", '<div class="accepted-list">', "<li ", "</div>"],
+	["a page list", '<section class="page__content">', "<li>", ""],
+])(
+	"%s left unclosed takes time in step with its size",
+	async (_, head, unit, tail) => {
+		const { listTitles }: typeof VenueLists = await import(VENUE_LISTS.href);
+		expectLinearReading(unit, 256 * 1024, (page) =>
+			listTitles("https://example.org/accepted", `${head}${page}${tail}`),
+		);
+	},
+);

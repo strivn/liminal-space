@@ -1,5 +1,6 @@
 import type { SearchEntry } from "../../shared/site-data-shape.ts";
 import { venueOf } from "../../shared/venue.ts";
+import { entryWord } from "./days.ts";
 import { el } from "./dom.ts";
 import { iconSvg, type RailIcon } from "./icons.ts";
 import type { Sentence } from "./search.ts";
@@ -58,7 +59,7 @@ function monthsOf(entries: readonly SearchEntry[], today: string) {
 }
 
 export function timeWord(time: string, today: string): string {
-	if (time === "today") return "today";
+	if (time === "today") return "newest day";
 	if (time === "week") return "in the last week";
 	if (time === "any") return "any time";
 	const month = time.slice(2);
@@ -136,7 +137,7 @@ function word(
 	const recount = () => {
 		const found = count();
 		number.data = String(found);
-		spoken.data = `${found} ${found === 1 ? "entry" : "entries"}`;
+		spoken.data = `${found} ${entryWord(found)}`;
 		button.disabled = found === 0 && !pressed && !options.always;
 	};
 	recount();

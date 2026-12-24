@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { setTimeout as pause } from "node:timers/promises";
 import { decodeHTML, decodeHTMLAttribute } from "entities";
 import { isArxivId, normalizeId } from "../../../shared/arxiv-id.ts";
+import { cutAtWord, FIELD_CAPS } from "../../../shared/entry-checks.ts";
 import { isJsonObject, type JsonObject } from "../../../shared/narrow.ts";
 import {
 	type ParsedLine,
@@ -398,7 +399,7 @@ async function fetchFigure(
 	// Key order matches page reading
 	const figure: Figure = {
 		src: found.imageUrl,
-		caption: found.caption,
+		caption: cutAtWord(found.caption, FIELD_CAPS.caption),
 		from: page.finalUrl,
 	};
 	if (found.width !== undefined && found.height !== undefined) {

@@ -197,7 +197,11 @@ export async function ownerRequest(
 // The Worker's entry module: fetch answers a request, scheduled runs a cron.
 export type WorkerModule = {
 	default: {
-		fetch(request: Request, env: unknown): Promise<Response>;
+		fetch(
+			request: Request,
+			env: unknown,
+			ctx?: { waitUntil(work: Promise<unknown>): void },
+		): Promise<Response>;
 		scheduled(
 			controller: { cron: string; scheduledTime: number },
 			env: unknown,

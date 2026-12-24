@@ -6,6 +6,7 @@ import {
 	placeScrollTop,
 	readingPlace,
 	refreshKeepingPlace,
+	reloadAtTop,
 	restoreReadingPlace,
 	savePlace,
 	startSavingPlace,
@@ -216,6 +217,17 @@ describe("the reading place", () => {
 		comeBackAs("reload");
 		expect(restoreReadingPlace(() => BAR, false, Date.now())).toBe(true);
 		scrolled.mockClear();
+		comeBackAs("reload");
+		expect(restoreReadingPlace(() => BAR, false, Date.now())).toBe(false);
+		expect(scrolled).not.toHaveBeenCalled();
+	});
+
+	test("a reload for a new day starts at the top, even after leaving by a paper's title", () => {
+		readAt(700);
+		tapTitleOf("b");
+		const reload = vi.fn();
+		reloadAtTop(reload);
+		expect(reload).toHaveBeenCalledOnce();
 		comeBackAs("reload");
 		expect(restoreReadingPlace(() => BAR, false, Date.now())).toBe(false);
 		expect(scrolled).not.toHaveBeenCalled();

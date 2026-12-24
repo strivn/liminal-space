@@ -108,6 +108,30 @@ Feature: Reading the page
     Then the public page opens on Selected
     And Selected lists today's 2nd paper under its OpenAlex topic, with the note "Changed how I read monitor results."
 
+  @owner
+  Scenario: A note that couldn't be saved stays in its box
+    Given the owner selected today's 1st paper
+    And the site can't save notes
+    When the owner writes the note "Strong baseline." in Selected
+    Then the page says "Not saved"
+    And the note's box still reads "Strong baseline."
+
+  @owner
+  Scenario: A page left open overnight shows the new day's papers, but not while a comment is being written
+    Given the owner's page has been open since yesterday
+    And today's papers were published this morning
+    When the owner returns to the page while a comment is half written
+    Then the half-written comment is still there
+    When the owner saves the comment and returns to the page later
+    Then today's papers show at the top
+
+  @owner
+  Scenario: The owner turns notifications on, and off again
+    When the owner opens their page and turns on notifications
+    Then the site can notify this device
+    When the owner turns off notifications
+    Then the site no longer notifies this device
+
   Rule: Papers and News show only the entries the Search sentence describes
 
     Scenario: A visitor reads only the papers about one topic

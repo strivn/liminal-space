@@ -1,14 +1,26 @@
 import { isJsonObject } from "../../shared/narrow.ts";
-import { fetchJson } from "./data.ts";
+import {
+	SERVICE_WORKER_POLICY,
+	threadRequestOf,
+} from "../../shared/notify-protocol.ts";
+import type { PushRemoval } from "../../shared/owner-protocol.ts";
 import { el } from "./dom.ts";
-import { notice, OWNER_API, postChange } from "./owner.ts";
+import {
+	failureOf,
+	notice,
+	OWNER_API,
+	postChange,
+	SIGNED_OUT,
+	UNREACHABLE,
+} from "./owner.ts";
 import type { Day, ReadState } from "./types.ts";
 
 export const TURN_ON_NOTIFICATIONS = "Turn on notifications";
+export const TURN_OFF_NOTIFICATIONS = "Turn off notifications";
 export const PUSH_UNAVAILABLE = "This browser can't receive notifications";
 
 const SERVICE_WORKER = "sw.js";
-const PUSH_UNAVAILABLE_KEY = "liminal-push-unavailable";
+const PUSH_UNAVAILABLE_KEY = "liminal-push-refused";
 
 let latestUnread = 0;
 
@@ -20,10 +32,44 @@ function canTakeNotifications(): boolean {
 	);
 }
 
-async function holdsSubscription(): Promise<boolean> {
+async function heldSubscription(): Promise<PushSubscription | null> {
 	const registration = await navigator.serviceWorker.getRegistration();
-	if (registration === undefined) return false;
-	return (await registration.pushManager.getSubscription()) !== null;
+	return (await registration?.pushManager.getSubscription()) ?? null;
+}
+
+// Permission can be withdrawn later
+async function isOn(): Promise<boolean> {
+	if (Notification.permission !== "granted") return false;
+	return (await heldSubscription()) !== null;
+}
+
+// The one script address allowed
+function serviceWorkerOnly(input: string): string {
+	const address = (url: string) => new URL(url, location.href).href;
+	if (address(input) !== address(SERVICE_WORKER))
+		throw new TypeError("Only the page's service worker may load");
+	return input;
+}
+
+type ScriptPolicy = { createScriptURL: (input: string) => unknown };
+type PolicyFactory = {
+	createPolicy: (
+		name: string,
+		rules: { createScriptURL: (input: string) => string },
+	) => ScriptPolicy;
+};
+
+let policy: ScriptPolicy | null = null;
+
+function serviceWorkerAddress(): string {
+	// Missing from TypeScript's DOM types
+	const { trustedTypes } = window as { trustedTypes?: PolicyFactory };
+	if (trustedTypes === undefined) return SERVICE_WORKER;
+	policy ??= trustedTypes.createPolicy(SERVICE_WORKER_POLICY, {
+		createScriptURL: serviceWorkerOnly,
+	});
+	// register() is typed for strings
+	return policy.createScriptURL(SERVICE_WORKER) as string;
 }
 
 function keyBytes(key: string): Uint8Array<ArrayBuffer> {
@@ -32,26 +78,33 @@ function keyBytes(key: string): Uint8Array<ArrayBuffer> {
 }
 
 async function subscribeThisDevice(): Promise<string | null> {
-	const key = await fetchJson(`${OWNER_API}push`);
+	// Access redirects ended sign-ins
+	const key = await fetch(`${OWNER_API}push`, { redirect: "manual" }).catch(
+		() => null,
+	);
+	if (key === null) return UNREACHABLE;
+	if (failureOf(key) === SIGNED_OUT) return SIGNED_OUT;
+	const json: unknown = await key.json().catch(() => null);
 	if (
 		key.status !== 200 ||
-		!isJsonObject(key.json) ||
-		typeof key.json.publicKey !== "string"
+		!isJsonObject(json) ||
+		typeof json.publicKey !== "string"
 	) {
 		return "the site can't send notifications";
 	}
-	const registration = await navigator.serviceWorker.register(SERVICE_WORKER, {
-		scope: "./",
-	});
+	const registration = await navigator.serviceWorker.register(
+		serviceWorkerAddress(),
+		{ scope: "./" },
+	);
 	await navigator.serviceWorker.ready;
 	const subscription = await registration.pushManager.subscribe({
 		userVisibleOnly: true,
-		applicationServerKey: keyBytes(key.json.publicKey),
+		applicationServerKey: keyBytes(json.publicKey),
 	});
 	const answer = await postChange("push", JSON.stringify(subscription));
-	if (answer === null || answer.status !== 204) {
+	if (answer?.status !== 204) {
 		await subscription.unsubscribe().catch(() => {});
-		return "couldn't reach the site";
+		return failureOf(answer) ?? UNREACHABLE;
 	}
 	return null;
 }
@@ -60,7 +113,8 @@ async function subscribeThisDevice(): Promise<string | null> {
 async function turnOn(button: HTMLButtonElement): Promise<void> {
 	const permission = await Notification.requestPermission();
 	if (permission !== "granted") {
-		button.remove();
+		if (permission === "denied")
+			notice("Notifications weren't turned on: this browser blocks them");
 		return;
 	}
 	let problem: string | null;
@@ -77,7 +131,6 @@ async function turnOn(button: HTMLButtonElement): Promise<void> {
 		notice(`Notifications weren't turned on: ${problem}`);
 		return;
 	}
-	button.remove();
 	await showBadge(latestUnread);
 }
 
@@ -97,37 +150,97 @@ function pushUnavailableRemembered(): boolean {
 	}
 }
 
+// Site first, so retries work
+async function removeThisDevice(): Promise<string | null> {
+	const subscription = await heldSubscription();
+	if (subscription === null) return null;
+	const removal: PushRemoval = { endpoint: subscription.endpoint };
+	const answer = await postChange("push/off", JSON.stringify(removal));
+	if (answer?.status !== 204) return failureOf(answer) ?? UNREACHABLE;
+	const ended = await subscription.unsubscribe().catch((error) => {
+		console.error("The push subscription couldn't be ended:", error);
+		return false;
+	});
+	return ended ? null : "the browser didn't stop them";
+}
+
+async function turnOff(): Promise<void> {
+	const problem = await removeThisDevice();
+	if (problem !== null) notice(`Notifications weren't turned off: ${problem}`);
+}
+
+export function switchComes(): boolean {
+	return canTakeNotifications() && !pushUnavailableRemembered();
+}
+
 export function notificationButton(): HTMLButtonElement | null {
-	if (
-		!canTakeNotifications() ||
-		Notification.permission === "denied" ||
-		pushUnavailableRemembered()
-	) {
-		return null;
-	}
+	if (!switchComes()) return null;
 	const button = el(
 		"button",
 		{ type: "button", class: "notify-button" },
 		TURN_ON_NOTIFICATIONS,
 	);
-	button.addEventListener("click", () => {
-		turnOn(button).catch((error) => {
-			console.error("Notifications couldn't be turned on:", error);
+	let on = false;
+	let busy = false;
+	const show = (now: boolean) => {
+		on = now;
+		button.textContent = now ? TURN_OFF_NOTIFICATIONS : TURN_ON_NOTIFICATIONS;
+		button.style.visibility = "";
+	};
+	const readState = () =>
+		isOn().then(show, (error) => {
+			console.error("The push subscription couldn't be read:", error);
+			show(false);
 		});
+	const change = async () => {
+		busy = true;
+		try {
+			await (on ? turnOff() : turnOn(button));
+		} catch (error) {
+			console.error("Notifications couldn't be switched:", error);
+		}
+		await readState();
+		busy = false;
+	};
+	button.addEventListener("click", () => {
+		if (!busy) void change();
 	});
 	if (Notification.permission === "granted") {
-		button.hidden = true;
-		holdsSubscription()
-			.then((holds) => {
-				if (holds) button.remove();
-				else button.hidden = false;
-			})
-			.catch((error) => {
-				console.error("The push subscription couldn't be read:", error);
-				button.remove();
-			});
+		button.style.visibility = "hidden";
+		void readState();
 	}
 	return button;
+}
+
+let askedThread: string | null = null;
+let showThread: ((entryId: string) => void) | null = null;
+
+function fromOwnWorker(source: MessageEventSource | null): boolean {
+	return (
+		source !== null &&
+		"scriptURL" in source &&
+		source.scriptURL === new URL(SERVICE_WORKER, location.href).href
+	);
+}
+
+// Before load: queued messages arrive
+export function listenForThreadRequests(): void {
+	askedThread = null;
+	showThread = null;
+	if (!("serviceWorker" in navigator)) return;
+	navigator.serviceWorker.addEventListener("message", (event) => {
+		if (!fromOwnWorker(event.source)) return;
+		const request = threadRequestOf(event.data);
+		if (request === null) return;
+		if (showThread === null) askedThread = request.entryId;
+		else showThread(request.entryId);
+	});
+}
+
+export function onThreadRequest(show: (entryId: string) => void): void {
+	showThread = show;
+	if (askedThread !== null) show(askedThread);
+	askedThread = null;
 }
 
 export function unreadToday(

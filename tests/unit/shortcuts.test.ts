@@ -193,3 +193,49 @@ test("Keycaps show only on a page with a mouse, not on a touch screen", async ()
 	);
 	expect(touch).not.toBeNull();
 });
+
+test("letter shortcuts do nothing while a dialog is open", async () => {
+	await openPage(ownerSite(), { owner: true });
+	const dialog = document.createElement("dialog");
+	document.body.append(dialog);
+	const panel = document.createElement("div");
+	panel.setAttribute("role", "dialog");
+	document.body.append(panel);
+	for (const open of [dialog, panel]) {
+		dialog.toggleAttribute("open", open === dialog);
+		panel.hidden = open !== panel;
+		await press("n");
+		expect(currentView(), open.tagName).toBe("Papers");
+	}
+	dialog.removeAttribute("open");
+	panel.hidden = true;
+	await press("n");
+	expect(currentView()).toBe("News");
+});
+
+test("the skip link moves the focus to the list and leaves News showing", async () => {
+	await openPage(ownerSite(), { owner: true, hash: "#news" });
+	const link = document.querySelector<HTMLAnchorElement>(".skip-link");
+	link?.focus();
+	const click = new MouseEvent("click", { bubbles: true, cancelable: true });
+	link?.dispatchEvent(click);
+	await settle();
+	expect(click.defaultPrevented).toBe(true);
+	expect(document.activeElement?.id).toBe("digests");
+	expect(currentView()).toBe("News");
+});
+
+test("the browser tab's title names the view", async () => {
+	await openPage(ownerSite(), { owner: true });
+	const titles = [document.title];
+	for (const key of ["s", "n", "l"]) {
+		await press(key);
+		titles.push(document.title);
+	}
+	expect(titles).toEqual([
+		"Papers · Liminal Space",
+		"Selected · Liminal Space",
+		"News · Liminal Space",
+		"Logs · Liminal Space",
+	]);
+});

@@ -31,6 +31,7 @@ type Thread = {
 };
 export type SiteThread = Omit<Thread, "comments"> & {
 	highlight: boolean;
+	answering?: true;
 	comments: Comment[];
 };
 export type Comment = {
@@ -46,6 +47,7 @@ export type EntryNotes = {
 	read: ReadMark | null;
 	tags: Tags | null;
 	feedback: FeedbackMark | null;
+	selected: { date: string; note: string } | null;
 	threads: SiteThread[];
 	takeaways: Takeaway[];
 };
@@ -73,6 +75,7 @@ export type PushSubscriptionChange = {
 	endpoint: string;
 	keys: { p256dh: string; auth: string };
 };
+export type PushRemoval = { endpoint: string };
 export type PushKeyAnswer = { publicKey: string };
 
 export type TakeawayChange =
@@ -95,11 +98,16 @@ export type CommentAuthor = "owner" | "claude";
 
 export type AskRefusal = "notSetUp" | "budget" | "failed";
 
-export const ASK_MESSAGES: Record<AskRefusal | "answering", string> = {
+export const ASK_MESSAGES: Record<
+	AskRefusal | "answering" | "broke" | "signedOut",
+	string
+> = {
 	answering: "Claude is answering…",
+	broke: "The connection broke.",
 	notSetUp: "Claude isn't set up on this site.",
 	budget: "Claude's budget for this month is used up.",
 	failed: "Claude couldn't answer.",
+	signedOut: "Not asked: your sign-in ended",
 };
 
 export function mentionsClaude(text: string): boolean {
@@ -115,3 +123,14 @@ export function isDepth(value: unknown): value is Depth {
 export const MAX_ID_LENGTH = 2000;
 export const OWNER_TEXT_CHARS = 10000;
 export const MAX_OWNER_BODY_BYTES = 1_000_000;
+
+// The comment awaiting Claude
+export function openQuestion<T extends { author?: unknown; text?: unknown }>(
+	comments: readonly T[],
+): T | null {
+	for (const comment of comments.toReversed()) {
+		if (comment.author === "claude") return null;
+		if (mentionsClaude(String(comment.text))) return comment;
+	}
+	return null;
+}

@@ -1,8 +1,17 @@
 import { expect, type Locator, type Page } from "@playwright/test";
-import { commentPanel, entryOf, openCommentBox } from "./reading.steps.ts";
+import { ASK_MESSAGES, mentionsClaude } from "../../shared/owner-protocol.ts";
+import { type Gate, makeGate } from "../support/cloud.ts";
+import {
+	commentPanel,
+	entryOf,
+	openCommentBox,
+	saveComment,
+} from "./reading.steps.ts";
 import { Given, nthPaper, pageOf, Then, When, type World } from "./world.ts";
 
 const asked = new WeakMap<World, string>();
+const gates = new WeakMap<World, Gate>();
+const ANSWER = ["The loss is ", "cross-entropy."];
 
 function commentBox(page: Page): Locator {
 	return commentPanel(page).getByRole("textbox", { name: "Comment" });
@@ -27,6 +36,62 @@ Given("Claude will answer {string}", ({ world }, reply: string) => {
 	};
 });
 
+Given(
+	/^Claude is still answering "(.*)" on today's (\d+)(?:st|nd|rd|th) paper$/,
+	async ({ world, browser }, text: string, n: string) => {
+		const gate = makeGate(1);
+		gates.set(world, gate);
+		world.cloud.anthropicAnswer = { kind: "text", pieces: ANSWER, gate };
+		const page = await pageOf(world, browser, "owner");
+		const paper = nthPaper(world, world.today, Number(n));
+		world.paper = paper;
+		asked.set(world, text);
+		await openCommentBox(page, paper);
+		await commentBox(page).fill(text);
+		await commentPanel(page).getByRole("button", { name: "Save" }).click();
+		await gate.reached;
+		await expect(commentPanel(page)).toContainText(ASK_MESSAGES.answering);
+	},
+);
+
+When(
+	"the owner adds {string} to the same comments",
+	async ({ world, browser }, text: string) => {
+		const page = await pageOf(world, browser, "owner");
+		const panel = commentPanel(page);
+		await panel.getByRole("button", { name: "Reply", exact: true }).click();
+		await commentBox(page).fill(text);
+		const saved = page.waitForResponse((response) =>
+			response.url().endsWith("/api/owner/comments"),
+		);
+		await panel.getByRole("button", { name: "Save" }).click();
+		await saved;
+	},
+);
+
+When("Claude finishes answering", async ({ world }) => {
+	gates.get(world)?.release();
+	await expect
+		.poll(async () => (await storedReplies(world)).length)
+		.toBeGreaterThan(0);
+});
+
+Then(
+	"the paper shows both comments and Claude's reply",
+	async ({ world, browser }) => {
+		const page = await pageOf(world, browser, "owner");
+		const reply = await claudesReply(page, world);
+		await expect(reply).toHaveText(ANSWER.join(""));
+		await expect(
+			commentPanel(page).locator(".comment-thread .comment__text"),
+		).toHaveText([
+			asked.get(world) ?? "",
+			ANSWER.join(""),
+			"See section 3 too.",
+		]);
+	},
+);
+
 When(
 	/^the owner comments "(.*)" on today's (\d+)(?:st|nd|rd|th) paper$/,
 	async ({ world, browser }, text: string, n: string) => {
@@ -35,6 +100,10 @@ When(
 		world.paper = paper;
 		asked.set(world, text);
 		await openCommentBox(page, paper);
+		if (!mentionsClaude(text)) {
+			await saveComment(page, text);
+			return;
+		}
 		const answered = page.waitForResponse((response) =>
 			response.url().endsWith("/api/owner/ask"),
 		);
@@ -118,6 +187,33 @@ async function claudesReply(page: Page, world: World): Promise<Locator> {
 		.filter({ has: page.locator(".comment__claude") })
 		.locator(".comment__text");
 }
+
+async function storedReplies(world: World): Promise<unknown[]> {
+	const db = world.cloud.db;
+	if (db === null) {
+		throw new Error("the Worker has no database");
+	}
+	const answer = await db
+		.prepare("SELECT id FROM comments WHERE author = 'claude'")
+		.all();
+	return answer.results;
+}
+
+Then(
+	"the comment says that Claude is answering",
+	async ({ world, browser }) => {
+		const page = await pageOf(world, browser, "owner");
+		if (world.paper === null) {
+			throw new Error("no comment was made");
+		}
+		await entryOf(page, world.paper).locator(".comment-count").click();
+		await expect(commentPanel(page)).toContainText(ASK_MESSAGES.answering);
+	},
+);
+
+Then("Claude was asked once", async ({ world }) => {
+	expect(world.cloud.anthropicRequests).toHaveLength(1);
+});
 
 Then("Claude's reply shows under the question", async ({ world, browser }) => {
 	const page = await pageOf(world, browser, "owner");
