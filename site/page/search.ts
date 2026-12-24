@@ -1,5 +1,6 @@
 import type { SearchEntry } from "../../shared/site-data-shape.ts";
 import { venueOf } from "../../shared/venue.ts";
+import { entryWord } from "./days.ts";
 import { el } from "./dom.ts";
 import { PHONE_QUERY } from "./phone.ts";
 import {
@@ -291,6 +292,7 @@ export function createSearch(
 	const shownCount = new Text();
 	const totalCount = new Text();
 	const listCount = new Text();
+	const listNoun = new Text();
 	const counts = el("span", null, el("b", null, shownCount), totalCount);
 	const stillLoading = el("span", null, STILL_LOADING);
 	// Same line, so nothing moves
@@ -385,14 +387,15 @@ export function createSearch(
 
 	function drawTally(shown = showing(sentence).size) {
 		shownCount.data = String(shown);
-		totalCount.data = ` of ${deps.entries().length} entries`;
+		const total = deps.entries().length;
+		totalCount.data = ` of ${total} ${entryWord(total)}`;
 		const line = deps.loading() ? stillLoading : counts;
 		if (!line.isConnected) tally.replaceChildren(line);
 		if (sameAsStart()) resetButton.remove();
 		else if (!resetButton.isConnected) tally.append(resetButton);
 		clearTimeout(spoken);
 		spoken = setTimeout(() => {
-			live.textContent = `${shown} ${shown === 1 ? "entry" : "entries"}`;
+			live.textContent = `${shown} ${entryWord(shown)}`;
 		}, COUNT_SPOKEN_AFTER_MS);
 	}
 
@@ -420,6 +423,12 @@ export function createSearch(
 		const subjects = subjectPanel(context());
 		drawWords = subjects.drawWords;
 		return subjects.nodes;
+	}
+
+	function drawListCount() {
+		const found = countWith({});
+		listCount.data = String(found);
+		listNoun.data = ` ${entryWord(found)}`;
 	}
 
 	function drawPanel() {
@@ -453,11 +462,11 @@ export function createSearch(
 				"span",
 				{ class: "search__count" },
 				el("b", null, listCount),
-				" entries",
+				listNoun,
 			),
 			done,
 		);
-		listCount.data = String(countWith({}));
+		drawListCount();
 		panel.replaceChildren(head, ...panelBody(open));
 		if (deps.loading() && (open === "subject" || open === "venue"))
 			head.after(el("p", { class: "search__looking" }, STILL_LOADING));
@@ -620,7 +629,7 @@ export function createSearch(
 	function redrawCounts() {
 		drawTally();
 		if (open === null) return;
-		listCount.data = String(countWith({}));
+		drawListCount();
 		recountChoices(panel);
 		place();
 	}

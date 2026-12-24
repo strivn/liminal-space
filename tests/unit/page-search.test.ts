@@ -922,10 +922,12 @@ test("on a wide window the choices open beside the sidebar, so the sentence and 
 		"search-choices-title",
 	);
 
-	expect(document.querySelector(".search__count b")?.textContent).toBe("5");
+	expect(document.querySelector(".search__count")?.textContent).toBe(
+		"5 entries",
+	);
 	word("Ethics of AI").click();
 	expect(page.panel().hidden).toBe(false);
-	expect(document.querySelector(".search__count b")?.textContent).toBe("1");
+	expect(document.querySelector(".search__count")?.textContent).toBe("1 entry");
 	expect(document.querySelector(".search__sentence")?.textContent).toContain(
 		"about Ethics of AI",
 	);
@@ -1120,7 +1122,7 @@ test("a page whose search file is not the search shape offers no topics, keyword
 	blank("venue").click();
 	expect(labels()).toEqual(["any venue"]);
 	expect(document.querySelectorAll("main article")).toHaveLength(1);
-	expect(tallyText()).toBe("1 of 1 entries");
+	expect(tallyText()).toBe("1 of 1 entry");
 });
 
 function twoDays() {

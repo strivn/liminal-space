@@ -79,6 +79,10 @@ export function itemCount(n: number) {
 	return n + (n === 1 ? " item" : " items");
 }
 
+export function entryWord(n: number) {
+	return n === 1 ? "entry" : "entries";
+}
+
 type HeaderDay = { day: string; warning: string | null };
 export function headerDay(days: Day[], today: string): HeaderDay | null {
 	const newest = days[0];
