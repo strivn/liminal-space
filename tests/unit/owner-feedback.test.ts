@@ -7,7 +7,7 @@ import {
 	type OwnerWorker,
 	startOwnerWorker,
 	workerModule,
-} from "./owner-worker.ts";
+} from "../support/owner-worker.ts";
 
 const ENTRY = "arxiv:2601.00001";
 const DAY = "2026-12-01";

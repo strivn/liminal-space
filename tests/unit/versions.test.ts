@@ -17,8 +17,8 @@ import {
 	startAccess,
 	workerEnv,
 } from "../fixtures/worker-in-node.ts";
-import { closeServers, serve } from "./local-server.ts";
-import { workerModule } from "./owner-worker.ts";
+import { closeServers, serve } from "../support/local-server.ts";
+import { workerModule } from "../support/owner-worker.ts";
 
 type Answer = {
 	status?: number;

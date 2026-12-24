@@ -24,7 +24,7 @@ import {
 } from "vitest";
 import { isArxivId } from "../../shared/arxiv-id.ts";
 import { FIELD_CAPS } from "../../shared/entry-checks.ts";
-import { allowLocal, closeServers, serve } from "./local-server.ts";
+import { allowLocal, closeServers, serve } from "../support/local-server.ts";
 
 const SCRIPT = new URL("../../scripts/scout/arxiv/arxiv.ts", import.meta.url);
 const run = promisify(execFile);

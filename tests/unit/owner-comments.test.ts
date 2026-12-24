@@ -16,7 +16,7 @@ import {
 	startOwnerWorker,
 	startWorkerBefore,
 	workerModule,
-} from "./owner-worker.ts";
+} from "../support/owner-worker.ts";
 
 const MIGRATION_0005 = "0005_thread_highlight.sql";
 

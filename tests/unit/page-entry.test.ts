@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { renderEntry } from "../../site/page/entry.ts";
 import type { Entry } from "../../site/page/types.ts";
-import { ownerEntry } from "./owner-entry.ts";
-import { loadKatex, unloadKatex } from "./page-site.ts";
+import { ownerEntry } from "../support/owner-entry.ts";
+import { loadKatex, unloadKatex } from "../support/page-site.ts";
 
 afterEach(() => {
 	unloadKatex();

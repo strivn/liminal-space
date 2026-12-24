@@ -4,7 +4,7 @@ import {
 	MAX_ID_LENGTH,
 	OWNER_TEXT_CHARS,
 } from "../../shared/owner-protocol.ts";
-import { type BodyProblem, workerModule } from "./owner-worker.ts";
+import { type BodyProblem, workerModule } from "../support/owner-worker.ts";
 
 type Checks = Record<string, (body: unknown) => unknown>;
 type Respond = { BodyProblem: new (message: string) => BodyProblem };

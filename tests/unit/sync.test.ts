@@ -10,7 +10,9 @@ import type * as Sync from "../../scripts/deploy/sync.ts";
 import type { JsonObject } from "../../shared/narrow.ts";
 import { MAX_BODY_BYTES, MAX_ENTRIES } from "../../shared/push-protocol.ts";
 import { migratedDatabase } from "../fixtures/worker-in-node.ts";
-import { closeServers, serve } from "./local-server.ts";
+import { arxivPaper, digestLine } from "../support/entries.ts";
+import { closeServers, serve } from "../support/local-server.ts";
+import { storeEntry, storeStandout } from "../support/seeds.ts";
 
 const SCRIPT = new URL("../../scripts/deploy/sync.ts", import.meta.url);
 const SITE_REQUESTS = new URL(
@@ -22,27 +24,15 @@ const SITE_REQUESTS = new URL(
 process.env.SYNC_RETRY_SECOND_MS = "1";
 afterEach(closeServers);
 
-function paper(n: number, abstractLength?: number): JsonObject {
-	const arxivId = `2610.${String(n).padStart(5, "0")}`;
-	let abstract = "We report what we measured.";
-	if (abstractLength !== undefined) {
-		abstract = abstract.padEnd(abstractLength, " Measured again.");
-	}
-	return {
-		id: `arxiv:${arxivId}`,
-		type: "paper",
+function paper(n: number, abstractLength = 0): JsonObject {
+	return arxivPaper(`2610.${String(n).padStart(5, "0")}`, {
 		title: `Test paper ${n}`,
 		authors: ["Yann LeCun", "Geoffrey Hinton"],
-		published: "2026-10-01",
-		source: "arXiv Machine Learning",
-		url: `https://arxiv.org/abs/${arxivId}`,
-		links: [{ label: "PDF", url: `https://arxiv.org/pdf/${arxivId}` }],
-		abstract: abstract,
-	};
-}
-
-function digestLine(date: string, entries: unknown[]) {
-	return `digest(${JSON.stringify({ date: date, entries: entries })});\n`;
+		abstract: "We report what we measured.".padEnd(
+			abstractLength,
+			" Measured again.",
+		),
+	});
 }
 
 function places(outgoing: Sync.Outgoing[]): string[] {
@@ -244,16 +234,12 @@ test("security: A redirect is never followed and counts as a failed try, so the 
 async function pulledStandouts() {
 	const db = migratedDatabase();
 	for (const [n, marked] of [
-		[1, "'2026-11-20'"],
-		[2, "NULL"],
+		[1, "2026-11-20"],
+		[2, null],
 	] as const) {
-		const id = `arxiv:2610.0000${n}`;
-		db.prepare(
-			"INSERT INTO entries (id, date, seq, json, updated) VALUES (?, '2026-11-01', ?, ?, 'x')",
-		).run(id, n, JSON.stringify(paper(n)));
-		db.prepare(
-			`INSERT INTO standouts (entry_id, date, note) VALUES (?, ${marked}, ?)`,
-		).run(id, `Note on paper ${n}`);
+		const entry = paper(n);
+		storeEntry(db, "2026-11-01", entry);
+		storeStandout(db, String(entry.id), marked, `Note on paper ${n}`);
 	}
 	const base = await serve((incoming, out) => {
 		const chunks: Buffer[] = [];

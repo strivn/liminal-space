@@ -4,30 +4,20 @@ process.env.TZ = "Asia/Jakarta";
 
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { expect, test, vi } from "vitest";
 import {
 	type FakeSite,
 	openPage,
+	ownerState,
 	paperEntry,
-	releasePage,
+	settle,
 	siteOf,
 	texts,
-} from "./page-site.ts";
+	usePage,
+} from "../support/page-site.ts";
 
-beforeEach(() => {
-	vi.useFakeTimers({ toFake: ["Date"] });
-	// Sunday 23:20 in Jakarta
-	vi.setSystemTime(new Date("2026-09-27T16:20:00Z"));
-});
-
-afterEach(() => {
-	releasePage();
-	vi.useRealTimers();
-	vi.unstubAllGlobals();
-	vi.restoreAllMocks();
-	history.replaceState(null, "", "/");
-	document.body.replaceChildren();
-});
+// Sunday 23:20 in Jakarta
+usePage("2026-09-27T16:20:00Z");
 
 const ID = "arxiv:2609.00001";
 
@@ -59,18 +49,11 @@ async function ownerWith(takeaways: Record<string, Saved[]> = {}, papers = 1) {
 		paperEntry(`2609.0000${i + 1}`, `Paper ${i + 1}`),
 	);
 	const site = siteOf([{ date: "2026-09-27", entries: entries }]);
-	site.owner = {
-		read: {},
-		tags: {},
-		comments: {},
-		feedback: {},
-		takeaways: takeaways,
-	};
+	site.owner = ownerState({ takeaways: takeaways });
 	await openPage(site, { owner: true });
 	return site;
 }
 
-const settle = () => new Promise((done) => setTimeout(done, 0));
 const button = (id = ID) => {
 	const found = document
 		.getElementById(id)
@@ -346,15 +329,11 @@ test("an edit the site refuses keeps its new words and its Not saved warning whe
 test("a takeaway saved in a chat shows, with its count, when the page comes back into view", async () => {
 	const site = await ownerWith();
 	expect(button().getAttribute("aria-label")).toBe("Takeaway");
-	site.owner = {
-		read: {},
-		tags: {},
-		comments: {},
-		feedback: {},
+	site.owner = ownerState({
 		takeaways: {
 			[ID]: [takeaway("k9", "From a chat", "2026-09-27T16:00:00.000Z")],
 		},
-	};
+	});
 	document.dispatchEvent(new Event("visibilitychange"));
 	await vi.waitFor(() =>
 		expect(button().getAttribute("aria-label")).toBe("Takeaway (1)"),
@@ -374,16 +353,12 @@ test("a state read while a delete is being sent doesn't bring the takeaway back"
 		.find((one) => one.textContent === "Delete")
 		?.click();
 	const other = "arxiv:2609.00002";
-	site.owner = {
-		read: {},
-		tags: {},
-		comments: {},
-		feedback: {},
+	site.owner = ownerState({
 		takeaways: {
 			[ID]: [kept],
 			[other]: [takeaway("k9", "From a chat", "2026-09-27T16:00:00.000Z")],
 		},
-	};
+	});
 	document.dispatchEvent(new Event("visibilitychange"));
 	await vi.waitFor(() =>
 		expect(button(other).getAttribute("aria-label")).toBe("Takeaway (1)"),
@@ -399,17 +374,13 @@ test("privacy: a visitor sees no takeaway and no Takeaway button", async () => {
 	const site = siteOf([
 		{ date: "2026-09-27", entries: [paperEntry("2609.00001", "Paper 1")] },
 	]);
-	site.owner = {
-		read: {},
-		tags: {},
-		comments: {},
-		feedback: {},
+	site.owner = ownerState({
 		takeaways: {
 			[ID]: [
 				takeaway("a", "Monitorability is fragile", "2026-09-27T16:00:00.000Z"),
 			],
 		},
-	};
+	});
 	await openPage(site);
 	expect(document.querySelector("button.takeaway")).toBeNull();
 	expect(

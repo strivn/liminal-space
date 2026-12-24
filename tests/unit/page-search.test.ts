@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, expect, test, vi } from "vitest";
+import { expect, test, vi } from "vitest";
 import type { SearchEntry } from "../../shared/site-data-shape.ts";
 import { PHONE_QUERY } from "../../site/page/phone.ts";
 import {
@@ -13,10 +13,13 @@ import {
 import {
 	newsEntry,
 	openPage,
+	ownerState,
 	paperEntry,
 	releasePage,
+	settle,
 	siteOf,
-} from "./page-site.ts";
+	usePage,
+} from "../support/page-site.ts";
 
 const TODAY = "2026-11-26";
 const WIDE_QUERY = "(min-width: 1080px)";
@@ -29,14 +32,7 @@ const unmarked: EntryMarks = {
 	highlighted: false,
 };
 
-afterEach(() => {
-	releasePage();
-	vi.useRealTimers();
-	vi.unstubAllGlobals();
-	vi.restoreAllMocks();
-	history.replaceState(null, "", "/");
-	document.body.replaceChildren();
-});
+usePage(null);
 
 function entry(fields: Partial<SearchEntry> & { id: string }): SearchEntry {
 	return {
@@ -503,7 +499,6 @@ const looking = () => {
 	if (found === null) throw new Error("no looking note");
 	return found;
 };
-const settle = () => new Promise((done) => setTimeout(done, 0));
 
 test("a picked choice shows checked and Search says it is still looking while older months load", () => {
 	const held = heldLoads();
@@ -705,13 +700,7 @@ async function openOwnerPage(entries: ReturnType<typeof paperEntry>[]) {
 	vi.useFakeTimers({ toFake: ["Date"] });
 	vi.setSystemTime(new Date("2026-09-27T05:00:00Z"));
 	const site = siteOf([{ date: "2026-09-27", entries: entries }]);
-	site.owner = {
-		read: {},
-		tags: {},
-		comments: {},
-		feedback: {},
-		takeaways: {},
-	};
+	site.owner = ownerState();
 	await openPage(site, { owner: true });
 }
 const openalex = (topic: string, keywords: string[] = []) => ({

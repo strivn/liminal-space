@@ -1,37 +1,26 @@
 // @vitest-environment jsdom
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { expect, test, vi } from "vitest";
 import { feedViewOf, openingView } from "../../site/page/selected.ts";
 import {
 	listedTitles as contentsTitles,
 	type FakeSite,
 	newsEntry,
 	openPage,
+	ownerState,
 	paperEntry,
 	releasePage,
+	settle,
 	shownTitles,
 	siteOf,
 	texts,
-} from "./page-site.ts";
+	usePage,
+} from "../support/page-site.ts";
 
-beforeEach(() => {
-	vi.useFakeTimers({ toFake: ["Date"] });
-	// Sunday noon in Jakarta
-	vi.setSystemTime(new Date("2026-09-27T05:00:00Z"));
-});
-
-afterEach(() => {
-	releasePage();
-	vi.useRealTimers();
-	vi.unstubAllGlobals();
-	vi.restoreAllMocks();
-	history.replaceState(null, "", "/");
-	document.body.replaceChildren();
-});
+usePage();
 
 const TODAY = "2026-09-27";
-const settle = () => new Promise((done) => setTimeout(done, 0));
 
 type Entry = ReturnType<typeof paperEntry>;
 
@@ -69,14 +58,7 @@ function ownerMarks(
 	const standouts: Record<string, { date: string | null; note: string }> = {};
 	for (const [id, mark] of Object.entries(marks))
 		standouts[id] = { date: mark.date, note: mark.note ?? "" };
-	site.owner = {
-		read: {},
-		tags: {},
-		comments: {},
-		feedback: {},
-		takeaways: {},
-		standouts: standouts,
-	};
+	site.owner = ownerState({ standouts: standouts });
 }
 
 const selectedView = () => {

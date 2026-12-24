@@ -7,7 +7,7 @@ import {
 	startAccess,
 	workerEnv,
 } from "../fixtures/worker-in-node.ts";
-import { workerModule } from "./owner-worker.ts";
+import { workerModule } from "../support/owner-worker.ts";
 
 type Log = {
 	method: string;

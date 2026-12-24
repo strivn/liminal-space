@@ -1,33 +1,21 @@
 // @vitest-environment jsdom
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { expect, test } from "vitest";
 import {
 	type FakeSite,
 	openPage,
+	ownerState,
 	paperEntry,
-	releasePage,
+	settle,
 	siteOf,
-} from "./page-site.ts";
+	usePage,
+} from "../support/page-site.ts";
 
 const TODAY = "2026-09-27";
 const ABSTRACT = "Models decouple compute from storage in practice";
 
-beforeEach(() => {
-	vi.useFakeTimers({ toFake: ["Date"] });
-	vi.setSystemTime(new Date("2026-09-27T05:00:00Z"));
-});
-
-afterEach(() => {
-	releasePage();
-	vi.useRealTimers();
-	vi.unstubAllGlobals();
-	vi.restoreAllMocks();
-	history.replaceState(null, "", "/");
-	document.body.replaceChildren();
-});
-
-const settle = () => new Promise((done) => setTimeout(done, 0));
+usePage();
 
 function siteWithPaper(): FakeSite {
 	return siteOf([
@@ -40,14 +28,7 @@ function siteWithPaper(): FakeSite {
 
 function ownerSite(): FakeSite {
 	const site = siteWithPaper();
-	site.owner = {
-		read: {},
-		tags: {},
-		comments: {},
-		feedback: {},
-		takeaways: {},
-		standouts: {},
-	};
+	site.owner = ownerState({ standouts: {} });
 	site.files["api/owner/logs"] = { logs: [] };
 	return site;
 }

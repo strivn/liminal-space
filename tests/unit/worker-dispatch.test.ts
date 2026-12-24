@@ -23,7 +23,7 @@ import {
 	syncClaims,
 } from "../support/cloud.ts";
 import { ownerToken } from "../support/owner.ts";
-import { workerModule } from "./owner-worker.ts";
+import { workerModule } from "../support/owner-worker.ts";
 
 type Log = {
 	method: string;

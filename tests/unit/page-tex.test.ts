@@ -11,7 +11,7 @@ import { renderEntry } from "../../site/page/entry.ts";
 import { literalPieces, proseNodes } from "../../site/page/text.ts";
 import { linkAddresses, typeset } from "../../site/page/typeset.ts";
 import { expectLinearReading } from "../support/growth.ts";
-import { loadKatex, unloadKatex } from "./page-site.ts";
+import { loadKatex, unloadKatex } from "../support/page-site.ts";
 
 const consoleCalls: unknown[][] = [];
 
