@@ -945,3 +945,17 @@ test("A mark from another year shows its year", async () => {
 		"30 Dec 2025",
 	]);
 });
+
+test("after a topic is pressed, the focus is on that topic's new button", async () => {
+	const site = siteOf([
+		{ date: TODAY, entries: [alignmentA, paperEntry("2609.00009", "P9")] },
+	]);
+	ownerMarks(site, { [alignmentA.id]: { date: TODAY, note: "" } });
+	await openPage(site, { owner: true, hash: "#selected" });
+	await settle();
+	const pressed = label("Alignment");
+	pressed.focus();
+	pressed.click();
+	expect(pressed.isConnected).toBe(false);
+	expect(document.activeElement).toBe(label("Alignment"));
+});

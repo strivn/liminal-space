@@ -247,7 +247,7 @@ export function createSelectedView(
 		shown = newestMarkFirst(papers);
 		const labels = topicLabels(shown);
 		if (!labels.some((one) => one.label === picked)) picked = null;
-		const buttons = labels.map((one) => {
+		const buttons = labels.map((one, position) => {
 			const button = el(
 				"button",
 				{
@@ -261,6 +261,8 @@ export function createSelectedView(
 			button.addEventListener("click", () => {
 				picked = one.label === picked ? null : one.label;
 				draw(shown, retry);
+				// The redraw replaced the button
+				root.querySelectorAll<HTMLElement>(".labels button")[position]?.focus();
 			});
 			return button;
 		});

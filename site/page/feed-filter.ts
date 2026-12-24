@@ -126,10 +126,12 @@ export function createFeedFilter(layout: FilterLayout, wayOut: WayOut) {
 				atStartNow ? "Show any time" : "Reset",
 			);
 			// Reset changes nothing at start
-			button.addEventListener(
-				"click",
-				atStartNow ? wayOut.anyTime : wayOut.reset,
-			);
+			const act = atStartNow ? wayOut.anyTime : wayOut.reset;
+			button.addEventListener("click", () => {
+				act();
+				// A new button, else the list
+				(emptyNote?.querySelector("button") ?? layout.main).focus();
+			});
 			emptyNote = el(
 				"p",
 				{ class: "empty search__empty" },
