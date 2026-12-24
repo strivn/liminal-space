@@ -4,6 +4,7 @@ import { dayLabel, itemCount, shortDayLabel } from "./days.ts";
 import { el, targetElement } from "./dom.ts";
 import { iconSvg, menuIcon, withIcon } from "./icons.ts";
 import { hrefId, type OlderDay, olderDayIds } from "./older-day.ts";
+import { isEntryAddress } from "./selected.ts";
 import { contentsGroups } from "./text.ts";
 import type { Day, Entry } from "./types.ts";
 import { typeset } from "./typeset.ts";
@@ -376,7 +377,8 @@ export function startReloadAtTop() {
 	window.addEventListener("pagehide", () => {
 		history.scrollRestoration = "auto";
 	});
-	if (location.hash)
+	// A view's name stays
+	if (isEntryAddress(location.hash))
 		history.replaceState(null, "", location.pathname + location.search);
 	// Chrome restores before DOMContentLoaded
 	document.addEventListener("DOMContentLoaded", () => window.scrollTo(0, 0), {

@@ -50,6 +50,7 @@ import { createFeedFilter } from "./feed-filter.ts";
 import { createFeedbackBoard } from "./feedback-board.ts";
 import { refreshIcon } from "./icons.ts";
 import { createMonths, skippedWarning } from "./months.ts";
+import { holdNewDay, loadNewDayOnReturn, newestDayOf } from "./new-day.ts";
 import {
 	listenForThreadRequests,
 	notificationButton,
@@ -63,6 +64,7 @@ import {
 	askBeforeLeaving,
 	createSender,
 	createStateRefresh,
+	holdsUnsavedText,
 	loadOwnerState,
 	OWNER_API,
 	notice as ownerNotice,
@@ -788,18 +790,33 @@ function render(
 		openComments: board.openComments,
 	});
 	permalinks.start();
+	const isBusy = () =>
+		holdsUnsavedText() ||
+		board.answering() ||
+		// Any writing box open
+		document.querySelector(".comment-editor") !== null;
 	if (owner !== null) {
 		refreshOnReturn(refreshState);
+		const indexed = new Set(
+			marked.index.days.flatMap((day) => day.entries.map((entry) => entry.id)),
+		);
 		const openReplied = async (entryId: string) => {
 			try {
 				await refreshState();
 			} catch (error) {
 				console.error("The saved state not shown:", error);
 			}
-			permalinks.openThread(entryId);
+			if (indexed.has(entryId)) permalinks.openThread(entryId);
+			else if (isBusy())
+				ownerNotice("Claude replied on a newer paper. Reload to see it.");
+			else permalinks.loadThread(entryId);
 		};
-		onThreadRequest((entryId) => void openReplied(entryId));
+		onThreadRequest((entryId) => {
+			holdNewDay();
+			void openReplied(entryId);
+		});
 	}
+	loadNewDayOnReturn(newestDayOf(marked.index), isBusy);
 	startStudy(main, wordsFiles, readSiteFile);
 	redraw();
 	startReadingPlace(main, setRefresh);

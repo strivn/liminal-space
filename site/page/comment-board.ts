@@ -82,6 +82,7 @@ export type CommentBoard = {
 	drawIn: (container: Element) => void;
 	replace: (fresh: AllComments) => void;
 	holdsUnsaved: () => boolean;
+	answering: () => boolean;
 	threadsOf: (entryId: string) => Thread[];
 	sheet: HTMLDialogElement;
 	sheetHandle: HTMLElement;
@@ -151,7 +152,7 @@ export function createCommentBoard(
 		views: () => store.views.values(),
 		articleOf: articleOf,
 	});
-	const { askAbout, askOf, fillAsk, settle, watch } = createAsks({
+	const { answering, askAbout, askOf, fillAsk, settle, watch } = createAsks({
 		store: store,
 		drawEntry: drawEntry,
 		unsaved: unsaved,
@@ -889,6 +890,7 @@ export function createCommentBoard(
 		drawIn: drawIn,
 		replace: replace,
 		holdsUnsaved: holdsUnsaved,
+		answering: answering,
 		threadsOf: (entryId) => usableThreads(store.memory[entryId]),
 		sheet: panel.dialog,
 		sheetHandle: panel.handle,

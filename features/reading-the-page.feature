@@ -116,7 +116,7 @@ Feature: Reading the page
     Then the page says "Not saved"
     And the note's box still reads "Strong baseline."
 
-  @skip @owner
+  @owner
   Scenario: A page left open overnight shows the new day's papers, but not while a comment is being written
     Given the owner's page has been open since yesterday
     And today's papers were published this morning

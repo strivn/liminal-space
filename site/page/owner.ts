@@ -191,7 +191,7 @@ export function createStateRefresh(
 
 let unsavedChecks: (() => boolean)[] = [];
 let leaving = false;
-const holdsUnsavedText = () => unsavedChecks.some((check) => check());
+export const holdsUnsavedText = () => unsavedChecks.some((check) => check());
 
 export function askBeforeLeaving(holdsUnsaved: (() => boolean)[]): void {
 	unsavedChecks = holdsUnsaved;
