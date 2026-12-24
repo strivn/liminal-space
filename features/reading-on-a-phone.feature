@@ -73,7 +73,6 @@ Feature: Reading on a phone
     And reloads the page
     Then the paper shows the comment "Check the baseline."
 
-  @skip
   Scenario: After the digests couldn't load, Refresh loads them
     Given the digests can't load
     When the owner opens their page

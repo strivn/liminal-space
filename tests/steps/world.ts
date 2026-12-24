@@ -89,6 +89,7 @@ export type World = {
 	signedOutRequests: Set<string>;
 	// Owner routes that cannot save
 	brokenSaves: Set<string>;
+	digestsDown: boolean;
 	// null for the project's own
 	windowWidth: number | null;
 	windowHeight: number;
@@ -304,6 +305,11 @@ async function contextFor(
 			await route.fulfill({ status: 500 });
 			return;
 		}
+		if (world.digestsDown && url.pathname.endsWith("/data/index.json")) {
+			world.signedOutRequests.add(request.url());
+			await route.fulfill({ status: 500 });
+			return;
+		}
 		const address = world.cloud.workerUrl + url.pathname + url.search;
 		const body = request.postDataBuffer();
 		const answer = await harness.fetch(
@@ -365,7 +371,7 @@ export async function openPage(
 		response?.headers()["content-security-policy"],
 		"the page's Content-Security-Policy",
 	).toContain("default-src 'none'");
-	if (opening !== "own")
+	if (opening !== "own" && !world.digestsDown)
 		await expect(page.locator("article.entry:visible").first()).toBeVisible();
 	world.pages.set(reader, page);
 	return page;
@@ -418,6 +424,7 @@ export const test = base.extend<{ world: World }>({
 			ownerSignedIn: true,
 			signedOutRequests: new Set(),
 			brokenSaves: new Set(),
+			digestsDown: false,
 			windowWidth: null,
 			windowHeight: viewport.height,
 			requested: [],
