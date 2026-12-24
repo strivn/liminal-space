@@ -37,22 +37,29 @@ The daily run, in the order `scout.yml` runs it:
    after the session. It packs `site/digests.js`, `site/study.jsonl`, their pulled copies, `.cache/` and
    `.scout-logs/` (regular files only) into one tar file, encrypts it for a key only `publish` holds, and uploads it as an
    artifact.
-6. The job `publish` runs on a fresh checkout and is the only one holding the sync, Semantic Scholar and study secrets.
-   It decrypts the tar file, unpacks it into a temporary folder, refuses it if it holds anything but files and folders, and copies
-   only those paths into place. `study.ts` studies the day's Chinese entries and `camera-ready.ts`
+6. The job `publish` runs on a fresh checkout and is the only one of the day's run that holds the Semantic Scholar and
+   study secrets. It and, on Mondays, `older` are the only ones that hold the sync secrets. It decrypts the tar file,
+   unpacks it into a temporary folder, refuses it if it holds anything but files and folders, and copies only those paths
+   into place. `study.ts` studies the day's Chinese entries and `camera-ready.ts`
    links each of today's papers, venue or not, to its published version in the proceedings files of `interests.md`
-   (a match needs the normalised title and the first author's surname; on Mondays every paper with a venue and none
-   yet is checked too). `versions.ts` adds the published PDF and the preprint of today's papers (every paper that lacks
-   them on Mondays), newest first, and stops starting papers after 30 minutes. `abstracts.ts` then adds an abstract to the DOI papers of the last 7 days that
-   lack one, from the publisher's page, else the arXiv preprint, else Semantic Scholar. `topics.ts` adds OpenAlex's topics and keywords to the papers of the last 30 days (every
-   paper on Mondays). Then `sync.ts push` sends the new lines to D1, `push-study` the studies, `.cache/` is saved
-   (after a session that succeeded), `sync.ts log` sends the scout's log, and the artifact is deleted, since anyone
-   signed in to GitHub can download a public repository's artifacts. `add.yml` runs `versions.ts`, `abstracts.ts` and `topics.ts` on the papers a connector
-   request added, before its push.
-7. After a push was tried, a last job calls `deploy.yml`, which applies the D1 migrations (before the pull, so a table a migration adds can be
-   read at once), runs `sync.ts pull` and `build-site.ts`, and deploys the page. The pull also writes the marked papers
-   (`digests.standouts.json`, beside `digests.js`), which the build publishes with their notes as `data/selected.json`;
-   marks and notes reach the public page with the next deploy.
+   (a match needs the normalised title and the first author's surname). `versions.ts` adds the published PDF and the
+   preprint of today's papers, newest first, and stops starting papers after 30 minutes. `abstracts.ts` then adds an
+   abstract to the DOI papers of the last 7 days that lack one, from the publisher's page, else the arXiv preprint, else
+   Semantic Scholar. `topics.ts` adds OpenAlex's topics and keywords to the papers of the last 30 days. Then
+   `sync.ts push` sends the new lines to D1, `push-study` the studies, `.cache/` is saved (after a session that
+   succeeded), `sync.ts log` sends the scout's log, and the artifact is deleted, since anyone signed in to GitHub can
+   download a public repository's artifacts. `add.yml` runs `versions.ts`, `abstracts.ts` and `topics.ts` on the papers
+   a connector request added, before its push.
+7. After a push was tried, the job `deploy` calls `deploy.yml`, which applies the D1 migrations (before the pull, so a
+   table a migration adds can be read at once), runs `sync.ts pull` and `build-site.ts`, and deploys the page. The pull
+   also writes the marked papers (`digests.standouts.json`, beside `digests.js`), which the build publishes with their
+   notes as `data/selected.json`; marks and notes reach the public page with the next deploy.
+8. On Mondays, the job `older` then looks up every older paper: `sync.ts pull` reads the site's public files,
+   `camera-ready.ts --all` checks every paper with a venue and no published version, `versions.ts --all` every paper
+   that lacks a version (30 minutes at most), `topics.ts --all` every paper without topics, and `sync.ts push` sends
+   what they found. It runs on a fresh checkout with the sync secrets alone, and saves `.cache/` again after a session
+   that succeeded. If it pushed, `redeploy` calls `deploy.yml` once more. A failed `older` job leaves the run green and
+   says so in the job summary; the day's papers are already published.
 
 ## Commands
 
