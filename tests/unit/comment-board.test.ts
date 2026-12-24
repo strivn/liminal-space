@@ -131,7 +131,16 @@ type Page = {
 	moveTo: (screen: Screen) => void;
 };
 
-const comment = (id: string, text: string) => ({
+const comment = (
+	id: string,
+	text: string,
+): {
+	id: string;
+	text: string;
+	created: string;
+	edited: null;
+	author?: string;
+} => ({
 	id: id,
 	text: text,
 	created: "2026-09-27T16:20:00.000Z",
@@ -1623,7 +1632,7 @@ describe("folded threads", () => {
 			wholeThread(
 				"t1",
 				comment("c1", "@Claude what is the loss?"),
-				comment("c2", "The sum of the errors."),
+				{ ...comment("c2", "The sum of the errors."), author: "claude" },
 				comment("c3", "And the baseline?"),
 				comment("c4", "It is in table 2."),
 			),

@@ -38,6 +38,8 @@ export function createStandoutBoard(
 	const listeners: (() => void)[] = [];
 	// Unsaved notes, by entry
 	const warnings = new Map<string, string>();
+	// Unsaved notes of unmarked entries
+	const shelved = new Map<string, { note: string; warning: string }>();
 	let saving = 0;
 	// Entries this page has drawn
 	const drawn = new Map<string, Entry>();
@@ -63,8 +65,9 @@ export function createStandoutBoard(
 	function press(id: string) {
 		const current = marks[id];
 		const today = jakartaToday(new Date());
-		const note = current?.note ?? "";
 		const date = current?.date ? null : today;
+		const kept = date === null ? undefined : shelved.get(id);
+		const note = kept?.note ?? current?.note ?? "";
 		marks[id] = { date: date, note: note };
 		sendOrRollBack(
 			sender,
@@ -73,7 +76,24 @@ export function createStandoutBoard(
 			{ id: id, marked: date !== null, date: today },
 			{
 				stored: () => {
-					siteMarks[id] = { date: date, note: note };
+					const warning = warnings.get(id);
+					const unsaved = warning !== undefined || kept !== undefined;
+					siteMarks[id] = {
+						date: date,
+						note: unsaved ? (siteMarks[id]?.note ?? "") : note,
+					};
+					if (sender.pending("standouts", id)) return;
+					if (date === null && warning !== undefined) {
+						shelved.set(id, { note: note, warning: warning });
+						warnings.delete(id);
+						if (warnings.size === 0) withdraw(`Not saved: ${UNREACHABLE}`);
+						changed();
+					}
+					if (date !== null && kept !== undefined) {
+						shelved.delete(id);
+						warnings.set(id, kept.warning);
+						changed();
+					}
 				},
 				superseded: () => sender.pending("standouts", id),
 				rollBack: () => rollBackMark(id),
@@ -89,6 +109,7 @@ export function createStandoutBoard(
 		if (current === undefined || current.date === null) return;
 		if (current.note === note && !warnings.has(id)) return;
 		current.note = note;
+		shelved.delete(id);
 		saving += 1;
 		sender
 			.send("standouts", id, { id: id, note: note })

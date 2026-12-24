@@ -499,6 +499,56 @@ test("an unsaved note survives a refused unmark and marking the paper again", as
 	expect(noteWarnings()).toHaveLength(1);
 });
 
+test("unmarking a paper whose note is unsaved leaves nothing unsaved, and marking it again brings the note back", async () => {
+	const site = await refusedNote(alignmentA);
+	const mark = document
+		.getElementById(alignmentA.id)
+		?.querySelector<HTMLButtonElement>("button[aria-label='Select']");
+	if (!mark) throw new Error("no mark button");
+	delete site.statuses["api/owner/standouts"];
+	mark.click();
+	await vi.waitFor(() => expect(leaving()).toBe(false));
+	ownerMarks(site, { [alignmentA.id]: { date: null, note: "Old" } });
+	document.dispatchEvent(new Event("visibilitychange"));
+	await settle();
+	mark.click();
+	await vi.waitFor(() => expect(noteWarnings()).toHaveLength(1));
+	expect(noteBox().value).toBe("New");
+	expect(leaving()).toBe(true);
+});
+
+test("a note written while the paper is marked again replaces the one set aside", async () => {
+	const site = await refusedNote(alignmentA);
+	const mark = document
+		.getElementById(alignmentA.id)
+		?.querySelector<HTMLButtonElement>("button[aria-label='Select']");
+	if (!mark) throw new Error("no mark button");
+	delete site.statuses["api/owner/standouts"];
+	mark.click();
+	await vi.waitFor(() => expect(leaving()).toBe(false));
+	let answer = () => {};
+	site.holds["api/owner/standouts"] = new Promise<void>((done) => {
+		answer = done;
+	});
+	mark.click();
+	writeNote("Newer");
+	answer();
+	await vi.waitFor(() =>
+		expect(site.posts.at(-1)?.body).toEqual({
+			id: alignmentA.id,
+			note: "Newer",
+		}),
+	);
+	await settle();
+	mark.click();
+	await settle();
+	mark.click();
+	await settle();
+	expect(noteBox().value).toBe("Newer");
+	expect(noteWarnings()).toEqual([]);
+	expect(leaving()).toBe(false);
+});
+
 test("a note refused because the sign-in ended offers Reload on its card", async () => {
 	const site = siteOf([{ date: TODAY, entries: [alignmentA] }]);
 	ownerMarks(site, { [alignmentA.id]: { date: "2026-09-20" } });

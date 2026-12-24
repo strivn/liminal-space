@@ -357,6 +357,25 @@ describe("who can ask", () => {
 		assert.equal((await storedComments("fresh")).length, 2);
 	});
 
+	test("a question followed by the owner's own comment is still answered, under the question", async () => {
+		standIn({ kind: "text", pieces: ["It transfers."], gate: null });
+		await seedThread(worker.db, "followed", [
+			{ id: "f1", text: QUESTION, author: "owner" },
+			{ id: "f2", text: "an aside of mine", author: "owner" },
+		]);
+		assert.equal((await ask("followed")).status, 200);
+		const question = questionText(sentBody());
+		assert.ok(!question.includes("an aside of mine"), question);
+		const state = await readSiteState(worker.cloud);
+		const thread = (state.comments[ENTRY] || []).find(
+			(one) => one.id === "followed",
+		);
+		assert.deepEqual(
+			thread?.comments.map((each) => each.text),
+			[QUESTION, "It transfers.", "an aside of mine"],
+		);
+	});
+
 	test("security: the owner's comments route refuses a comment that names an author, so it can't save one as Claude's", async () => {
 		for (const author of ["claude", "owner"]) {
 			const answer = await postToSite(worker.cloud, COMMENTS_PATH, {

@@ -132,6 +132,7 @@ function serve(site: FakeSite) {
 			const clean = path.replace(/^\.\.\//, "");
 			if (init?.method === "POST") {
 				site.posts.push({ path: clean, body: JSON.parse(init.body ?? "null") });
+				await site.holds[clean];
 				return new Response("{}", { status: site.statuses[clean] ?? 200 });
 			}
 			site.requested.push(clean);
