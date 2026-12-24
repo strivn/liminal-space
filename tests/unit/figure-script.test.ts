@@ -4,7 +4,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
 import { afterAll, afterEach, test } from "vitest";
 import { FIELD_CAPS } from "../../shared/entry-checks.ts";
-import { closeServers, serve } from "./local-server.ts";
+import { closeServers, serve } from "../support/local-server.ts";
 import {
 	digestText,
 	entriesOfLine,
@@ -12,7 +12,7 @@ import {
 	runScript,
 	scriptPath,
 	tempFolder,
-} from "./run-script.ts";
+} from "../support/run-script.ts";
 
 const FIGURE = scriptPath("scout/arxiv/figure.ts");
 

@@ -18,7 +18,7 @@ import {
 	siteOf,
 	texts,
 	unloadKatex,
-} from "./page-site.ts";
+} from "../support/page-site.ts";
 
 beforeEach(() => {
 	vi.useFakeTimers({ toFake: ["Date"] });

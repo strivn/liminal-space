@@ -13,7 +13,7 @@ import {
 	shownTitles,
 	siteOf,
 	texts,
-} from "./page-site.ts";
+} from "../support/page-site.ts";
 
 beforeEach(() => {
 	vi.useFakeTimers({ toFake: ["Date"] });

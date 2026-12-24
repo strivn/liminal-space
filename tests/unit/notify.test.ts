@@ -32,7 +32,7 @@ import {
 	emptyComments,
 	type OwnerWorker,
 	startOwnerWorker,
-} from "./owner-worker.ts";
+} from "../support/owner-worker.ts";
 
 const PUSH_ROUTE = "/liminal-space/api/owner/push";
 const REMOVE_ROUTE = `${PUSH_ROUTE}/off`;

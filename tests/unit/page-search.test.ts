@@ -16,7 +16,7 @@ import {
 	paperEntry,
 	releasePage,
 	siteOf,
-} from "./page-site.ts";
+} from "../support/page-site.ts";
 
 const TODAY = "2026-11-26";
 const WIDE_QUERY = "(min-width: 1080px)";

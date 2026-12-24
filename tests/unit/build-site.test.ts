@@ -14,7 +14,7 @@ import {
 import { FIELD_CAPS } from "../../shared/entry-checks.ts";
 import { readSearchFile } from "../../site/page/data.ts";
 import { startCloud, startWorker, stopCloud } from "../support/cloud.ts";
-import { closeServers, serve } from "./local-server.ts";
+import { closeServers, serve } from "../support/local-server.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const SCRIPT = path.join(ROOT, "scripts", "deploy", "build-site.ts");

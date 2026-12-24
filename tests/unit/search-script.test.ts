@@ -8,16 +8,21 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeEach, test } from "vitest";
-import { closeServers } from "./local-server.ts";
+import { closeServers } from "../support/local-server.ts";
 import {
 	digestText,
 	removeTempFolders,
 	runScript,
 	scriptPath,
 	tempFolder,
-} from "./run-script.ts";
-import type { ArxivPaper, StandIns } from "./search-stand-ins.ts";
-import { newsItem, pageOf, rss, startStandIns } from "./search-stand-ins.ts";
+} from "../support/run-script.ts";
+import type { ArxivPaper, StandIns } from "../support/search-stand-ins.ts";
+import {
+	newsItem,
+	pageOf,
+	rss,
+	startStandIns,
+} from "../support/search-stand-ins.ts";
 
 const SEARCH = scriptPath("scout/search.ts");
 const TODAY = "2026-10-12";

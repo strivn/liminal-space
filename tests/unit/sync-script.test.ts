@@ -15,7 +15,7 @@ import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { MAX_LOG_BYTES } from "../../shared/log-protocol.ts";
 import type { PushResult } from "../../shared/push-protocol.ts";
-import { allowLocal, closeServers, serve } from "./local-server.ts";
+import { allowLocal, closeServers, serve } from "../support/local-server.ts";
 
 const SCRIPT = new URL("../../scripts/deploy/sync.ts", import.meta.url);
 const run = promisify(execFile);

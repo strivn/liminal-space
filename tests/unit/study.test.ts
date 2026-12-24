@@ -20,14 +20,14 @@ import type {
 	StudyPiece,
 	StudyWord,
 } from "../../shared/study-protocol.ts";
-import { closeServers, serve } from "./local-server.ts";
+import { closeServers, serve } from "../support/local-server.ts";
 import {
 	digestText,
 	removeTempFolders,
 	runScript,
 	scriptPath,
 	tempFolder,
-} from "./run-script.ts";
+} from "../support/run-script.ts";
 
 const SDK_STAND_IN = join(import.meta.dirname, "../fixtures/study-sdk.ts");
 const THIRTY_A = "a".repeat(30);

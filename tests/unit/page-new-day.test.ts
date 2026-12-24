@@ -6,7 +6,7 @@ import {
 	paperEntry,
 	releasePage,
 	siteOf,
-} from "./page-site.ts";
+} from "../support/page-site.ts";
 
 const TODAY = "2026-09-27";
 const NEXT = "2026-09-28";

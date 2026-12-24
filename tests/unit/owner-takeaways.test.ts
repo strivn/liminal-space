@@ -18,7 +18,7 @@ import {
 	type OwnerWorker,
 	startOwnerWorker,
 	workerModule,
-} from "./owner-worker.ts";
+} from "../support/owner-worker.ts";
 
 const ENTRY = "arxiv:2610.00001";
 const OTHER = "arxiv:2610.00002";

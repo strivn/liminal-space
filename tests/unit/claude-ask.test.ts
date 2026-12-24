@@ -34,7 +34,7 @@ import {
 	type OwnerWorker,
 	startOwnerWorker,
 	startWorkerBefore,
-} from "./owner-worker.ts";
+} from "../support/owner-worker.ts";
 
 const ROOT = path.join(import.meta.dirname, "..", "..");
 const run = promisify(execFile);

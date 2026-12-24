@@ -10,7 +10,7 @@ import type * as Sync from "../../scripts/deploy/sync.ts";
 import type { JsonObject } from "../../shared/narrow.ts";
 import { MAX_BODY_BYTES, MAX_ENTRIES } from "../../shared/push-protocol.ts";
 import { migratedDatabase } from "../fixtures/worker-in-node.ts";
-import { closeServers, serve } from "./local-server.ts";
+import { closeServers, serve } from "../support/local-server.ts";
 
 const SCRIPT = new URL("../../scripts/deploy/sync.ts", import.meta.url);
 const SITE_REQUESTS = new URL(

@@ -6,7 +6,7 @@ import {
 	paperEntry,
 	releasePage,
 	siteOf,
-} from "./page-site.ts";
+} from "../support/page-site.ts";
 
 beforeEach(() => {
 	vi.useFakeTimers({ toFake: ["Date"] });

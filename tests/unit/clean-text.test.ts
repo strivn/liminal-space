@@ -12,7 +12,7 @@ import { pageDescriptions } from "../../scripts/scout/web/describe.ts";
 import { cleanEntry, cleanText } from "../../shared/clean-text.ts";
 import { isJsonObject } from "../../shared/narrow.ts";
 import { expectLinearReading } from "../support/growth.ts";
-import { closeServers, serve } from "./local-server.ts";
+import { closeServers, serve } from "../support/local-server.ts";
 
 afterAll(closeServers);
 

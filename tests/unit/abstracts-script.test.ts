@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import type { IncomingMessage } from "node:http";
 import { join } from "node:path";
 import { afterAll, afterEach, describe, expect, test } from "vitest";
-import { closeServers, serve, serveUnlisted } from "./local-server.ts";
+import { closeServers, serve, serveUnlisted } from "../support/local-server.ts";
 import {
 	digestText,
 	entriesOfLine,
@@ -11,7 +11,7 @@ import {
 	runScript,
 	scriptPath,
 	tempFolder,
-} from "./run-script.ts";
+} from "../support/run-script.ts";
 
 const ABSTRACTS = scriptPath("scout/proceedings/abstracts.ts");
 const TODAY = "2026-11-20";

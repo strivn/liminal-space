@@ -27,13 +27,13 @@ import {
 	commandLinesIn,
 	filledIn,
 	ruleMatches,
-} from "./allow-list-readers.ts";
+} from "../support/allow-list-readers.ts";
 import {
 	removeTempFolders,
 	runScript,
 	scriptPath,
 	tempFolder,
-} from "./run-script.ts";
+} from "../support/run-script.ts";
 
 const SCRIPT = new URL("../../scripts/scout/scout.ts", import.meta.url);
 

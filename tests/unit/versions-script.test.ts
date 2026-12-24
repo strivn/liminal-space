@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
 import { afterAll, afterEach, expect, test } from "vitest";
-import { closeServers, serve } from "./local-server.ts";
+import { closeServers, serve } from "../support/local-server.ts";
 import {
 	digestText,
 	entriesOfLine,
@@ -10,7 +10,7 @@ import {
 	runScript,
 	scriptPath,
 	tempFolder,
-} from "./run-script.ts";
+} from "../support/run-script.ts";
 
 const SCRIPT = scriptPath("scout/web/versions.ts");
 const PARROTS = "On the Dangers of Stochastic Parrots";

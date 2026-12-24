@@ -6,7 +6,7 @@ import {
 	startAccess,
 	workerEnv,
 } from "../fixtures/worker-in-node.ts";
-import { ignoreCost, workerModule } from "./owner-worker.ts";
+import { ignoreCost, workerModule } from "../support/owner-worker.ts";
 
 type Log = {
 	method: string;

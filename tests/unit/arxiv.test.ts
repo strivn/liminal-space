@@ -22,7 +22,7 @@ import type * as Arxiv from "../../scripts/scout/arxiv/api.ts";
 import type { Paper } from "../../scripts/scout/arxiv/api.ts";
 import { FIELD_CAPS } from "../../shared/entry-checks.ts";
 import type { JsonObject } from "../../shared/narrow.ts";
-import { allowLocal } from "./local-server.ts";
+import { allowLocal } from "../support/local-server.ts";
 
 const SCRIPT = new URL("../../scripts/scout/arxiv/api.ts", import.meta.url);
 const fixture = (name: string) =>

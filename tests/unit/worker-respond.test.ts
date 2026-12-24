@@ -24,7 +24,7 @@ import {
 	syncClaims,
 } from "../support/cloud.ts";
 import { ownerHeaders } from "../support/owner.ts";
-import { type RespondModule, workerModule } from "./owner-worker.ts";
+import { type RespondModule, workerModule } from "../support/owner-worker.ts";
 
 type Caller = "sync" | "owner" | "connector";
 

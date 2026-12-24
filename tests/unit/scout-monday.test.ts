@@ -12,8 +12,12 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { afterAll, afterEach, expect, test } from "vitest";
 import { siteData } from "../../scripts/deploy/build-site.ts";
-import { closeServers, serve } from "./local-server.ts";
-import { digestText, removeTempFolders, tempFolder } from "./run-script.ts";
+import { closeServers, serve } from "../support/local-server.ts";
+import {
+	digestText,
+	removeTempFolders,
+	tempFolder,
+} from "../support/run-script.ts";
 
 const ROOT = resolve(import.meta.dirname, "../..");
 const WORKFLOW = readFileSync(
