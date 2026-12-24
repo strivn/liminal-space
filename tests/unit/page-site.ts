@@ -1,7 +1,11 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { vi } from "vitest";
-import type { IndexDay, SiteIndex } from "../../shared/site-data-shape.ts";
+import {
+	FIRST_DAYS,
+	type IndexDay,
+	type SiteIndex,
+} from "../../shared/site-data-shape.ts";
 import { PHONE_QUERY } from "../../site/page/phone.ts";
 import { start } from "../../site/page/render.ts";
 
@@ -16,6 +20,8 @@ export type FakeSite = {
 	owner?: unknown;
 	raw: Record<string, string>;
 	statuses: Record<string, number>;
+	// Answers wait for these
+	holds: Record<string, Promise<void>>;
 	requested: string[];
 	posts: { path: string; body: unknown }[];
 };
@@ -74,15 +80,28 @@ export function siteOf(lines: { date: string; entries: Entry[] }[]): FakeSite {
 			}),
 		),
 	};
+	const first = new Set(
+		[...new Set(days.map((day) => day.date))].slice(0, FIRST_DAYS),
+	);
+	files["data/newest.json"] = {
+		lines: sorted.filter((line) => first.has(line.date)),
+	};
 	const index: SiteIndex = { days: days, months: months };
 	return {
 		index: index,
 		files: files,
 		raw: {},
 		statuses: {},
+		holds: {},
 		requested: [],
 		posts: [],
 	};
+}
+
+// Every day past today's month file
+export function monthFilesOnly(site: FakeSite): FakeSite {
+	delete site.files["data/newest.json"];
+	return site;
 }
 
 function serve(site: FakeSite) {
@@ -95,6 +114,7 @@ function serve(site: FakeSite) {
 				return new Response("{}", { status: site.statuses[clean] ?? 200 });
 			}
 			site.requested.push(clean);
+			await site.holds[clean];
 			const status = site.statuses[clean];
 			if (status !== undefined && status !== 200)
 				return new Response("", { status: status });

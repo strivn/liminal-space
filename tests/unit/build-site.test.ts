@@ -370,6 +370,23 @@ function filesUnder(folder: string): Record<string, string> {
 const MONTHS = () => (copy: Copy) =>
 	fs.readdirSync(path.join(dataOf(copy), "months")).sort();
 
+test("data/newest.json holds the lines of the newest 3 days, across months", () => {
+	const copy = siteCopy();
+	const dates = ["2026-09-28", "2026-10-02", "2026-09-30", "2026-10-01"];
+	fs.writeFileSync(
+		copy.digests,
+		dates.map((date, n) => line(date, [paperOn(n + 1, date)])).join(""),
+	);
+	build(copy);
+	const newest = JSON.parse(
+		fs.readFileSync(path.join(dataOf(copy), "newest.json"), "utf8"),
+	);
+	assert.deepEqual(
+		newest.lines.map((one: { date: string }) => one.date).sort(),
+		["2026-09-30", "2026-10-01", "2026-10-02"],
+	);
+});
+
 test("the build writes the index, month files and public Markdown, a pull of the built site rebuilds the same data, and a change renames only its month", async () => {
 	const copy = siteCopy();
 	const october = newsOn(4, "2026-10-04", {
@@ -827,18 +844,6 @@ test("an entry whose venue is longer than the page reads stays in the search fil
 });
 
 test("a BuildFailure thrown while writing the build keeps its own message", async () => {
-	const withoutPreload = siteCopy();
-	fs.writeFileSync(
-		path.join(withoutPreload.site, "index.html"),
-		"<!doctype html><title>Liminal</title><body></body>\n",
-	);
-	const preloadFailed = await tryBuild(withoutPreload);
-	assert.notEqual(preloadFailed.code, 0);
-	assert.equal(
-		preloadFailed.stderr,
-		"build-site.ts: site/index.html has no font preload to put the month's beside\n",
-	);
-
 	const withoutTitle = siteCopy();
 	const indexPath = path.join(withoutTitle.site, "index.html");
 	fs.writeFileSync(

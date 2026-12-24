@@ -1,7 +1,9 @@
 import { isDay } from "../../shared/entry-checks.ts";
 import {
+	FIRST_DAYS,
 	INDEX_PATH,
 	type IndexDay,
+	NEWEST_PATH,
 	SEARCH_PATH,
 	type SearchEntry,
 	type SiteIndex,
@@ -15,6 +17,7 @@ import {
 	isOwnerPage,
 	type MonthLoader,
 	readIndex,
+	readNewestFile,
 	readSearchFile,
 	searchEntriesOf,
 	siteFile,
@@ -38,7 +41,7 @@ import {
 import { createFeedFilter } from "./feed-filter.ts";
 import { createFeedbackBoard } from "./feedback-board.ts";
 import { refreshIcon } from "./icons.ts";
-import { createMonths, FIRST_DAYS, skippedWarning } from "./months.ts";
+import { createMonths, skippedWarning } from "./months.ts";
 import { notificationButton, showBadge, unreadToday } from "./notifications.ts";
 import { showSubjects } from "./openalex-lines.ts";
 import {
@@ -115,7 +118,14 @@ async function readSiteFile(path: string): Promise<unknown> {
 	return answer.json;
 }
 
-// allDrawn settles once the newest month's days are all drawn
+async function fetchSearchEntries(): Promise<SearchEntry[] | null> {
+	const answer = await fetchJson(siteFile(SEARCH_PATH));
+	const file = answer.status === 200 ? readSearchFile(answer.json) : null;
+	if (file === null) console.warn(`${SEARCH_PATH} couldn't be read`);
+	return file === null ? null : file.entries;
+}
+
+// allDrawn settles once everything has arrived
 type Drawn = { allDrawn: Promise<void> };
 
 const ALL_DRAWN: Drawn = { allDrawn: Promise.resolve() };
@@ -145,7 +155,7 @@ async function drawFromData(
 	let markedLoad: Promise<MarkedPaper[]> = Promise.resolve([]);
 	if (isOwnerPage()) ownerLoad = loadOwnerState();
 	else markedLoad = fetchMarkedPapers();
-	const searchLoad = fetchJson(siteFile(SEARCH_PATH));
+	const newestLoad = fetchJson(siteFile(NEWEST_PATH));
 	const answer = await fetchJson(siteFile(INDEX_PATH));
 	let index: SiteIndex | null = null;
 	if (answer.status === 200) index = readIndex(answer.json);
@@ -153,27 +163,30 @@ async function drawFromData(
 		failed();
 		return ALL_DRAWN;
 	}
-	const searchAnswer = await searchLoad;
-	let searchEntries =
-		searchAnswer.status === 200 ? readSearchFile(searchAnswer.json) : null;
-	if (searchEntries === null) {
-		console.warn(`${SEARCH_PATH} couldn't be read`);
-		searchEntries = { entries: searchEntriesOf(index) };
-	}
 	const days = index.days.filter((day) => isDay(day.date));
 	const loadMonth = createMonthLoader(index);
 	const newestDay = days[0];
 	let lines: unknown[] = [];
-	let olderMonthDays: IndexDay[] = [];
+	// Days the lines don't cover
+	let unloadedDays: IndexDay[] = [];
 	if (newestDay !== undefined) {
-		try {
-			lines = await loadMonth(newestDay.month);
-		} catch (error) {
-			console.error("Newest month not loaded:", error);
-			failed();
-			return ALL_DRAWN;
+		const newest = await newestLoad;
+		const first =
+			newest.status === 200 ? readNewestFile(newest.json, days) : null;
+		if (first !== null) {
+			lines = first;
+			const covered = new Set(first.map((line) => line.date));
+			unloadedDays = days.filter((day) => !covered.has(day.date));
+		} else {
+			try {
+				lines = await loadMonth(newestDay.month);
+			} catch (error) {
+				console.error("Newest month not loaded:", error);
+				failed();
+				return ALL_DRAWN;
+			}
+			unloadedDays = days.filter((day) => day.month !== newestDay.month);
 		}
-		olderMonthDays = days.filter((day) => day.month !== newestDay.month);
 	}
 	const ownerAnswer = await ownerLoad;
 	if (ownerAnswer === "refused" && signInAgainOnce(sessionStorage, location))
@@ -184,18 +197,16 @@ async function drawFromData(
 			sessionStorage.removeItem(SIGNED_IN_AGAIN);
 		} catch {}
 	}
+	const marked = { index: index, papers: await markedLoad };
 	const drawn = render(
 		main,
 		lines,
-		olderMonthDays,
+		unloadedDays,
 		loadMonth,
 		owner,
-		{
-			index: index,
-			papers: await markedLoad,
-		},
+		marked,
 		wordsFilesOf(index),
-		searchEntries.entries,
+		fetchSearchEntries,
 	);
 	if (isOwnerPage() && owner === null) {
 		const header = document.getElementById("freshness");
@@ -263,7 +274,7 @@ function startSearch(
 	model: PageModel,
 	contents: ReturnType<typeof renderContents>,
 	onFilter: () => void,
-	deps: Pick<SearchDeps, "entries" | "marksOf" | "loadMonths">,
+	deps: Omit<SearchDeps, "onChange">,
 ) {
 	const root = document.getElementById("search");
 	if (root === null) throw new Error("index.html has no #search");
@@ -333,12 +344,12 @@ function startReadingPlace(main: HTMLElement, phoneBar: HTMLElement) {
 function render(
 	main: HTMLElement,
 	lines: unknown[],
-	olderMonthDays: IndexDay[],
+	unloadedDays: IndexDay[],
 	loadMonth: MonthLoader,
 	owner: OwnerData | null,
 	marked: { index: SiteIndex; papers: MarkedPaper[] },
 	wordsFiles: ReadonlyMap<string, string>,
-	searchEntries: SearchEntry[],
+	loadSearch: () => Promise<SearchEntry[] | null>,
 ): Drawn {
 	const header = document.getElementById("freshness");
 	if (header === null) throw new Error("index.html has no #freshness");
@@ -491,7 +502,7 @@ function render(
 		month: day.date.slice(0, 7),
 		entries: day.entries.map((entry) => ({ id: entry.id, type: entry.type })),
 	}));
-	laterDays.push(...olderMonthDays);
+	laterDays.push(...unloadedDays);
 	drawDays(main, days.slice(0, FIRST_DAYS), laterDays);
 
 	const { drawShelf } = createShelf(model, {
@@ -543,11 +554,24 @@ function render(
 		if (shownView === "selected") selected.draw();
 	});
 	let logsDrawn = false;
-	const entryOfId = new Map(searchEntries.map((entry) => [entry.id, entry]));
+	// Topics and venues come later
+	let detailsLoading = true;
+	let searchEntries: SearchEntry[] = [];
+	const entryOfId = new Map<string, SearchEntry>();
 	const entriesOfView: Record<FeedView, SearchEntry[]> = {
-		papers: searchEntries.filter((entry) => feedViewOf(entry) === "papers"),
-		news: searchEntries.filter((entry) => feedViewOf(entry) === "news"),
+		papers: [],
+		news: [],
 	};
+	const setSearchEntries = (entries: SearchEntry[]) => {
+		searchEntries = entries;
+		for (const entry of entries) entryOfId.set(entry.id, entry);
+		for (const view of ["papers", "news"] as const) {
+			entriesOfView[view] = entries.filter(
+				(entry) => feedViewOf(entry) === view,
+			);
+		}
+	};
+	setSearchEntries(searchEntriesOf(marked.index));
 	const setContentsCount = (view: FeedView) => {
 		const inView = newest.entries.filter((entry) => feedViewOf(entry) === view);
 		const count = contents.querySelector(".contents__count");
@@ -614,6 +638,7 @@ function render(
 						...notesOfThreads(board.threadsOf(id)),
 					}),
 		loadMonths: loadMonths,
+		loading: () => detailsLoading,
 	});
 	const { search, isShown } = searching;
 
@@ -649,9 +674,17 @@ function render(
 	startStudy(main, wordsFiles, readSiteFile);
 	redraw();
 	startReadingPlace(main, phoneBar);
-	return {
-		allDrawn: drawLater(days).catch((error) =>
-			console.error("The rest of the month not drawn:", error),
-		),
-	};
+	async function takeSearch() {
+		const entries = await loadSearch();
+		if (entries !== null) setSearchEntries(entries);
+		detailsLoading = false;
+		search.arrived();
+	}
+	const rest = drawLater().catch((error) =>
+		console.error("The rest of the month not drawn:", error),
+	);
+	const searched = takeSearch().catch((error) =>
+		console.error("Search not filled:", error),
+	);
+	return { allDrawn: Promise.all([rest, searched]).then(() => undefined) };
 }

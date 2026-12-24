@@ -9,6 +9,7 @@ import { itemCount, shortDayLabel } from "../../site/page/days.ts";
 import {
 	holdFrames,
 	loadKatex,
+	monthFilesOnly,
 	newsEntry,
 	openPage,
 	paperEntry,
@@ -277,15 +278,17 @@ test("a permalink into a folded day unfolds it in the page and in the contents, 
 });
 
 test("a permalink to an id that is in no digest loads only the newest month and still draws today's entries", async () => {
-	const site = siteOf([
-		{ date: "2026-09-27", entries: papers("2609", 2) },
-		{ date: "2026-08-20", entries: papers("2608", 2) },
-	]);
+	const site = monthFilesOnly(
+		siteOf([
+			{ date: "2026-09-27", entries: papers("2609", 2) },
+			{ date: "2026-08-20", entries: papers("2608", 2) },
+		]),
+	);
 	await openPage(site, { hash: "#arxiv:2501.00000" });
 	await settle();
 	expect(
 		site.requested.filter(
-			(path) => path !== "data/selected.json" && path !== "data/search.json",
+			(path) => path === "data/index.json" || path.startsWith("data/months/"),
 		),
 	).toEqual(["data/index.json", "data/months/2026-09.json"]);
 	expect(texts("section.day .entry__title")).toEqual([
@@ -533,7 +536,9 @@ test("a day tapped in Contents during a search draws next", async () => {
 		date: `2026-08-${day}`,
 		entries: [paperEntry(`2608.000${day}`, `August ${day}`)],
 	}));
-	const site = siteOf([{ date: TODAY, entries: papers("2609", 2) }, ...august]);
+	const site = monthFilesOnly(
+		siteOf([{ date: TODAY, entries: papers("2609", 2) }, ...august]),
+	);
 	site.owner = {
 		read: {},
 		tags: Object.fromEntries(

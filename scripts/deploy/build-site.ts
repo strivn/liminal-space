@@ -32,11 +32,14 @@ import {
 	type CharFile,
 	type CharPart,
 	charFilePath,
+	FIRST_DAYS,
 	INDEX_PATH,
 	type IndexDay,
 	type IndexEntry,
 	MONTHS_FOLDER,
 	type MonthLine,
+	NEWEST_PATH,
+	type NewestFile,
 	SEARCH_PATH,
 	SELECTED_PATH,
 	type SearchEntry,
@@ -111,6 +114,8 @@ const HEADERS = [
 	`/${PAGE_PATH}/${SELECTED_PATH}`,
 	"  Cache-Control: no-cache",
 	`/${PAGE_PATH}/${SEARCH_PATH}`,
+	"  Cache-Control: no-cache",
+	`/${PAGE_PATH}/${NEWEST_PATH}`,
 	"  Cache-Control: no-cache",
 	...KEPT_FILES.flatMap((kept) => [
 		`/${PAGE_PATH}/${kept.replace(/\/$/, "/*")}`,
@@ -438,14 +443,6 @@ function keywordsOf(openalex: unknown): string[] {
 	);
 }
 
-export function preloadLinks(index: SiteIndex): string {
-	const newest = index.days[0];
-	if (newest === undefined) return "";
-	const file = index.months[newest.month];
-	if (file === undefined) return "";
-	return `  <link rel="preload" href="data/${file}" as="fetch" crossorigin>\n`;
-}
-
 function writeBuild(
 	folder: string,
 	data: ReturnType<typeof siteData>,
@@ -464,19 +461,6 @@ function writeBuild(
 			recursive: true,
 		});
 	}
-	// Preload newest month before copying
-	const indexHtml = join(page, "index.html");
-	const fontPreload = '  <link rel="preload" href="fonts/';
-	const pageHtml = readFileSync(indexHtml, "utf8");
-	if (!pageHtml.includes(fontPreload)) {
-		throw new BuildFailure(
-			"site/index.html has no font preload to put the month's beside",
-		);
-	}
-	writeFileSync(
-		indexHtml,
-		pageHtml.replace(fontPreload, preloadLinks(data.index) + fontPreload),
-	);
 	// Version kept files, dependencies first
 	versionReferences(page, "katex/katex.min.css", CSS_REFERENCE);
 	versionReferences(page, "style.css", CSS_REFERENCE);
@@ -507,6 +491,13 @@ function writeBuild(
 		lines.push(...month.lines);
 	});
 	writeFileSync(join(page, SEARCH_PATH), JSON.stringify(searchFile(lines)));
+	const first = new Set(
+		data.index.days.slice(0, FIRST_DAYS).map((day) => day.date),
+	);
+	const newest: NewestFile = {
+		lines: lines.filter((line) => first.has(line.date)),
+	};
+	writeFileSync(join(page, NEWEST_PATH), JSON.stringify(newest));
 	mkdirSync(join(page, DIGESTS_FOLDER));
 	digestFiles(data).forEach((text, name) => {
 		writeFileSync(join(page, DIGESTS_FOLDER, name), text);
