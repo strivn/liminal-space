@@ -33,7 +33,7 @@ async function loadScoutLogs(): Promise<ScoutLog[] | null> {
 	return runs;
 }
 
-// The run's own line comes first
+// Run's own line comes first
 function outcomeWord(log: string): string | null {
 	const found = /^- Outcome: (success|failed)/m.exec(log);
 	if (found === null) return null;

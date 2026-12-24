@@ -281,7 +281,7 @@ export function createTakeawayBoard(
 	function halfWritten([entryId, draft]: [string, Draft]) {
 		if (draft.id === null)
 			return draft.text.trim() !== "" || draft.question.trim() !== "";
-		// A deleted takeaway shows no box
+		// Deleted takeaways show no box
 		const stored = takeawaysOn(entryId).find((each) => each.id === draft.id);
 		if (stored === undefined) return false;
 		return (

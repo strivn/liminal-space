@@ -141,7 +141,7 @@ async function fetchSearchEntries(): Promise<SearchEntry[] | null> {
 	return file === null ? null : file.entries;
 }
 
-// allDrawn settles once everything has arrived
+// allDrawn: everything has arrived
 type Drawn = { allDrawn: Promise<void> };
 
 const ALL_DRAWN: Drawn = { allDrawn: Promise.resolve() };
@@ -273,7 +273,7 @@ type Started = {
 	views: ReturnType<typeof createViews>;
 };
 
-// Selected doesn't wait for the feed
+// Selected doesn't await the feed
 async function startSelected(
 	views: ReturnType<typeof createViews>,
 ): Promise<Started | null> {

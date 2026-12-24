@@ -82,7 +82,7 @@ function affiliationsIn(html: string) {
 	}
 }
 
-// Up to the dates or abstract
+// Stops at dates or abstract
 function authorsBlock(html: string) {
 	const next = tagCursor(tagsNamed(html, ["div", "section"]));
 	const open = next((tag) => tag.text === AUTHORS);

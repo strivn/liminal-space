@@ -338,7 +338,7 @@ function doisOf(work: JsonObject) {
 	return dois.map((doi) => doi.toLowerCase());
 }
 
-// The record with that DOI first
+// That DOI's record goes first
 function workFor(doi: string, works: JsonObject[]) {
 	const asked = doi.toLowerCase();
 	return (

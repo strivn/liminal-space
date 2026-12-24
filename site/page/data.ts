@@ -84,7 +84,7 @@ export function readIndex(json: unknown): SiteIndex | null {
 	return { days: days, months: months };
 }
 
-// Null unless it matches the index
+// Null unless index matches
 export function readNewestFile(
 	json: unknown,
 	days: IndexDay[],

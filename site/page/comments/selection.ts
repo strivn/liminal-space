@@ -130,7 +130,7 @@ export function createSelection(needs: SelectionNeeds): {
 		closeMenu();
 		if (target === null) return;
 		removeHighlight(target.view, target.threadId);
-		// The highlight and menu are gone
+		// Highlight and menu are gone
 		target.view.article
 			?.querySelector<HTMLElement>(".entry__title a")
 			?.focus({ preventScroll: true });
