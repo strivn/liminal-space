@@ -376,6 +376,8 @@ export function createTakeawayBoard(
 	function replace(fresh: AllTakeaways) {
 		const next: AllTakeaways = Object.create(null);
 		for (const entryId of Object.keys(fresh)) {
+			// Local copy wins while sending
+			if (sender.pending("takeaways", entryId)) continue;
 			const list = fresh[entryId];
 			if (list !== undefined) next[entryId] = list;
 		}
