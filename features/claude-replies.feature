@@ -5,6 +5,23 @@ Feature: Asking Claude in a comment
   Background:
     Given today has 15 papers
 
+  @skip
+  Scenario: A page reloaded while Claude answers shows that Claude is answering, then the reply
+    Given Claude is still answering "@Claude what is the loss?" on today's 5th paper
+    When the owner reloads the page
+    Then the comment says that Claude is answering
+    When Claude finishes answering
+    Then Claude's reply shows under the question
+    And Claude was asked once
+
+  @skip
+  Scenario: A comment added while Claude answers doesn't lose the reply
+    Given Claude is still answering "@Claude what is the loss?" on today's 5th paper
+    When the owner adds "See section 3 too." to the same comments
+    And Claude finishes answering
+    And the owner reloads the page
+    Then the paper shows both comments and Claude's reply
+
   Rule: Claude's reply shows its formatting and is kept
 
     Scenario: Claude's reply shows bold, math, a list and a link, sits beside its paper, and stays after a reload

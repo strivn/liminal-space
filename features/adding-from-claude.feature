@@ -8,3 +8,11 @@ Feature: Adding a paper from Claude
     When the add run carries the request out
     Then the public page shows "Attention Is All You Need" under today
     And the owner's page shows "Attention Is All You Need" under today
+
+  @skip
+  Scenario: Claude can tell the owner why a paper wasn't added
+    Given arXiv has no paper with the id "2612.99999"
+    When Claude adds that id through the connector
+    And the add run carries the request out
+    And the owner asks Claude what happened
+    Then Claude is told that the paper wasn't added, and why

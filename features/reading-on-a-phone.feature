@@ -63,3 +63,22 @@ Feature: Reading on a phone
     Then Papers shows every paper tagged To read, from the oldest day to today, and nothing else
     When the owner picks the day 100 days ago in the bar's menu
     Then that day is at the top of the window, open, showing its papers tagged To read
+
+  @skip
+  Scenario: A comment that couldn't be saved says so, and Retry saves it
+    Given the site can't save comments
+    When the owner comments "Check the baseline." on today's 2nd paper
+    Then the page says "Not saved"
+    When the site can save comments again
+    And the owner opens the paper's comments and presses Retry
+    And reloads the page
+    Then the paper shows the comment "Check the baseline."
+
+  @skip
+  Scenario: After the digests couldn't load, Refresh loads them
+    Given the digests can't load
+    When the owner opens their page
+    Then the page says "Couldn't load digests"
+    When the digests can load again
+    And the owner presses Refresh
+    Then today's papers show
