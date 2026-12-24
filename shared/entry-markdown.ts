@@ -135,6 +135,9 @@ function marksLine(notes: EntryNotes): string {
 			parts.push("disliked");
 		}
 	}
+	if (notes.selected !== null) {
+		parts.push(`selected (${notes.selected.date})`);
+	}
 	return parts.join(", ");
 }
 
@@ -198,6 +201,11 @@ export function entryMarkdown(
 		const marks = marksLine(notes);
 		if (marks !== "") {
 			lines.push(`- The user's marks: ${marks}`);
+		}
+		if (notes.selected !== null && notes.selected.note !== "") {
+			lines.push(
+				`- The user's note on selecting it: ${indented(notes.selected.note)}`,
+			);
 		}
 	}
 	const publisher = publisherFactLines(entry);

@@ -707,11 +707,16 @@ test("privacy: the site data holds no comment, takeaway, tag, like or read mark 
 			disliked: [],
 		}),
 	);
+	const marked = { id: "arxiv:2610.00001", type: "paper", title: "Marked" };
+	fs.writeFileSync(
+		copy.digests,
+		`digest(${JSON.stringify({ date: "2026-11-01", entries: [marked] })});\n`,
+	);
 	const page = buildSelected(
 		copy,
 		[
 			{
-				entry: { id: "arxiv:2610.00001", type: "paper", title: "Marked" },
+				entry: marked,
 				date: "2026-11-02",
 				note: "A public note",
 				...owner,
@@ -727,6 +732,12 @@ test("privacy: the site data holds no comment, takeaway, tag, like or read mark 
 		"entry",
 		"note",
 	]);
+	const markdown = fs.readFileSync(
+		path.join(page, "digests", "2026-11-01.md"),
+		"utf8",
+	);
+	assert.match(markdown, /### Marked/);
+	assert.doesNotMatch(markdown, /The user's/);
 	const published = fs.readdirSync(copy.dist, {
 		recursive: true,
 		withFileTypes: true,
