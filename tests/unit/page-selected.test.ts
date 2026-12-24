@@ -340,7 +340,54 @@ test("security: a note shows as plain text and never as HTML", async () => {
 	expect(selectedView().querySelector("img, script, b")).toBeNull();
 });
 
-test("A mark or note the Worker refuses is undone and the page says it wasn't saved", async () => {
+const noteBox = (at = 0) => {
+	const box =
+		selectedView().querySelectorAll<HTMLTextAreaElement>("textarea")[at];
+	if (box === undefined) throw new Error("no note box");
+	return box;
+};
+const writeNote = (text: string, at = 0) => {
+	const box = noteBox(at);
+	box.value = text;
+	box.dispatchEvent(new Event("input", { bubbles: true }));
+	box.dispatchEvent(new Event("change"));
+};
+const noteWarnings = () =>
+	[...selectedView().querySelectorAll(".note__warning")].map(
+		(warning) => warning.textContent,
+	);
+const retryNote = () => {
+	const button = [...selectedView().querySelectorAll("button")].find(
+		(each) => each.textContent === "Retry",
+	);
+	if (button === undefined) throw new Error("no Retry button");
+	button.click();
+};
+const noticeText = () => document.querySelector(".notice")?.textContent ?? "";
+const leaving = () => {
+	const event = new Event("beforeunload", { cancelable: true });
+	window.dispatchEvent(event);
+	return event.defaultPrevented;
+};
+
+// A refused note, on Selected
+async function refusedNote(...marked: (typeof alignmentA)[]) {
+	const site = siteOf([{ date: TODAY, entries: marked }]);
+	ownerMarks(
+		site,
+		Object.fromEntries(
+			marked.map((entry) => [entry.id, { date: "2026-09-20", note: "Old" }]),
+		),
+	);
+	site.statuses["api/owner/standouts"] = 500;
+	await openPage(site, { owner: true, hash: "#selected" });
+	await settle();
+	writeNote("New");
+	await vi.waitFor(() => expect(noteWarnings()).toHaveLength(1));
+	return site;
+}
+
+test("A mark the Worker refuses is undone and the page says it wasn't saved", async () => {
 	const site = siteOf([{ date: TODAY, entries: [alignmentA] }]);
 	ownerMarks(site, {});
 	site.statuses["api/owner/standouts"] = 500;
@@ -353,23 +400,121 @@ test("A mark or note the Worker refuses is undone and the page says it wasn't sa
 	expect(mark.getAttribute("aria-pressed")).toBe("true");
 	await settle();
 	expect(mark.getAttribute("aria-pressed")).toBe("false");
-	expect(document.querySelector(".notice")?.textContent).toContain(
-		"Not saved: couldn't reach the site",
-	);
-	releasePage();
+	expect(noticeText()).toContain("Not saved: couldn't reach the site");
+});
 
+test("A note that couldn't be saved stays in its box, with Not saved and Retry, and Retry saves it", async () => {
+	const site = await refusedNote(alignmentA);
+	expect(noteBox().value).toBe("New");
+	expect(noteWarnings()).toEqual(["Not saved: couldn't reach the site"]);
+	expect(noticeText()).toContain("Not saved: couldn't reach the site");
+
+	delete site.statuses["api/owner/standouts"];
+	retryNote();
+	await vi.waitFor(() => expect(noteWarnings()).toEqual([]));
+	expect(site.posts.at(-1)?.body).toEqual({ id: alignmentA.id, note: "New" });
+	expect(noteBox().value).toBe("New");
+	expect(noticeText()).toBe("");
+});
+
+test("an unsaved note survives a redraw of Selected and a state refresh", async () => {
+	const site = await refusedNote(alignmentA, alignmentB);
+	const stateRequests = () =>
+		site.requested.filter((path) => path === "api/owner/state").length;
+	const before = stateRequests();
+	let visibility: DocumentVisibilityState = "hidden";
+	vi.spyOn(document, "visibilityState", "get").mockImplementation(
+		() => visibility,
+	);
+	document.dispatchEvent(new Event("visibilitychange"));
+	visibility = "visible";
+	document.dispatchEvent(new Event("visibilitychange"));
+	await vi.waitFor(() => expect(stateRequests()).toBeGreaterThan(before));
+	await settle();
+	expect(noteBox().value).toBe("New");
+	expect(noteWarnings()).toHaveLength(1);
+});
+
+test("a redraw of Selected does not save a note still being typed, and leaving the box does", async () => {
+	const site = siteOf([{ date: TODAY, entries: [alignmentA, alignmentB] }]);
+	ownerMarks(site, {
+		[alignmentA.id]: { date: "2026-09-20" },
+		[alignmentB.id]: { date: "2026-09-20" },
+	});
+	site.statuses["api/owner/standouts"] = 500;
+	await openPage(site, { owner: true, hash: "#selected" });
+	await settle();
+	// Chrome's events on removal, which jsdom lacks
+	const redraw = selectedView().replaceChildren.bind(selectedView());
+	vi.spyOn(selectedView(), "replaceChildren").mockImplementationOnce(
+		(...nodes) => {
+			document.activeElement?.dispatchEvent(new Event("change"));
+			document.activeElement?.dispatchEvent(new Event("blur"));
+			redraw(...nodes);
+		},
+	);
+	writeNote("First");
+	noteBox(1).focus();
+	noteBox(1).value = "Half a sentence";
+	noteBox(1).dispatchEvent(new Event("input", { bubbles: true }));
+	await vi.waitFor(() => expect(noteWarnings()).toHaveLength(1));
+	expect(site.posts).toHaveLength(1);
+	expect(noteBox(1).value).toBe("Half a sentence");
+
+	noteBox(1).blur();
+	await vi.waitFor(() => expect(site.posts).toHaveLength(2));
+	expect(site.posts[1]?.body).toMatchObject({ note: "Half a sentence" });
+});
+
+test("saving one note leaves the notice while another note is unsaved", async () => {
+	const site = await refusedNote(alignmentA, alignmentB);
+	writeNote("Other", 1);
+	await vi.waitFor(() => expect(noteWarnings()).toHaveLength(2));
+	delete site.statuses["api/owner/standouts"];
+	retryNote();
+	await vi.waitFor(() => expect(noteWarnings()).toHaveLength(1));
+	expect(noticeText()).toContain("Not saved");
+	expect(leaving()).toBe(true);
+});
+
+test("an unsaved note survives a refused unmark and marking the paper again", async () => {
+	const site = await refusedNote(alignmentA);
+	const mark = document
+		.getElementById(alignmentA.id)
+		?.querySelector<HTMLButtonElement>("button[aria-label='Select']");
+	if (!mark) throw new Error("no mark button");
+	const posted = site.posts.length;
+	mark.click();
+	await vi.waitFor(() => expect(site.posts.length).toBeGreaterThan(posted));
+	await vi.waitFor(() =>
+		expect(mark.getAttribute("aria-pressed")).toBe("true"),
+	);
+	expect(noteBox().value).toBe("New");
+	expect(noteWarnings()).toHaveLength(1);
+});
+
+test("leaving asks while a note is unsaved, and not once it is saved", async () => {
+	const site = await refusedNote(alignmentA);
+	expect(leaving()).toBe(true);
+	delete site.statuses["api/owner/standouts"];
+	retryNote();
+	await vi.waitFor(() => expect(leaving()).toBe(false));
+});
+
+test("leaving asks while a note is half typed, and not once it is typed back", async () => {
+	const site = siteOf([{ date: TODAY, entries: [alignmentA] }]);
 	ownerMarks(site, { [alignmentA.id]: { date: "2026-09-20", note: "Old" } });
 	await openPage(site, { owner: true, hash: "#selected" });
 	await settle();
-	const box = selectedView().querySelector<HTMLTextAreaElement>("textarea");
-	if (box === null) throw new Error("no note box");
-	box.value = "New";
-	box.dispatchEvent(new Event("change"));
-	await settle();
-	expect(selectedView().querySelector("textarea")?.value).toBe("Old");
-	expect(document.querySelector(".notice")?.textContent).toContain(
-		"Not saved: couldn't reach the site",
-	);
+	const type = (text: string) => {
+		noteBox().value = text;
+		noteBox().dispatchEvent(new Event("input", { bubbles: true }));
+	};
+	expect(leaving()).toBe(false);
+	type("Old, and more");
+	expect(leaving()).toBe(true);
+	type("Old");
+	expect(leaving()).toBe(false);
 });
 
 test("A marked paper in the public Feed carries Selected, linking to Selected", async () => {

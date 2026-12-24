@@ -108,7 +108,7 @@ Feature: Reading the page
     Then the public page opens on Selected
     And Selected lists today's 2nd paper under its OpenAlex topic, with the note "Changed how I read monitor results."
 
-  @skip @owner
+  @owner
   Scenario: A note that couldn't be saved stays in its box
     Given the owner selected today's 1st paper
     And the site can't save notes

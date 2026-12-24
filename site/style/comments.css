@@ -97,7 +97,8 @@
 	overflow-wrap: anywhere;
 }
 .takeaway-card__meta,
-.takeaway-card__warning {
+.takeaway-card__warning,
+.note__warning {
 	margin-top: 4px;
 	font-size: 12px;
 	line-height: 18px;
