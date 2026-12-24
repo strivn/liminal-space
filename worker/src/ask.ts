@@ -10,6 +10,7 @@ import { type AnswerOutcome, type AskContext, streamAnswer } from "./claude.ts";
 import { counter, runBatch } from "./d1.ts";
 import type { Env, RequestLog } from "./env.ts";
 import { notifyReply } from "./notify.ts";
+import { threadOrder } from "./owner/notes.ts";
 import { BodyProblem, readJson } from "./respond.ts";
 
 const REFUSAL_STATUS: Record<AskRefusal, number> = {
@@ -20,13 +21,13 @@ const REFUSAL_STATUS: Record<AskRefusal, number> = {
 
 const SELECT_THREAD =
 	"SELECT field, passage FROM threads WHERE id = ?1 AND entry_id = ?2";
-const SELECT_COMMENTS =
-	"SELECT id, text, author FROM comments WHERE thread_id = ?1 ORDER BY rowid";
+const SELECT_COMMENTS = `SELECT id, text, author FROM comments c WHERE thread_id = ?1 ORDER BY ${threadOrder("c")}`;
 const SELECT_ENTRY = "SELECT json FROM entries WHERE id = ?1";
 const INSERT_REPLY =
-	"INSERT INTO comments (id, thread_id, text, created, edited, author) " +
-	"SELECT ?1, ?2, ?3, ?4, NULL, 'claude' " +
-	"WHERE (SELECT id FROM comments WHERE thread_id = ?2 ORDER BY rowid DESC LIMIT 1) = ?5";
+	"INSERT INTO comments (id, thread_id, text, created, edited, author, answers) " +
+	"SELECT ?1, ?2, ?3, ?4, NULL, 'claude', ?5 " +
+	"WHERE EXISTS (SELECT 1 FROM comments WHERE thread_id = ?2 AND id = ?5) " +
+	"AND NOT EXISTS (SELECT 1 FROM comments WHERE thread_id = ?2 AND answers = ?5)";
 
 function plain(log: RequestLog, status: number, body: string, reason: string) {
 	log.reason = reason;
@@ -154,8 +155,8 @@ async function saveReply(
 	threadId: string,
 	questionId: string,
 	text: string,
-): Promise<void> {
-	await env.DB.prepare(INSERT_REPLY)
+): Promise<boolean> {
+	const saved = await env.DB.prepare(INSERT_REPLY)
 		.bind(
 			crypto.randomUUID(),
 			threadId,
@@ -164,6 +165,7 @@ async function saveReply(
 			questionId,
 		)
 		.run();
+	return saved.meta.changes > 0;
 }
 
 async function tellOwner(
@@ -192,14 +194,15 @@ async function finish(
 	questionId: string,
 	writer: WritableStreamDefaultWriter<Uint8Array>,
 ): Promise<void> {
-	let told: ReplyOutcome = "failed";
+	let told: ReplyOutcome | null = "failed";
 	try {
 		const answer = await outcome;
 		if (!answer.ok) {
 			throw new Error(answer.refusal);
 		}
-		await saveReply(env, threadId, questionId, answer.text);
-		told = "replied";
+		const saved = await saveReply(env, threadId, questionId, answer.text);
+		// Nothing to announce unsaved
+		told = saved ? "replied" : null;
 		await writer.close();
 	} catch (error) {
 		let name = "Error";
@@ -209,7 +212,7 @@ async function finish(
 		console.log(JSON.stringify({ claude: "not saved", errorName: name }));
 		await writer.abort(error).catch(() => {});
 	}
-	await tellOwner(env, entry, told);
+	if (told !== null) await tellOwner(env, entry, told);
 }
 
 export async function answerAsk(

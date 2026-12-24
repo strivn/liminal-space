@@ -14,6 +14,14 @@ import { MAX_BOUND_VALUES, type QueryCost, runBatch } from "../d1.ts";
 
 type Row = Record<string, unknown>;
 
+// A reply follows its question
+export function threadOrder(comment: string): string {
+	return (
+		`COALESCE((SELECT q.rowid FROM comments q WHERE q.id = ${comment}.answers), ` +
+		`${comment}.rowid), ${comment}.rowid`
+	);
+}
+
 const TAKEAWAY_COLUMNS =
 	"id, entry_id, takeaway, recall_question, created, edited, source";
 
@@ -85,7 +93,7 @@ export async function readState(
 				"SELECT id, entry_id, field, passage, occurrence, highlight FROM threads ORDER BY rowid",
 			),
 			db.prepare(
-				"SELECT id, thread_id, text, created, edited, author FROM comments ORDER BY rowid",
+				`SELECT id, thread_id, text, created, edited, author FROM comments c ORDER BY ${threadOrder("c")}`,
 			),
 			db.prepare("SELECT entry_id, mark, date FROM feedback"),
 			db.prepare(
@@ -204,7 +212,7 @@ export async function notesFor(
 					"SELECT t.id, t.entry_id, t.field, t.passage, t.occurrence, t.highlight, " +
 						"c.id AS comment_id, c.text, c.created, c.edited, c.author " +
 						`FROM threads t LEFT JOIN comments c ON c.thread_id = t.id WHERE t.entry_id IN (${marks}) ` +
-						"ORDER BY t.rowid, c.rowid",
+						`ORDER BY t.rowid, ${threadOrder("c")}`,
 				)
 				.bind(...chunk),
 			db

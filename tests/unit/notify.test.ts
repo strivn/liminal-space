@@ -26,7 +26,7 @@ import {
 	startAccess,
 	workerEnv,
 } from "../fixtures/worker-in-node.ts";
-import type { AnthropicAnswer } from "../support/cloud.ts";
+import { type AnthropicAnswer, makeGate } from "../support/cloud.ts";
 import { ASK_PATH, postToSite } from "../support/owner.ts";
 import {
 	emptyComments,
@@ -887,6 +887,48 @@ describe("a notification when Claude finishes a reply", () => {
 			.prepare("SELECT author FROM comments WHERE author = 'claude'")
 			.all();
 		assert.equal(saved.results.length, 0, "no reply was saved");
+	});
+
+	test('"replied" is sent only when the reply was saved', async () => {
+		const unsaved: [string, string][] = [
+			["the question was deleted", "DELETE FROM comments"],
+			[
+				"the question already has a reply",
+				"INSERT INTO comments (id, thread_id, text, created, author, answers) " +
+					"VALUES ('r1', 'thread-1', 'an earlier reply', '2026-11-05T01:00:00.000Z', 'claude', 'thread-1-q')",
+			],
+		];
+		for (const [what, change] of unsaved) {
+			await emptyComments(owner.db);
+			owner.cloud.push.requests.length = 0;
+			const gate = makeGate(1);
+			owner.cloud.anthropicAnswer = {
+				kind: "text",
+				pieces: ["Half. ", REPLY_TEXT],
+				gate: gate,
+			};
+			const asked = askAbout(TITLE);
+			await gate.reached;
+			await owner.db.prepare(change).run();
+			gate.release();
+			await asked;
+			// A later push proves the silence
+			await emptyComments(owner.db);
+			owner.cloud.anthropicAnswer = {
+				kind: "text",
+				pieces: [REPLY_TEXT],
+				gate: null,
+			};
+			await askAbout("The next paper", "thread-2");
+			for (const device of devices) {
+				const pushes = await pushesTo(device, 1);
+				assert.deepEqual(
+					pushes.map((push) => push.payload.line),
+					["Claude replied on The next paper"],
+					what,
+				);
+			}
+		}
 	});
 
 	test("A reply notification holds the paper's id and title, and no comment text", async () => {
