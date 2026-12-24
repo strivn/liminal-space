@@ -40,6 +40,39 @@ export function tagsNamed(html: string, names: string[] | null): Tag[] {
 
 const MAX_UNCLOSED = 8;
 
+// Walks the tags once
+export function tagCursor(tags: Tag[]) {
+	let at = 0;
+	return (wanted: (tag: Tag, after: Tag | undefined) => boolean) => {
+		while (at < tags.length) {
+			const tag = tags[at];
+			at += 1;
+			if (tag !== undefined && wanted(tag, tags[at])) {
+				return tag;
+			}
+		}
+		return undefined;
+	};
+}
+
+// Opening to next closing tag
+export function contentsOf(
+	html: string,
+	name: string,
+	opens: (tag: string) => boolean = () => true,
+): string[] {
+	const next = tagCursor(tagsNamed(html, [name]));
+	const contents: string[] = [];
+	for (;;) {
+		const open = next((tag) => !tag.closing && opens(tag.text));
+		const close = next((tag) => tag.closing);
+		if (open === undefined || close === undefined) {
+			return contents;
+		}
+		contents.push(html.slice(open.end, close.start));
+	}
+}
+
 function tagEnd(html: string, from: number): number {
 	let quote = "";
 	for (let i = from; i < html.length; i++) {

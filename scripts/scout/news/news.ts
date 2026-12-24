@@ -1,6 +1,7 @@
 // Google News headlines per topic
 import { decodeXML } from "entities";
 import CONSTANTS from "../../lib/constants.json" with { type: "json" };
+import { contentsOf } from "../../lib/html.ts";
 import { daysBefore } from "../../lib/run-date.ts";
 import type { Run } from "../arxiv/search.ts";
 import { HOUR_MS, TITLE_CHARS } from "../arxiv/search.ts";
@@ -16,15 +17,19 @@ const NEWS_LINES = 5;
 const NEWS_HOURS = 48;
 
 function itemText(item: string, tag: string) {
-	const match = item.match(
-		new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)</${tag}>`),
-	);
-	if (match === null) {
-		return "";
-	}
-	return decodeXML(match[1] || "")
+	return decodeXML(contentsOf(item, tag)[0] || "")
 		.replace(/\s+/g, " ")
 		.trim();
+}
+
+// First item of each title
+export function addItems(body: string, byTitle: Map<string, string>) {
+	for (const item of contentsOf(body, "item")) {
+		const title = itemText(item, "title");
+		if (!byTitle.has(title)) {
+			byTitle.set(title, item);
+		}
+	}
 }
 
 export async function searchNews(
@@ -66,15 +71,7 @@ export async function searchNews(
 			run.failed = true;
 			return [`${label}not read: ${problem}):`];
 		}
-		for (const match of body.matchAll(
-			/<item(?:\s[^>]*)?>([\s\S]*?)<\/item>/g,
-		)) {
-			const item = match[1] || "";
-			const title = itemText(item, "title");
-			if (!byTitle.has(title)) {
-				byTitle.set(title, item);
-			}
-		}
+		addItems(body, byTitle);
 	}
 
 	let found = 0;

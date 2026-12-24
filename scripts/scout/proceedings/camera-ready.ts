@@ -10,7 +10,12 @@ import {
 	writeChangedLines,
 } from "../../digests/digests-file.ts";
 import { type Fail, failer, REPO } from "../../lib/cli.ts";
-import { htmlToText } from "../../lib/html.ts";
+import {
+	contentsOf,
+	htmlToText,
+	tagCursor,
+	tagsNamed,
+} from "../../lib/html.ts";
 import { request, sourceLimit } from "../../lib/http.ts";
 import { jakartaToday } from "../../lib/run-date.ts";
 import { type ProceedingsLine, proceedingsLines } from "../plan/interests.ts";
@@ -126,36 +131,66 @@ function readBib(body: string) {
 	return papers;
 }
 
+const LISTING_LINK = /^<a title="paper title" href="([^"]+)">$/;
+const LISTING_AUTHORS = '<span class="paper-authors">';
+
 function readListing(body: string, fileUrl: string) {
 	const papers: PublishedPaper[] = [];
-	const item =
-		/<a title="paper title" href="([^"]+)">([\s\S]*?)<\/a>\s*<span class="paper-authors">([\s\S]*?)<\/span>/g;
-	for (const match of body.matchAll(item)) {
-		const url = URL.parse(decodeHTML(match[1] ?? ""), fileUrl)?.href;
+	const next = tagCursor(tagsNamed(body, ["a", "span"]));
+	for (;;) {
+		const link = next((tag) => LISTING_LINK.test(tag.text));
+		const linkEnd = next(
+			(tag, after) =>
+				tag.text === "</a>" &&
+				after?.text === LISTING_AUTHORS &&
+				body.slice(tag.end, after.start).trim() === "",
+		);
+		const names = next(() => true);
+		const namesEnd = next((tag) => tag.text === "</span>");
+		if (!link || !linkEnd || !names || !namesEnd) return papers;
+		const href = LISTING_LINK.exec(link.text)?.[1] ?? "";
+		const url = URL.parse(decodeHTML(href), fileUrl)?.href;
 		if (url === undefined) continue;
 		papers.push({
-			title: htmlToText(match[2] ?? "").trim(),
-			authors: htmlToText(match[3] ?? "")
+			title: htmlToText(body.slice(link.end, linkEnd.start)).trim(),
+			authors: htmlToText(body.slice(names.end, namesEnd.start))
 				.split(",")
 				.map((name) => name.trim())
 				.filter((name) => name !== ""),
 			url: url,
 		});
 	}
-	return papers;
 }
+
+const POPETS_LINK = /^<a href="([^"]+\.php)">$/;
 
 // Title link, then italic authors
 function readPopets(body: string, fileUrl: string) {
 	const papers: PublishedPaper[] = [];
-	const item =
-		/<b><a href="([^"]+\.php)">([\s\S]*?)<\/a><\/b>[\s\S]*?<i>([\s\S]*?)<\/i>/g;
-	for (const match of body.matchAll(item)) {
-		const url = URL.parse(decodeHTML(match[1] ?? ""), fileUrl)?.href;
+	const next = tagCursor(tagsNamed(body, ["b", "a", "i"]));
+	for (;;) {
+		const bold = next(
+			(tag, after) =>
+				tag.text === "<b>" &&
+				after?.start === tag.end &&
+				POPETS_LINK.test(after.text),
+		);
+		const link = next(() => true);
+		const linkEnd = next(
+			(tag, after) =>
+				tag.text === "</a>" &&
+				after?.text === "</b>" &&
+				after.start === tag.end,
+		);
+		const names = next((tag) => tag.text === "<i>");
+		const namesEnd = next((tag) => tag.text === "</i>");
+		if (!bold || !link || !linkEnd || !names || !namesEnd) return papers;
+		const href = POPETS_LINK.exec(link.text)?.[1] ?? "";
+		const url = URL.parse(decodeHTML(href), fileUrl)?.href;
 		if (url === undefined) continue;
 		papers.push({
-			title: htmlToText(match[2] ?? "").trim(),
-			authors: htmlToText(match[3] ?? "")
+			title: htmlToText(body.slice(link.end, linkEnd.start)).trim(),
+			authors: htmlToText(body.slice(names.end, namesEnd.start))
 				.replace(/\([^)]*\)/g, "")
 				.split(",")
 				.map((name) => name.trim())
@@ -163,13 +198,12 @@ function readPopets(body: string, fileUrl: string) {
 			url: url,
 		});
 	}
-	return papers;
 }
 
 function readOai(body: string) {
 	const papers: PublishedPaper[] = [];
 	for (const record of body.split("<record>").slice(1)) {
-		const title = record.match(/<dc:title[^>]*>([\s\S]*?)<\/dc:title>/)?.[1];
+		const title = contentsOf(record, "dc:title")[0];
 		const page = [
 			...record.matchAll(/<dc:identifier>(https:[^<]+)<\/dc:identifier>/g),
 		]
