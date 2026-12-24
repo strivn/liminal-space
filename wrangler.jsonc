@@ -25,6 +25,7 @@
 			"/liminal-space/api/owner/comments",
 			"/liminal-space/api/owner/ask",
 			"/liminal-space/api/owner/push",
+			"/liminal-space/api/owner/push/off",
 			"!/liminal-space/*.*",
 			"!/liminal-space/*/"
 		]
@@ -99,6 +100,7 @@
 					"/liminal-space/api/owner/comments",
 					"/liminal-space/api/owner/ask",
 					"/liminal-space/api/owner/push",
+					"/liminal-space/api/owner/push/off",
 					"!/liminal-space/*.*",
 					"!/liminal-space/*/"
 				]

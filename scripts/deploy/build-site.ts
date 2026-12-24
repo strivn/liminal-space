@@ -26,6 +26,7 @@ import {
 	isJsonObject,
 	type JsonObject,
 } from "../../shared/narrow.ts";
+import { SERVICE_WORKER_POLICY } from "../../shared/notify-protocol.ts";
 import {
 	type CharDictionaryRow,
 	type CharDrawing,
@@ -87,7 +88,7 @@ const CONTENT_SECURITY_POLICY =
 	`img-src 'self' data: https://arxiv.org ${LAB_IMAGES.join(" ")}; ` +
 	"font-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; " +
 	// Only DOMPurify may write HTML
-	"require-trusted-types-for 'script'; trusted-types dompurify";
+	`require-trusted-types-for 'script'; trusted-types dompurify ${SERVICE_WORKER_POLICY}`;
 const KEEP_A_YEAR = "  Cache-Control: public, max-age=31536000, immutable";
 const KEPT_FILES = [
 	"app.js",

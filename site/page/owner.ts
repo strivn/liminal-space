@@ -74,7 +74,7 @@ export async function postChange(route: string, body: string) {
 	}
 }
 
-function failureOf(response: Response | null): Failure | null {
+export function failureOf(response: Response | null): Failure | null {
 	if (response === null) return UNREACHABLE;
 	if (response.type === "opaqueredirect" || response.status === 403)
 		return SIGNED_OUT;

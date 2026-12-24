@@ -4,6 +4,8 @@ type NotifyKind = "midday" | "night";
 export type NotifyPayload = { kind: NotifyKind; line: string; badge: number };
 export type ReplyPayload = { kind: "reply"; line: string; entryId: string };
 export const NOTIFY_TITLE = "Liminal Space";
+// Named in the page's policy
+export const SERVICE_WORKER_POLICY = "service-worker";
 
 export function notifyPayloadOf(
 	data: unknown,

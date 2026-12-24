@@ -125,7 +125,7 @@ Feature: Reading the page
     When the owner saves the comment and returns to the page later
     Then today's papers show at the top
 
-  @skip @owner
+  @owner
   Scenario: The owner turns notifications on, and off again
     When the owner opens their page and turns on notifications
     Then the site can notify this device

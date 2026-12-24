@@ -10,6 +10,7 @@ import {
 	answerOwnerPushKey,
 	answerOwnerSelected,
 	answerOwnerState,
+	answerPushRemoval,
 	answerPushSubscription,
 	answerRead,
 	answerStandout,
@@ -123,6 +124,11 @@ const ROUTES: Route[] = [
 			GET: { handler: answerOwnerPushKey },
 			POST: { handler: answerPushSubscription },
 		},
+	},
+	{
+		path: "/liminal-space/api/owner/push/off",
+		auth: "owner",
+		methods: { POST: { handler: answerPushRemoval } },
 	},
 ];
 
