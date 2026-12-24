@@ -53,6 +53,7 @@ import {
 	OWNER_API,
 	notice as ownerNotice,
 	refreshOnReturn,
+	reloadPage,
 	type Sender,
 	SIGNED_IN_AGAIN,
 	signInAgainOnce,
@@ -145,17 +146,33 @@ export async function start(): Promise<Drawn> {
 
 	// Status region comes first
 	startStatusRegion();
+	const setRefresh = startRefresh();
 	try {
-		return await drawFromData(main, failed);
+		return await drawFromData(main, failed, setRefresh);
 	} finally {
 		removeLoading(main);
 		main.removeAttribute("aria-busy");
 	}
 }
 
+// Works before anything loads
+function startRefresh(): (action: () => void) => void {
+	const button = document.querySelector<HTMLElement>(".phone-bar__refresh");
+	if (button === null) throw new Error("index.html has no Refresh button");
+	let action = reloadPage;
+	button.append(refreshIcon());
+	button.addEventListener("click", () => action());
+	return (next) => {
+		action = next;
+	};
+}
+
+type SetRefresh = ReturnType<typeof startRefresh>;
+
 async function drawFromData(
 	main: HTMLElement,
 	failed: () => void,
+	setRefresh: SetRefresh,
 ): Promise<Drawn> {
 	const views = createViews(isOwnerPage());
 	const selectedLoad = startSelected(views);
@@ -211,6 +228,7 @@ async function drawFromData(
 		{ index: index, papers: published },
 		wordsFilesOf(index),
 		fetchSearchEntries,
+		setRefresh,
 	);
 	if (isOwnerPage() && owner === null) {
 		const header = document.getElementById("freshness");
@@ -358,7 +376,11 @@ function startSearch(
 	};
 }
 
-function startReadingPlace(main: HTMLElement, phoneBar: HTMLElement) {
+function startReadingPlace(
+	main: HTMLElement,
+	phoneBar: HTMLElement,
+	setRefresh: SetRefresh,
+) {
 	const viewsNav = document.querySelector<HTMLElement>(".views-nav");
 	if (viewsNav === null) throw new Error("index.html has no .views-nav");
 	const barBottom = () => {
@@ -367,10 +389,7 @@ function startReadingPlace(main: HTMLElement, phoneBar: HTMLElement) {
 	};
 	restoreReadingPlace(barBottom, isEntryAddress(location.hash), Date.now());
 	const keepPlace = startSavingPlace(main, barBottom);
-	const refresh = phoneBar.querySelector<HTMLElement>(".phone-bar__refresh");
-	if (refresh === null) throw new Error("index.html has no Refresh button");
-	refresh.append(refreshIcon());
-	refresh.addEventListener("click", () => refreshKeepingPlace(keepPlace));
+	setRefresh(() => refreshKeepingPlace(keepPlace));
 }
 
 function render(
@@ -382,6 +401,7 @@ function render(
 	marked: { index: SiteIndex; papers: MarkedPaper[] },
 	wordsFiles: ReadonlyMap<string, string>,
 	loadSearch: () => Promise<SearchEntry[] | null>,
+	setRefresh: SetRefresh,
 ): Drawn {
 	const header = document.getElementById("freshness");
 	if (header === null) throw new Error("index.html has no #freshness");
@@ -699,7 +719,7 @@ function render(
 	if (owner !== null) refreshOnReturn(refreshState);
 	startStudy(main, wordsFiles, readSiteFile);
 	redraw();
-	startReadingPlace(main, phoneBar);
+	startReadingPlace(main, phoneBar, setRefresh);
 	async function takeSearch() {
 		const entries = await loadSearch();
 		if (entries !== null) setSearchEntries(entries);
