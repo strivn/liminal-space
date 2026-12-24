@@ -10,8 +10,9 @@ import { dirname } from "node:path";
 import { type ParseArgsOptionsConfig, parseArgs } from "node:util";
 import { isArxivId, normalizeId } from "../../../shared/arxiv-id.ts";
 import { cleanEntry } from "../../../shared/clean-text.ts";
-import { cutAtWord, FIELD_CAPS } from "../../../shared/entry-checks.ts";
+import { FIELD_CAPS } from "../../../shared/entry-checks.ts";
 import { errorCode } from "../../../shared/narrow.ts";
+import { cutAtWord } from "../../../shared/text.ts";
 import {
 	appendDigestLine,
 	digestLine,

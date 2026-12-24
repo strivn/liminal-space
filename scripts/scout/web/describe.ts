@@ -10,11 +10,8 @@ import { isIP } from "node:net";
 import type { Readable } from "node:stream";
 import { decodeHTMLAttribute } from "entities";
 import { cleanText } from "../../../shared/clean-text.ts";
-import {
-	cutAtWord,
-	isUsableDescription,
-} from "../../../shared/entry-checks.ts";
 import { isJsonObject, type JsonObject } from "../../../shared/narrow.ts";
+import { cutAtWord } from "../../../shared/text.ts";
 import {
 	type ParsedLine,
 	readDigests,
@@ -25,6 +22,7 @@ import CONSTANTS from "../../lib/constants.json" with { type: "json" };
 import { failureReason } from "../../lib/fetch-problem.ts";
 import { attribute, type Tag, tagsNamed } from "../../lib/html.ts";
 import { FetchRefused, publicAddress } from "../../lib/public-address.ts";
+import { isUsableDescription } from "../usable-description.ts";
 
 const fail: Fail = failer("describe.ts");
 

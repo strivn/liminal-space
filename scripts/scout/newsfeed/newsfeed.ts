@@ -1,16 +1,13 @@
 // Collect the day's newsfeed
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import {
-	ADDED_TYPES,
-	cutAtWord,
-	normalizeUrl,
-	readLines,
-} from "../../../shared/entry-checks.ts";
+import { readLines } from "../../../shared/digest-lines.ts";
+import { ADDED_TYPES } from "../../../shared/entry-checks.ts";
 import {
 	errorCode,
 	isJsonObject,
 	type JsonObject,
 } from "../../../shared/narrow.ts";
+import { cutAtWord, normalizeUrl } from "../../../shared/text.ts";
 import { type Fail, failer } from "../../lib/cli.ts";
 import CONSTANTS from "../../lib/constants.json" with { type: "json" };
 import { feedItems } from "./feed.ts";

@@ -1,6 +1,6 @@
 import { decodeHTMLStrict } from "entities";
-import { withoutControlCharacters } from "./entry-checks.ts";
 import { isJsonObject, type JsonObject } from "./narrow.ts";
+import { withoutControlCharacters } from "./text.ts";
 
 type TextKind = "markup" | "plain";
 

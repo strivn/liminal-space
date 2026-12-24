@@ -1,16 +1,13 @@
 import { existsSync, readFileSync } from "node:fs";
 import { cleanEntry } from "../../shared/clean-text.ts";
 import {
-	ADDED_TYPES,
 	type DigestLine,
-	entryProblems,
-	hasControlCharacter,
-	hasText,
-	isDay,
 	jsonErrorPosition,
-	linkLabel,
-	normalizeUrl,
 	readLines,
+} from "../../shared/digest-lines.ts";
+import {
+	ADDED_TYPES,
+	entryProblems,
 	SCHEMA_KEYS,
 } from "../../shared/entry-checks.ts";
 import {
@@ -18,6 +15,13 @@ import {
 	isJsonObject,
 	type JsonObject,
 } from "../../shared/narrow.ts";
+import {
+	hasControlCharacter,
+	hasText,
+	isDay,
+	linkLabel,
+	normalizeUrl,
+} from "../../shared/text.ts";
 import { type Fail, failer } from "../lib/cli.ts";
 import {
 	daysBefore,

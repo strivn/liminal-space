@@ -12,7 +12,7 @@ import {
 import { basename, dirname, join } from "node:path";
 import { normalizeId } from "../../shared/arxiv-id.ts";
 import { cleanEntry } from "../../shared/clean-text.ts";
-import { readLines } from "../../shared/entry-checks.ts";
+import { readLines } from "../../shared/digest-lines.ts";
 import { errorCode } from "../../shared/narrow.ts";
 
 export type ParsedLine = { index: number; digest: unknown };

@@ -1,14 +1,11 @@
 // Find published and preprint versions
 import { setTimeout as sleep } from "node:timers/promises";
 import { isArxivId, normalizeId } from "../../../shared/arxiv-id.ts";
-import {
-	entryProblems,
-	FIELD_CAPS,
-	isHttpsUrl,
-} from "../../../shared/entry-checks.ts";
+import { entryProblems, FIELD_CAPS } from "../../../shared/entry-checks.ts";
 import { isLocalHost } from "../../../shared/local-address.ts";
 import { isJsonObject, type JsonObject } from "../../../shared/narrow.ts";
 import { isRelayPdfUrl } from "../../../shared/pdf-relay.ts";
+import { isHttpsUrl } from "../../../shared/text.ts";
 import { readDigests, writeChangedLines } from "../../digests/digests-file.ts";
 import { type Fail, failer } from "../../lib/cli.ts";
 import CONSTANTS from "../../lib/constants.json" with { type: "json" };

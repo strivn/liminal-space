@@ -3,8 +3,9 @@ import { existsSync } from "node:fs";
 import { setTimeout as pause } from "node:timers/promises";
 import { decodeHTML, decodeHTMLAttribute } from "entities";
 import { isArxivId, normalizeId } from "../../../shared/arxiv-id.ts";
-import { cutAtWord, FIELD_CAPS } from "../../../shared/entry-checks.ts";
+import { FIELD_CAPS } from "../../../shared/entry-checks.ts";
 import { isJsonObject, type JsonObject } from "../../../shared/narrow.ts";
+import { cutAtWord } from "../../../shared/text.ts";
 import {
 	type ParsedLine,
 	readDigests,

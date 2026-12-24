@@ -9,12 +9,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import {
-	hasControlCharacter,
-	hasText,
-	readLines,
-	UnloadedLine,
-} from "../../shared/entry-checks.ts";
+import { readLines, UnloadedLine } from "../../shared/digest-lines.ts";
 import {
 	LOG_FILE_NAME,
 	MAX_LOG_BYTES,
@@ -36,6 +31,7 @@ import {
 	STUDY_WORDS_PATH,
 } from "../../shared/site-data-shape.ts";
 import { MAX_STUDY_BYTES } from "../../shared/study-protocol.ts";
+import { hasControlCharacter, hasText } from "../../shared/text.ts";
 import { digestLine } from "../digests/digests-file.ts";
 import {
 	FEEDBACK_DAYS,

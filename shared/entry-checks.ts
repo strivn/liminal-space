@@ -1,9 +1,16 @@
 import { isLabFigure } from "./lab-figures.ts";
 import { isJsonObject, type JsonObject } from "./narrow.ts";
 import { openalexProblems } from "./openalex.ts";
+import {
+	DATE_FORMAT,
+	hasControlCharacter,
+	hasText,
+	isDay,
+	isHttpsUrl,
+	isHttpUrl,
+	isRealDate,
+} from "./text.ts";
 
-const DATE_FORMAT = /^\d{4}-\d{2}-\d{2}$/;
-const USABLE_DESCRIPTION_WORDS = 8;
 export const ADDED_TYPES: readonly unknown[] = ["news", "article", "report"];
 export const SCHEMA_KEYS = [
 	"id",
@@ -18,7 +25,6 @@ export const SCHEMA_KEYS = [
 	"figure",
 	"ad_hoc",
 ];
-const TRACKING_PARAMETERS = ["fbclid", "gclid", "msclkid", "mc_cid", "mc_eid"];
 
 export const FIELD_CAPS = {
 	id: 2100,
@@ -51,92 +57,6 @@ const CAPPED_FIELDS = [
 ] as const;
 
 type CheckMode = "add" | "check";
-export function jsonErrorPosition(error: unknown) {
-	if (!(error instanceof Error)) {
-		return null;
-	}
-	const match = error.message.match(
-		/at position (\d+) \(line (\d+) column (\d+)\)$/,
-	);
-	if (match === null) {
-		return null;
-	}
-	return {
-		offset: Number(match[1]),
-		line: Number(match[2]),
-		column: Number(match[3]),
-	};
-}
-
-function parseLine(line: string): unknown {
-	const match = line.match(/^digest\(([\s\S]*)\);?\s*$/);
-	if (match === null || match[1] === undefined) {
-		throw new Error("doesn't load");
-	}
-	try {
-		return JSON.parse(match[1]);
-	} catch (error) {
-		const position = jsonErrorPosition(error);
-		if (position === null) {
-			throw new Error("doesn't load");
-		}
-		// Skip the "digest(" prefix
-		throw new Error(`doesn't load (at column ${position.offset + 8})`);
-	}
-}
-
-export class UnloadedLine extends Error {
-	line: number;
-	problem: string;
-	constructor(line: number, problem: string) {
-		super(`line ${line} ${problem}`);
-		this.line = line;
-		this.problem = problem;
-	}
-}
-
-export type DigestLine =
-	| { number: number; digest: unknown; problem?: never }
-	| { number: number; problem: string; digest?: never };
-
-export function readLines(text: string) {
-	const lines = text.split("\n");
-	const result: DigestLine[] = [];
-	for (let i = 0; i < lines.length; i++) {
-		const line = lines[i];
-		if (line === undefined || line.trim() === "") {
-			continue;
-		}
-		try {
-			result.push({ number: i + 1, digest: parseLine(line) });
-		} catch (error) {
-			if (!(error instanceof Error)) {
-				throw error;
-			}
-			result.push({ number: i + 1, problem: error.message });
-		}
-	}
-	return result;
-}
-export function hasText(value: unknown): value is string {
-	return typeof value === "string" && value.trim() !== "";
-}
-
-const WORD_SEGMENTER = new Intl.Segmenter(undefined, { granularity: "word" });
-
-export function isUsableDescription(text: string): boolean {
-	const withoutUrls = text.replace(/https?:\/\/\S+/g, " ");
-	let words = 0;
-	for (const part of WORD_SEGMENTER.segment(withoutUrls)) {
-		if (part.isWordLike) {
-			words += 1;
-			if (words >= USABLE_DESCRIPTION_WORDS) {
-				return true;
-			}
-		}
-	}
-	return false;
-}
 
 function isAbsent(value: unknown) {
 	if (value === undefined || value === null) {
@@ -145,114 +65,11 @@ function isAbsent(value: unknown) {
 	return typeof value === "string" && value.trim() === "";
 }
 
-function isRealDate(text: string) {
-	const date = new Date(`${text}T00:00:00Z`);
-	if (Number.isNaN(date.getTime())) {
-		return false;
-	}
-	return date.toISOString().slice(0, 10) === text;
-}
-
-export function isDay(value: unknown): value is string {
-	return (
-		typeof value === "string" && DATE_FORMAT.test(value) && isRealDate(value)
-	);
-}
-
-export function hasControlCharacter(value: string) {
-	// biome-ignore lint/suspicious/noControlCharactersInRegex: finding control characters is the point of this check
-	return /[\x00-\x1f\x7f-\x9f\u2028\u2029]/.test(value);
-}
-
-export function withoutControlCharacters(text: string): string {
-	return (
-		text
-			.replace(ESCAPE_SEQUENCE, "")
-			// biome-ignore lint/suspicious/noControlCharactersInRegex: removing control characters is the point
-			.replace(/[\x00-\x1f\x7f-\x9f]/g, "")
-	);
-}
-
-const ESCAPE_SEQUENCE =
-	// biome-ignore lint/suspicious/noControlCharactersInRegex: matching escape sequences is the point
-	/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]/g;
-
-export function cutAtWord(text: string, max: number): string {
-	if (text.length <= max) {
-		return text;
-	}
-	const cut = text.slice(0, max - 1);
-	const lastSpace = cut.lastIndexOf(" ");
-	if (lastSpace > 0) {
-		return `${cut.slice(0, lastSpace)}…`;
-	}
-	return `${cut}…`;
-}
-
-export function isHttpUrl(value: unknown): value is string {
-	if (typeof value !== "string") {
-		return false;
-	}
-	// Refuse space and control characters
-	if (/\s/.test(value) || hasControlCharacter(value)) {
-		return false;
-	}
-	const parsed = URL.parse(value);
-	if (parsed === null) {
-		return false;
-	}
-	return parsed.protocol === "http:" || parsed.protocol === "https:";
-}
-
-export function linkLabel(item: unknown, place: string): string {
-	if (!isJsonObject(item)) {
-		return place;
-	}
-	if (isHttpUrl(item.url)) {
-		return item.url;
-	}
-	if (hasText(item.title) && !hasControlCharacter(item.title)) {
-		return `"${item.title}"`;
-	}
-	return place;
-}
-
 function isNameList(value: unknown) {
 	if (!Array.isArray(value)) {
 		return false;
 	}
 	return value.every((name) => hasText(name));
-}
-
-function isTrackingParameter(name: string) {
-	const lower = name.toLowerCase();
-	return lower.startsWith("utm_") || TRACKING_PARAMETERS.includes(lower);
-}
-
-export function normalizeUrl(url: string): string {
-	const parsed = URL.parse(url);
-	if (
-		parsed === null ||
-		(parsed.protocol !== "http:" && parsed.protocol !== "https:")
-	) {
-		return url;
-	}
-	const host = parsed.host.replace(/^www\./, "");
-	let path = parsed.pathname;
-	if (path.endsWith("/")) {
-		path = path.slice(0, -1);
-	}
-	const kept = new URLSearchParams();
-	for (const [name, value] of parsed.searchParams) {
-		if (!isTrackingParameter(name)) {
-			kept.append(name, value);
-		}
-	}
-	let query = kept.toString();
-	if (query !== "") {
-		query = `?${query}`;
-	}
-	return `https://${host}${path}${query}`;
 }
 
 const LINK_KEYS = ["label", "url"];
@@ -476,10 +293,6 @@ function cameraReadyProblems(value: unknown) {
 		}
 	}
 	return problems;
-}
-
-export function isHttpsUrl(value: unknown): value is string {
-	return isHttpUrl(value) && value.startsWith("https:");
 }
 
 function preprintProblems(value: unknown) {

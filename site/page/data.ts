@@ -1,4 +1,4 @@
-import { FIELD_CAPS, hasText, isDay } from "../../shared/entry-checks.ts";
+import { FIELD_CAPS } from "../../shared/entry-checks.ts";
 import { isJsonObject } from "../../shared/narrow.ts";
 import { OPENALEX_CAPS } from "../../shared/openalex.ts";
 import {
@@ -12,6 +12,7 @@ import {
 	type SiteIndex,
 	STUDY_WORDS_PATH,
 } from "../../shared/site-data-shape.ts";
+import { hasText, isDay } from "../../shared/text.ts";
 
 export function isOwnerPage() {
 	if (typeof location === "undefined") return false;

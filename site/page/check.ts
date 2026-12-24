@@ -1,6 +1,7 @@
 // Checks digest lines before drawing
-import { hasText, isDay } from "../../shared/entry-checks.ts";
+
 import { isJsonObject } from "../../shared/narrow.ts";
+import { hasText, isDay } from "../../shared/text.ts";
 import type { Day, Entry, Skipped } from "./types.ts";
 
 export function entryProblems(entry: unknown) {

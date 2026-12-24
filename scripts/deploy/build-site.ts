@@ -12,13 +12,8 @@ import {
 } from "node:fs";
 import { basename, dirname, join, posix, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import {
-	FIELD_CAPS,
-	hasText,
-	isDay,
-	readLines,
-	UnloadedLine,
-} from "../../shared/entry-checks.ts";
+import { readLines, UnloadedLine } from "../../shared/digest-lines.ts";
+import { FIELD_CAPS } from "../../shared/entry-checks.ts";
 import { digestMarkdown } from "../../shared/entry-markdown.ts";
 import { LAB_FIGURE_ADDRESSES } from "../../shared/lab-figures.ts";
 import {
@@ -51,6 +46,7 @@ import {
 	STUDY_CHARS_FOLDER,
 	STUDY_FOLDER,
 } from "../../shared/site-data-shape.ts";
+import { hasText, isDay } from "../../shared/text.ts";
 import { standoutsPath } from "../lib/standouts.ts";
 
 const SITE_FOLDER =
