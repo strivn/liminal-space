@@ -69,7 +69,7 @@ function metaOf(entry: Entry): string {
 }
 
 // The owner's copy only
-export type Notes = Pick<StandoutBoard, "setNote" | "warning">;
+type Notes = Pick<StandoutBoard, "setNote" | "warning">;
 
 type Typing = { drafts: Map<string, string>; redrawing: boolean };
 
