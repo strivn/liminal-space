@@ -1,7 +1,7 @@
 import { hasText } from "../../shared/entry-checks.ts";
 import { isJsonObject } from "../../shared/narrow.ts";
 import { OWNER_TEXT_CHARS } from "../../shared/owner-protocol.ts";
-import { SHORT_MONTHS } from "./days.ts";
+import { jakartaToday, SHORT_MONTHS } from "./days.ts";
 import { el, status } from "./dom.ts";
 import { titleLinksOf } from "./entry.ts";
 import { needsSignIn, reloadButton } from "./owner.ts";
@@ -46,9 +46,12 @@ function newestMarkFirst(papers: MarkedPaper[]): MarkedPaper[] {
 	return papers.slice().sort((a, b) => b.date.localeCompare(a.date));
 }
 
-function shortDay(date: string): string {
+function shortDay(date: string, today: string): string {
 	const month = SHORT_MONTHS[Number(date.slice(5, 7)) - 1] ?? "";
-	return `${Number(date.slice(8))} ${month}`;
+	const day = `${Number(date.slice(8))} ${month}`;
+	const year = date.slice(0, 4);
+	if (year === today.slice(0, 4)) return day;
+	return `${day} ${year}`;
 }
 
 function authorsLine(authors: string[]): string {
@@ -148,6 +151,7 @@ function noteCard(
 function paperRow(
 	paper: MarkedPaper,
 	position: number,
+	today: string,
 	notes: Notes | null,
 	typing: Typing,
 ) {
@@ -168,7 +172,7 @@ function paperRow(
 	return el(
 		"article",
 		{ class: "standout" },
-		el("p", { class: "standout__date" }, shortDay(paper.date)),
+		el("p", { class: "standout__date" }, shortDay(paper.date, today)),
 		el(
 			"div",
 			null,
@@ -260,9 +264,12 @@ export function createSelectedView(
 			});
 			return button;
 		});
+		const today = jakartaToday(new Date());
 		const rows = shown
 			.filter((paper) => picked === null || topicOf(paper.entry) === picked)
-			.map((paper, position) => paperRow(paper, position, notes, typing));
+			.map((paper, position) =>
+				paperRow(paper, position, today, notes, typing),
+			);
 		let list: HTMLElement[] = [el("div", { class: "standouts" }, ...rows)];
 		if (shown.length === 0 && retry === null)
 			list = [el("p", { class: "empty" }, SELECTED_TEXT.none)];

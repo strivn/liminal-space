@@ -899,3 +899,16 @@ test("With the reading state not loaded, the owner's Selected shows the papers w
 	expect(listedTitles()).toEqual([alignmentA.title]);
 	expect(selectedView().querySelector("textarea")).toBeNull();
 });
+
+test("A mark from another year shows its year", async () => {
+	const site = siteOf([{ date: TODAY, entries: [alignmentA, alignmentB] }]);
+	publicMarks(site, [
+		{ entry: alignmentA, date: "2026-09-05" },
+		{ entry: alignmentB, date: "2025-12-30" },
+	]);
+	await openPage(site);
+	expect(texts("#selected-view .standout__date")).toEqual([
+		"5 Sep",
+		"30 Dec 2025",
+	]);
+});
