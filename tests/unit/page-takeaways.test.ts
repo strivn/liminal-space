@@ -361,6 +361,40 @@ test("a takeaway saved in a chat shows, with its count, when the page comes back
 	);
 });
 
+test("a state read while a delete is being sent doesn't bring the takeaway back", async () => {
+	const kept = takeaway("k1", "Kept", "2026-09-27T15:00:00.000Z");
+	const site = await ownerWith({ [ID]: [kept] }, 2);
+	let answerDelete = () => {};
+	site.holds["api/owner/takeaways"] = new Promise((done) => {
+		answerDelete = done;
+	});
+	window.confirm = () => true;
+	button().click();
+	[...panel().querySelectorAll<HTMLButtonElement>(".comment-action")]
+		.find((one) => one.textContent === "Delete")
+		?.click();
+	const other = "arxiv:2609.00002";
+	site.owner = {
+		read: {},
+		tags: {},
+		comments: {},
+		feedback: {},
+		takeaways: {
+			[ID]: [kept],
+			[other]: [takeaway("k9", "From a chat", "2026-09-27T16:00:00.000Z")],
+		},
+	};
+	document.dispatchEvent(new Event("visibilitychange"));
+	await vi.waitFor(() =>
+		expect(button(other).getAttribute("aria-label")).toBe("Takeaway (1)"),
+	);
+	expect(button().getAttribute("aria-label")).toBe("Takeaway");
+	expect(cards()).toEqual([]);
+	answerDelete();
+	await settle();
+	expect(button().getAttribute("aria-label")).toBe("Takeaway");
+});
+
 test("privacy: a visitor sees no takeaway and no Takeaway button", async () => {
 	const site = siteOf([
 		{ date: "2026-09-27", entries: [paperEntry("2609.00001", "Paper 1")] },
