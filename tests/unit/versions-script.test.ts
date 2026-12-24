@@ -119,3 +119,143 @@ test("the script stops starting papers once its time budget is spent, newest fir
 		server: "SSRN",
 	});
 });
+
+// Records every OpenAlex question, finds nothing unless told
+async function openalexStandIn(
+	reply: (dois: string[]) => { status?: number; results?: unknown[] },
+	pages: Record<string, string> = {},
+) {
+	const asked: string[][] = [];
+	const base = await serve(
+		(incoming: IncomingMessage, outgoing: ServerResponse) => {
+			const url = new URL(incoming.url ?? "/", "http://stand-in");
+			if (url.pathname !== "/openalex/works") {
+				const page = pages[url.pathname];
+				outgoing.writeHead(page === undefined ? 404 : 200, {
+					"content-type": "text/html",
+				});
+				outgoing.end(page ?? "");
+				return;
+			}
+			const filter = url.searchParams.get("filter") ?? "";
+			const dois = filter.slice("doi:".length).split("|");
+			asked.push(dois);
+			const { status = 200, results = [] } = reply(dois);
+			outgoing.writeHead(status, { "content-type": "application/json" });
+			outgoing.end(JSON.stringify({ results: results }));
+		},
+	);
+	return {
+		asked: asked,
+		env: {
+			CROSSREF_API: base,
+			OPENALEX_API: `${base}/openalex`,
+			DOI_BASE: `${base}/doi`,
+			VERSIONS_BASE: base,
+			VERSIONS_PAUSE_MS: "0",
+			LIMINAL_TODAY: "2026-11-29",
+		},
+	};
+}
+
+function digestsFile(entries: unknown[]) {
+	const file = join(tempFolder("liminal-unit-versions-"), "digests.js");
+	writeFileSync(file, `${digestText("2026-11-29", entries)}\n`);
+	return file;
+}
+
+const numbered = (count: number, id: (n: number) => string) =>
+	Array.from({ length: count }, (_, n) =>
+		paper(id(n), `A Study of Case ${n}`, "Ada Lovelace"),
+	);
+
+const arxivPapers = (count: number) =>
+	numbered(count, (n) => `arxiv:2611.${String(n + 1).padStart(5, "0")}`);
+
+function workOf(entry: { title: string }, doi: string, addresses: string[]) {
+	return {
+		title: entry.title,
+		doi: `https://doi.org/${doi}`,
+		authorships: [{ author: { display_name: "Ada Lovelace" } }],
+		locations: addresses.map((address) => ({
+			landing_page_url: address,
+			source: { type: "journal" },
+		})),
+	};
+}
+
+test("120 waiting papers are asked about in 3 OpenAlex requests", async () => {
+	const { asked, env } = await openalexStandIn(() => ({}));
+	const ran = await runScript(SCRIPT, [digestsFile(arxivPapers(120))], env);
+	expect(ran.code).toBe(0);
+	expect(asked.map((dois) => dois.length)).toEqual([50, 50, 20]);
+	expect(new Set(asked.flat()).size).toBe(120);
+});
+
+test("a failed OpenAlex request costs only its own papers, which are asked about again", async () => {
+	const papers = numbered(120, (n) => `doi:10.5555/case.${n}`);
+	let requests = 0;
+	const { asked, env } = await openalexStandIn((dois) => {
+		requests += 1;
+		if (requests === 2) {
+			return { status: 500 };
+		}
+		return {
+			results: dois.map((doi) => {
+				const n = Number(doi.split(".").at(-1));
+				return workOf({ title: `A Study of Case ${n}` }, doi, [
+					`https://arxiv.org/abs/2611.${String(n + 1).padStart(5, "0")}`,
+				]);
+			}),
+		};
+	});
+	const file = digestsFile(papers);
+	const first = await runScript(SCRIPT, [file], env);
+	expect(first.code).toBe(0);
+	expect(first.stdout).toContain("versions: 70 of 120 papers");
+	const again = await runScript(SCRIPT, [file], env);
+	expect(again.code).toBe(0);
+	expect(asked.at(-1)).toEqual(asked[1]);
+	expect(again.stdout).toContain("versions: 50 of 120 papers");
+});
+
+test("a published record listed under the publisher's DOI reaches the arXiv paper it names", async () => {
+	const papers = arxivPapers(2);
+	const pages: Record<string, string> = {};
+	const works = papers.map((each, n) => {
+		pages[`/articles/${n}`] = [
+			`<meta name="citation_title" content="${each.title}">`,
+			'<meta name="citation_author" content="Lovelace, Ada">',
+			`<meta name="citation_journal_title" content="Journal ${n}">`,
+		].join("\n");
+		return workOf(each, `10.5555/journal.${n}`, [
+			`https://publisher.example.org/articles/${n}`,
+			`https://arxiv.org/abs/2611.${String(n + 1).padStart(5, "0")}v2`,
+		]);
+	});
+	// Answered in the other order
+	const { env } = await openalexStandIn(
+		() => ({ results: works.toReversed() }),
+		pages,
+	);
+	const file = digestsFile(papers);
+	const ran = await runScript(SCRIPT, [file], env);
+	expect(ran.code).toBe(0);
+	const stored = entriesOfLine(readFileSync(file, "utf8").trim());
+	expect(stored.map((each) => each.camera_ready)).toMatchObject([
+		{ venue: "Journal 0" },
+		{ venue: "Journal 1" },
+	]);
+});
+
+test("a paper whose answer is already in hand is not paced", async () => {
+	const { asked, env } = await openalexStandIn(() => ({}));
+	const ran = await runScript(SCRIPT, [digestsFile(arxivPapers(3))], {
+		...env,
+		VERSIONS_PAUSE_MS: "5000",
+		VERSIONS_BUDGET_MS: "4000",
+	});
+	expect(ran.code).toBe(0);
+	expect(ran.stdout).not.toContain("wait for the next run");
+	expect(asked).toHaveLength(1);
+});
