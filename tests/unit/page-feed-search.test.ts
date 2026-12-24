@@ -777,3 +777,31 @@ test("pressing Left or Right arrow in a Search radio group moves the choice with
 	expect(document.activeElement).toBe(word("everything"));
 	expect(location.hash).toBe("#arxiv:2609.00002");
 });
+
+test("after the sidebar's Reset, which goes away, the focus is on the sentence's first blank", async () => {
+	await openPage(siteOf([{ date: TODAY, entries: papers(2) }]), {
+		hash: "#papers",
+	});
+	pick("time", "any time");
+	const reset = document.querySelector<HTMLButtonElement>(".search__reset");
+	reset?.focus();
+	reset?.click();
+	expect(reset?.isConnected).toBe(false);
+	expect(document.activeElement).toBe(blank("kind"));
+});
+
+test("after the empty list's button, which goes away, the focus is on the list", async () => {
+	const site = monthSite([
+		{ date: TODAY, entries: papers(2) },
+		{ date: "2026-08-20", entries: [newsEntry("old", "Old news")] },
+	]);
+	await openPage(site, { hash: "#news" });
+	const button = document.querySelector<HTMLButtonElement>(
+		".search__empty button",
+	);
+	button?.focus();
+	button?.click();
+	await vi.waitFor(() => expect(shownTitles()).toEqual(["Old news"]));
+	expect(button?.isConnected).toBe(false);
+	expect(document.activeElement?.id).toBe("digests");
+});

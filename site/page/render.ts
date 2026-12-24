@@ -421,10 +421,18 @@ function barBottom(): number {
 	return placeLine(phoneBar, viewsNav);
 }
 
-function startReadingPlace(main: HTMLElement, setRefresh: SetRefresh) {
+function startReadingPlace(
+	main: HTMLElement,
+	setRefresh: SetRefresh,
+	viewShown: () => View,
+) {
 	restoreReadingPlace(barBottom, isEntryAddress(location.hash), Date.now());
 	const keepPlace = startSavingPlace(main, barBottom);
-	setRefresh(() => refreshKeepingPlace(keepPlace));
+	setRefresh(() => {
+		// The reload opens this view
+		history.replaceState(null, "", `#${viewShown()}`);
+		refreshKeepingPlace(keepPlace);
+	});
 }
 
 function render(
@@ -812,7 +820,7 @@ function render(
 	loadNewDayOnReturn(newestDayOf(marked.index), isBusy);
 	startStudy(main, wordsFiles, readSiteFile);
 	redraw();
-	startReadingPlace(main, setRefresh);
+	startReadingPlace(main, setRefresh, () => shownView);
 	async function takeSearch() {
 		const entries = await loadSearch();
 		if (entries !== null) setSearchEntries(entries);

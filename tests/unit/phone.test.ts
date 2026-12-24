@@ -623,6 +623,23 @@ describe("a paper's title", () => {
 		return link;
 	}
 
+	test("on a phone, a title in Selected opens in a new tab over the page too", () => {
+		const page = phonePage();
+		start(page);
+		const title = document.createElement("h3");
+		title.className = "standout__title";
+		const link = document.createElement("a");
+		link.href = "https://example.org/paper.pdf";
+		title.append(link);
+		document.body.append(title);
+		document.addEventListener("click", (event) => event.preventDefault(), {
+			once: true,
+		});
+		link.click();
+		expect(link.target).toBe("_blank");
+		expect(link.rel).toBe("noopener");
+	});
+
 	test("on a phone, a paper's title opens in a new tab over the page, and on a desktop window in the same tab", () => {
 		const page = phonePage();
 		start(page);

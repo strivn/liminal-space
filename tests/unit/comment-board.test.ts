@@ -1138,9 +1138,85 @@ describe("highlights", () => {
 		);
 		expect(menu.hidden).toBe(true);
 		expect(document.activeElement).toBe(mark);
-		expect(mark.getAttribute("tabindex")).toBe("-1");
-		mark.blur();
-		expect(mark.hasAttribute("tabindex")).toBe(false);
+	});
+
+	test("Tab reaches a highlight, it has a name, and Enter opens its menu", () => {
+		const page = openPage({
+			saved: { [ENTRY_ID]: [highlightOn("h1", "steering vectors fail")] },
+		});
+		const view = page.views[0] as CommentView;
+		const mark = markIn(view);
+		expect(mark.tabIndex).toBe(0);
+		expect(mark.getAttribute("role")).toBe("button");
+		expect(mark.getAttribute("aria-label")).toBe(
+			"Highlight: steering vectors fail",
+		);
+		const menu = document.querySelector<HTMLElement>(
+			".highlight-menu",
+		) as HTMLElement;
+		for (const key of ["Enter", " "]) {
+			mark.focus();
+			const down = new KeyboardEvent("keydown", {
+				key: key,
+				bubbles: true,
+				cancelable: true,
+			});
+			mark.dispatchEvent(down);
+			expect(down.defaultPrevented, key).toBe(true);
+			expect(menu.hidden, key).toBe(false);
+			expect(document.activeElement?.textContent, key).toBe("Comment");
+			menu.dispatchEvent(
+				new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+			);
+		}
+	});
+
+	test("a commented passage is named as commented", () => {
+		const page = openPage({
+			saved: {
+				[ENTRY_ID]: [
+					passageThread("t1", "steering vectors fail", 1, comment("c1", "A")),
+				],
+			},
+		});
+		expect(
+			markIn(page.views[0] as CommentView).getAttribute("aria-label"),
+		).toBe("Commented: steering vectors fail");
+	});
+
+	test("closing the panel a commented passage opened puts the focus back on it", () => {
+		const page = openPage({
+			screen: "narrow",
+			saved: {
+				[ENTRY_ID]: [
+					passageThread("t1", "steering vectors fail", 1, comment("c1", "A")),
+				],
+			},
+		});
+		const view = page.views[0] as CommentView;
+		markIn(view).focus();
+		markIn(view).dispatchEvent(
+			new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+		);
+		expect(page.board.sheet.contains(document.activeElement)).toBe(true);
+		page.board.sheet.close();
+		expect(document.activeElement).toBe(markIn(view));
+	});
+
+	test("after Remove highlight the focus stays on the entry's title", () => {
+		const page = openPage({
+			saved: { [ENTRY_ID]: [highlightOn("h1", "steering vectors fail")] },
+		});
+		const view = page.views[0] as CommentView;
+		const link = document.createElement("a");
+		link.href = "https://example.org/paper";
+		view.article?.querySelector(".entry__title")?.append(link);
+		markIn(view).click();
+		press(
+			document.querySelector(".highlight-menu") as HTMLElement,
+			"Remove highlight",
+		);
+		expect(document.activeElement).toBe(link);
 	});
 
 	test("a click outside the highlight menu closes it", () => {

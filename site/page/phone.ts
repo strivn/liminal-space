@@ -117,7 +117,9 @@ function openTitlesOverPage(signal: AbortSignal) {
 		"click",
 		(event) => {
 			if (!(event.target instanceof Element)) return;
-			const link = event.target.closest<HTMLAnchorElement>(".entry__title a");
+			const link = event.target.closest<HTMLAnchorElement>(
+				".entry__title a, .standout__title a",
+			);
 			if (link === null) return;
 			link.target = "_blank";
 			link.rel = "noopener";

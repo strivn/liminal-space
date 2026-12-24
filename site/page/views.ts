@@ -61,9 +61,12 @@ export function createViews(owner: boolean): {
 	document
 		.querySelector<HTMLAnchorElement>(".skip-link")
 		?.addEventListener("click", (event) => {
-			if (showing === null || isFeedView(showing)) return;
+			if (showing === null) return;
+			// The address names the view
 			event.preventDefault();
-			boxes.get(BOXES[showing])?.focus();
+			const box = boxes.get(BOXES[showing]);
+			box?.focus();
+			box?.scrollIntoView();
 		});
 
 	// Links open their entry's view
@@ -81,6 +84,7 @@ export function createViews(owner: boolean): {
 			scrolls.set(showing, document.documentElement.scrollTop);
 		const first = showing === null;
 		showing = view;
+		document.title = `${VIEW_NAMES[view]} · Liminal Space`;
 		for (const [id, box] of boxes)
 			box.toggleAttribute("hidden", id !== BOXES[view]);
 		page?.classList.toggle("page--selected", view === "selected");

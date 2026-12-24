@@ -302,7 +302,11 @@ export function createSearch(
 		{ type: "button", class: "search__reset" },
 		"Reset",
 	);
-	resetButton.addEventListener("click", reset);
+	resetButton.addEventListener("click", () => {
+		reset();
+		// Reset removes its own button
+		blanks.kind.button.focus();
+	});
 	// Shown while older months load
 	const looking = el(
 		"p",

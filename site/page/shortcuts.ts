@@ -19,6 +19,8 @@ export function listenForShortcuts(needs: ShortcutNeeds): void {
 		if (event.metaKey || event.ctrlKey || event.altKey) return;
 		if (event.isComposing || event.repeat || event.defaultPrevented) return;
 		if (isTypingIn(event.target)) return;
+		if (document.querySelector('dialog[open], [role="dialog"]:not([hidden])'))
+			return;
 		const key = event.key.toUpperCase();
 		const view = needs.views.find((one) => one.key === key);
 		let acted = false;
