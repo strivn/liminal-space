@@ -200,7 +200,7 @@ export async function notesFor(
 	const statements: D1PreparedStatement[] = [];
 	for (let start = 0; start < ids.length; start += MAX_BOUND_VALUES) {
 		const chunk = ids.slice(start, start + MAX_BOUND_VALUES);
-		const marks = chunk.map(() => "?").join(", ");
+		const marks = chunk.map((_id, k) => `?${k + 1}`).join(", ");
 		statements.push(
 			db
 				.prepare(
@@ -212,9 +212,11 @@ export async function notesFor(
 					`SELECT entry_id, to_read, learn_first FROM tags WHERE entry_id IN (${marks})`,
 				)
 				.bind(...chunk),
+			// Selections share this statement
 			db
 				.prepare(
-					`SELECT entry_id, mark, date FROM feedback WHERE entry_id IN (${marks})`,
+					`SELECT entry_id, mark, date, NULL AS note FROM feedback WHERE entry_id IN (${marks}) ` +
+						`UNION ALL SELECT entry_id, NULL, date, note FROM standouts WHERE date IS NOT NULL AND entry_id IN (${marks})`,
 				)
 				.bind(...chunk),
 			db
@@ -241,6 +243,7 @@ export async function notesFor(
 				read: null,
 				tags: null,
 				feedback: null,
+				selected: null,
 				threads: [],
 				takeaways: [],
 			};
@@ -276,7 +279,12 @@ export async function notesFor(
 			noteOf(String(row.entry_id)).tags = tags;
 		}
 		for (const row of feedbackRows.results) {
-			noteOf(String(row.entry_id)).feedback = feedbackFromRow(row);
+			const note = noteOf(String(row.entry_id));
+			if (row.mark === null) {
+				note.selected = { date: String(row.date), note: String(row.note) };
+			} else {
+				note.feedback = feedbackFromRow(row);
+			}
 		}
 		for (const row of threadRows.results) {
 			const id = String(row.id);

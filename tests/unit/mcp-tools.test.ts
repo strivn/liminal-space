@@ -587,6 +587,29 @@ test("security: add_links queues a link given twice in one call only once, and a
 	assert.equal(requestRows(db).length, 2);
 });
 
+test("get_digest and search say that a paper is selected, with its note, and nothing once it is unmarked", async () => {
+	const { db, env } = siteWith();
+	seed(db, "2026-10-20", aPaper("Steering study"));
+	seed(db, "2026-10-20", aPaper("Unmarked study"));
+	const mark = db.prepare(
+		"INSERT INTO standouts (entry_id, date, note) VALUES (?, ?, ?)",
+	);
+	mark.run("arxiv:steering-study", "2026-10-21", "Strong baseline.");
+	mark.run("arxiv:unmarked-study", null, "Kept for later.");
+	const answers = [
+		textOf(await callTool("get_digest", {}, env)),
+		textOf(await callTool("search", { query: "study" }, env)),
+	];
+	for (const text of answers) {
+		assert.equal(text.match(/selected \(2026-10-21\)/g)?.length, 1, text);
+		assert.ok(
+			text.includes("- The user's note on selecting it: Strong baseline.\n"),
+			text,
+		);
+		assert.ok(!text.includes("Kept for later."), text);
+	}
+});
+
 // What became of a request
 
 function finishedRequest(
@@ -1029,8 +1052,10 @@ test("a search result shows the owner's marks and comments, and an untouched ent
 		touched?.includes("read: paper (2026-10-20), tags: To read, liked"),
 		text,
 	);
-	assert.ok(touched?.includes('On "An abstract" (abstract)'), text);
-	assert.ok(touched?.includes("compare with debate"), text);
+	assert.match(
+		touched ?? "",
+		/On the passage below \(abstract\):\n\n<publisher-text>\n\n[^\n]+\n\n> An abstract\n\n<\/publisher-text>\n\n {2}- 2026-10-20: compare with debate/,
+	);
 	assert.ok(plain, text);
 	assert.equal(plain.includes("marks"), false, plain);
 	assert.equal(plain.includes("comments"), false, plain);

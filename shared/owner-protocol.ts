@@ -47,6 +47,7 @@ export type EntryNotes = {
 	read: ReadMark | null;
 	tags: Tags | null;
 	feedback: FeedbackMark | null;
+	selected: { date: string; note: string } | null;
 	threads: SiteThread[];
 	takeaways: Takeaway[];
 };
