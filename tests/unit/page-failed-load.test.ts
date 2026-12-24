@@ -154,6 +154,54 @@ test("Refresh reloads after the first load failed", async () => {
 	expect(reload).toHaveBeenCalledOnce();
 });
 
+test.each([
+	["Try again", () => tryAgain().click()],
+	[
+		"a return to the page",
+		() => document.dispatchEvent(new Event("visibilitychange")),
+	],
+])(
+	"comments a link asks for open once the state is read on %s",
+	async (_name, readState) => {
+		const site = ownerSite();
+		(site.owner as { comments: unknown }).comments = {
+			[FIRST]: [
+				{
+					id: "t1",
+					field: null,
+					passage: null,
+					occurrence: null,
+					comments: [
+						{
+							id: "c1",
+							text: "Does it hold?",
+							created: "2026-09-27T04:00:00.000Z",
+							edited: null,
+						},
+					],
+				},
+			],
+		};
+		site.statuses[STATE] = 500;
+		const panel = () => document.querySelector("dialog[open]");
+		await openPage(site, {
+			owner: true,
+			narrow: true,
+			hash: `?comments=open#${FIRST}`,
+		});
+		expect(panel()).toBeNull();
+		delete site.statuses[STATE];
+		readState();
+		await vi.waitFor(() =>
+			expect(panel()?.textContent).toContain("Does it hold?"),
+		);
+		document.querySelector<HTMLDialogElement>("dialog[open]")?.close();
+		document.dispatchEvent(new Event("visibilitychange"));
+		await settle();
+		expect(panel()).toBeNull();
+	},
+);
+
 test("Logs asks again on the next visit after a failure", async () => {
 	const site = ownerSite();
 	site.statuses[LOGS] = 500;

@@ -603,7 +603,13 @@ export function createCommentBoard(
 		if (card instanceof HTMLElement) card.focus();
 	}
 
+	// Asked before the start
+	let wanted: string | null = null;
 	function openComments(entryId: string) {
+		if (!panel.dialog.isConnected) {
+			wanted = entryId;
+			return;
+		}
 		if (columnQuery.matches) return;
 		for (const view of store.views.values()) {
 			if (view.entry.id === entryId) openPanel(view, null);
@@ -902,6 +908,7 @@ export function createCommentBoard(
 			details.addEventListener("toggle", placeAll);
 
 		drawAll();
+		if (wanted !== null) openComments(wanted);
 	}
 
 	return {
