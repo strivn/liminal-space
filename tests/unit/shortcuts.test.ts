@@ -205,3 +205,18 @@ test("the skip link moves the focus to the list and leaves News showing", async 
 	expect(document.activeElement?.id).toBe("digests");
 	expect(currentView()).toBe("News");
 });
+
+test("the browser tab's title names the view", async () => {
+	await openPage(ownerSite(), { owner: true });
+	const titles = [document.title];
+	for (const key of ["s", "n", "l"]) {
+		await press(key);
+		titles.push(document.title);
+	}
+	expect(titles).toEqual([
+		"Papers · Liminal Space",
+		"Selected · Liminal Space",
+		"News · Liminal Space",
+		"Logs · Liminal Space",
+	]);
+});

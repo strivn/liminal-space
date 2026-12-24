@@ -84,6 +84,7 @@ export function createViews(owner: boolean): {
 			scrolls.set(showing, document.documentElement.scrollTop);
 		const first = showing === null;
 		showing = view;
+		document.title = `${VIEW_NAMES[view]} · Liminal Space`;
 		for (const [id, box] of boxes)
 			box.toggleAttribute("hidden", id !== BOXES[view]);
 		page?.classList.toggle("page--selected", view === "selected");
