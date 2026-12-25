@@ -74,8 +74,8 @@ let tools: ToolsModule;
 
 beforeAll(async () => {
 	access = await startAccess();
-	mcp = await workerModule<McpModule>("mcp.ts");
-	tools = await workerModule<ToolsModule>("mcp-tools.ts");
+	mcp = await workerModule<McpModule>("mcp/protocol.ts");
+	tools = await workerModule<ToolsModule>("mcp/protocol.ts");
 });
 
 afterAll(async () => {

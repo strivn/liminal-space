@@ -1,12 +1,26 @@
 import {
 	MAX_MCP_BODY_BYTES,
 	PROTOCOL_VERSIONS,
-} from "../../shared/connector-protocol.ts";
-import { isJsonObject, type JsonObject } from "../../shared/narrow.ts";
-import { countedDb } from "./d1.ts";
-import type { Env, RequestLog } from "./env.ts";
-import { BadParams, TOOLS, type ToolAnswer } from "./mcp-tools.ts";
-import { BodyProblem, json, readJson, refuseBody } from "./respond.ts";
+} from "../../../shared/connector-protocol.ts";
+import { isJsonObject, type JsonObject } from "../../../shared/narrow.ts";
+import { countedDb } from "../d1.ts";
+import type { Env, RequestLog } from "../env.ts";
+import { BodyProblem, json, readJson, refuseBody } from "../respond.ts";
+import { addLinksTool, addPapersTool, getAddResultsTool } from "./add.ts";
+import { getDigestTool, getReadingDaysTool } from "./digest.ts";
+import { searchTool } from "./search.ts";
+import { proposeTakeawayTool } from "./takeaway.ts";
+import { BadParams, type Tool, type ToolAnswer } from "./tool.ts";
+
+export const TOOLS: Tool[] = [
+	addPapersTool,
+	addLinksTool,
+	searchTool,
+	getDigestTool,
+	getReadingDaysTool,
+	getAddResultsTool,
+	proposeTakeawayTool,
+];
 
 const PARSE_ERROR = -32700;
 const INVALID_REQUEST = -32600;

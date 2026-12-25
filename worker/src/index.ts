@@ -1,7 +1,7 @@
 import { answerAsk } from "./ask.ts";
 import type { Env, RequestLog } from "./env.ts";
 import { answerLogs } from "./logs.ts";
-import { answerMcpMessage } from "./mcp.ts";
+import { answerMcpMessage } from "./mcp/protocol.ts";
 import { answerPushKey, runNotifications } from "./notify.ts";
 import {
 	answerComments,
