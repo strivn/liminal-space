@@ -27,7 +27,7 @@ import {
 	daysBefore,
 	jakartaToday,
 	MAX_DAYS_BACK,
-	runDateProblem,
+	runDay,
 	takeDateOption,
 } from "../lib/run-date.ts";
 import {
@@ -401,17 +401,11 @@ function main(args: string[]) {
 	}
 
 	// Bad --date stops before reading
-	const today = jakartaToday();
-	if (date !== null) {
-		const problem = runDateProblem(date, today);
-		if (problem !== null) {
-			fail(problem);
-		}
-	}
+	const day = runDay(date, fail);
 	if (isStatus) {
 		status(file, date);
 	} else if (itemsFile !== undefined) {
-		add(file, itemsFile, date || today, adHocCount === 1);
+		add(file, itemsFile, day, adHocCount === 1);
 	}
 }
 

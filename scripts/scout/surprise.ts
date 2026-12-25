@@ -9,12 +9,7 @@ import { type Fail, failer } from "../lib/cli.ts";
 import CONSTANTS from "../lib/constants.json" with { type: "json" };
 import { contentsOf, htmlToText } from "../lib/html.ts";
 import { request } from "../lib/http.ts";
-import {
-	daysBefore,
-	jakartaToday,
-	runDateProblem,
-	takeDateOption,
-} from "../lib/run-date.ts";
+import { daysBefore, runDay, takeDateOption } from "../lib/run-date.ts";
 import { apiFailed, arxivRequest, parseFeed } from "./arxiv/api.ts";
 import { crossrefPaper } from "./proceedings/sites.ts";
 
@@ -486,19 +481,11 @@ async function main(args: string[]) {
 		process.exitCode = 1;
 		return;
 	}
-	const today = jakartaToday();
-	const date = parsed.date;
-	if (date !== null) {
-		const problem = runDateProblem(date, today);
-		if (problem !== null) {
-			fail(problem);
-		}
-	}
+	const lastDay = runDay(parsed.date, fail);
 	const known = idsAlreadyInDigests(file);
-	const lastDay = date || today;
 	const firstDay = daysBefore(lastDay, DAYS - 1);
 
-	const quanta = await quantaCandidates(firstDay, date);
+	const quanta = await quantaCandidates(firstDay, parsed.date);
 	const nature = await natureCandidates(firstDay, lastDay);
 	const [quantaLines, natureLines] = await sectionLines(
 		[quanta, nature],
