@@ -12,7 +12,7 @@ import PREPRINT_ICONS from "../icons/preprint-servers.json" with {
 import { railButton, railToggles, showRailIcon } from "./buttons.ts";
 import type { CommentBoard, CommentView } from "./comment-board.ts";
 import { isOwnerPage, siteFile } from "./data.ts";
-import { LONG_DATE } from "./days.ts";
+import { LONG_DATE, utcDay } from "./days.ts";
 import { announce, el } from "./dom.ts";
 import type { FeedbackBoard } from "./feedback-board.ts";
 import { type IconName, iconSvg } from "./icons.ts";
@@ -361,7 +361,7 @@ export function renderEntry(
 			el(
 				"p",
 				{ class: "entry__date" },
-				LONG_DATE.format(new Date(`${entry.published}T00:00:00Z`)),
+				LONG_DATE.format(utcDay(entry.published)),
 			),
 		publishedHeader === null && acceptedLine(entry),
 		entry.journal_ref

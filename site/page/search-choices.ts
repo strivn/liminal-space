@@ -1,6 +1,6 @@
 import type { SearchEntry } from "../../shared/site-data-shape.ts";
 import { venueOf } from "../../shared/venue.ts";
-import { entryWord } from "./days.ts";
+import { entryWord, utcDay } from "./days.ts";
 import { el } from "./dom.ts";
 import { type IconName, iconSvg } from "./icons.ts";
 import type { Sentence } from "./search.ts";
@@ -69,7 +69,7 @@ export function timeWord(time: string, today: string): string {
 		month: "long",
 		year: sameYear ? undefined : "numeric",
 		timeZone: "UTC",
-	}).format(new Date(`${month}-01T00:00:00Z`));
+	}).format(utcDay(`${month}-01`));
 	return `in ${name}`;
 }
 

@@ -1,4 +1,5 @@
 import {
+	addDays,
 	dayCrowned,
 	heatCaption,
 	heatLevel,
@@ -6,6 +7,7 @@ import {
 	heatTitle,
 	shortDayLabel,
 	weekCrowned,
+	weekday,
 } from "./days.ts";
 import { el } from "./dom.ts";
 import { iconSvg } from "./icons.ts";
@@ -106,6 +108,7 @@ export function drawHeatmap(
 	if (heatmap === null) throw new Error("index.html has no #heatmap");
 	const entriesByDate = new Map(days.map((day) => [day.date, day.entries]));
 	const dates = heatmapDays(today);
+	const firstWeekday = weekday(dates[0] ?? today);
 	const focused = document.activeElement;
 	const focusDate =
 		focused instanceof HTMLElement && heatmap.contains(focused)
@@ -118,9 +121,6 @@ export function drawHeatmap(
 		hidden: "",
 	});
 	const squares = dates.map((date, index) => {
-		const weekday = new Date(`${date}T00:00:00Z`).getUTCDay();
-		const firstWeekday =
-			(new Date(`${dates[0]}T00:00:00Z`).getUTCDay() + 6) % 7;
 		const column = Math.floor((index + firstWeekday) / 7) + 1;
 		const drawn = daySquare(
 			date,
@@ -135,7 +135,7 @@ export function drawHeatmap(
 			square.append(iconSvg("crown", "heatmap__crown"));
 		square.setAttribute(
 			"style",
-			`grid-column: ${column}; grid-row: ${((weekday + 6) % 7) + 2}`,
+			`grid-column: ${column}; grid-row: ${weekday(date) + 2}`,
 		);
 		square.addEventListener("click", () => {
 			tooltip.hidden = true;
@@ -157,15 +157,8 @@ export function drawHeatmap(
 	});
 	// First column may start offscreen
 	const mondays = dates
-		.filter(
-			(date, index) =>
-				index === 0 || new Date(`${date}T00:00:00Z`).getUTCDay() === 1,
-		)
-		.map((date) => {
-			const monday = new Date(`${date}T00:00:00Z`);
-			monday.setUTCDate(monday.getUTCDate() - ((monday.getUTCDay() + 6) % 7));
-			return monday.toISOString().slice(0, 10);
-		});
+		.filter((date, index) => index === 0 || weekday(date) === 0)
+		.map((date) => addDays(date, -weekday(date)));
 	const weeks = mondays.map((monday, index) =>
 		el(
 			"span",

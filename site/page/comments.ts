@@ -15,16 +15,13 @@ export function commentTime(iso: string, now: Date, timeZone?: string): string {
 		minute: "2-digit",
 		hourCycle: "h23",
 	});
-	// Labelled date pieces
-	const parts: Record<string, string> = {};
-	for (const part of format.formatToParts(new Date(iso)))
-		parts[part.type] = part.value;
-	let nowYear = "";
-	for (const part of format.formatToParts(now)) {
-		if (part.type === "year") nowYear = part.value;
-	}
+	const partsOf = (date: Date): Record<string, string> =>
+		Object.fromEntries(
+			format.formatToParts(date).map((part) => [part.type, part.value]),
+		);
+	const parts = partsOf(new Date(iso));
 	let day = `${Number(parts.day)} ${SHORT_MONTHS[Number(parts.month) - 1]}`;
-	if (parts.year !== nowYear) day += ` ${parts.year}`;
+	if (parts.year !== partsOf(now).year) day += ` ${parts.year}`;
 	return `${day}, ${parts.hour}:${parts.minute}`;
 }
 
