@@ -1,7 +1,7 @@
 // Hides non-matching entries
-import { el } from "./dom.ts";
-import { hrefId, type OlderDay, olderDayIds } from "./older-day.ts";
-import type { Day } from "./types.ts";
+import { el } from "../dom.ts";
+import { hrefId, type OlderDay, olderDayIds } from "../older-day.ts";
+import type { Day } from "../types.ts";
 
 type FilterLayout = {
 	main: HTMLElement;

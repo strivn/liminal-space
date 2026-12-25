@@ -4,12 +4,14 @@ import type { SearchEntry } from "../../shared/site-data-shape.ts";
 import { PHONE_QUERY } from "../../site/page/phone.ts";
 import {
 	createSearch,
+	type SearchDeps,
+} from "../../site/page/search/search.ts";
+import {
 	type EntryMarks,
 	matchesSentence,
-	type SearchDeps,
 	type Sentence,
 	startingSentence,
-} from "../../site/page/search.ts";
+} from "../../site/page/search/sentence.ts";
 import {
 	newsEntry,
 	openPage,

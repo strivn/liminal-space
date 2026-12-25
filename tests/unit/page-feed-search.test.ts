@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { expect, test, vi } from "vitest";
-import { notesOfThreads } from "../../site/page/search.ts";
+import { notesOfThreads } from "../../site/page/search/sentence.ts";
 import {
 	type FakeSite,
 	listedTitles,

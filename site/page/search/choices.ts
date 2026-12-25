@@ -1,9 +1,9 @@
-import type { SearchEntry } from "../../shared/site-data-shape.ts";
-import { venueOf } from "../../shared/venue.ts";
-import { entryWord, utcDay } from "./days.ts";
-import { el } from "./dom.ts";
-import { type IconName, iconSvg } from "./icons.ts";
-import type { Sentence } from "./search.ts";
+import type { SearchEntry } from "../../../shared/site-data-shape.ts";
+import { venueOf } from "../../../shared/venue.ts";
+import { entryWord, utcDay } from "../days.ts";
+import { el } from "../dom.ts";
+import { type IconName, iconSvg } from "../icons.ts";
+import type { Sentence } from "./sentence.ts";
 
 export type Blank = "kind" | "subject" | "venue" | "time" | "read";
 
