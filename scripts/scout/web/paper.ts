@@ -17,7 +17,7 @@ import {
 import { type Fail, failer } from "../../lib/cli.ts";
 import CONSTANTS from "../../lib/constants.json" with { type: "json" };
 import { htmlToText } from "../../lib/html.ts";
-import { request } from "../../lib/http.ts";
+import { answerProblem, request } from "../../lib/http.ts";
 import { FetchRefused, publicAddress } from "../../lib/public-address.ts";
 import { runDay, takeDateOption } from "../../lib/run-date.ts";
 import { MARK_OPTIONS, readMarks } from "../marks.ts";
@@ -59,15 +59,11 @@ type PageCheck = { problems: string[]; pdf: string | null };
 // Failed checks, and its PDF
 async function checkPage(claim: PaperClaim): Promise<PageCheck> {
 	const answer = await request(claim.url);
-	const refused = (why: string) => ({
-		problems: [`page check: ${claim.url} ${why}`],
-		pdf: null,
-	});
-	if ("problem" in answer) {
-		return refused(answer.problem);
-	}
-	if (!answer.ok) {
-		return refused(`answered HTTP ${answer.status}`);
+	if ("problem" in answer || !answer.ok) {
+		return {
+			problems: [`page check: ${claim.url} ${answerProblem(answer)}`],
+			pdf: null,
+		};
 	}
 	const html = answer.text();
 	const meta = pagePaper(html, claim.url);

@@ -1,6 +1,10 @@
 // Add OpenAlex topics to papers
 import { setTimeout as sleep } from "node:timers/promises";
-import { isArxivId, normalizeId } from "../../../shared/arxiv-id.ts";
+import {
+	ARXIV_ADDRESS,
+	isArxivId,
+	normalizeId,
+} from "../../../shared/arxiv-id.ts";
 import { isJsonObject, type JsonObject } from "../../../shared/narrow.ts";
 import {
 	type EntryOpenAlex,
@@ -11,7 +15,7 @@ import { openDigests, type PlacedEntry } from "../../digests/digests-file.ts";
 import { type Fail, failer } from "../../lib/cli.ts";
 import CONSTANTS from "../../lib/constants.json" with { type: "json" };
 import { htmlToText } from "../../lib/html.ts";
-import { request } from "../../lib/http.ts";
+import { requestJson } from "../../lib/http.ts";
 import { daysBefore, jakartaToday } from "../../lib/run-date.ts";
 
 const fail: Fail = failer("topics.ts");
@@ -29,8 +33,6 @@ const PER_PAGE = 50;
 const RECENT_DAYS = 30;
 const SELECT = "title,doi,primary_topic,topics,keywords,locations";
 const ARXIV_DOI_PREFIX = "10.48550/arXiv.";
-const ARXIV_ADDRESS =
-	/^https?:\/\/(?:www\.)?arxiv\.org\/(?:abs|pdf)\/(.+?)(?:v\d+)?(?:\.pdf)?$/i;
 
 type OpenAlexQuestion = { id: string; title: string; doi: string };
 
@@ -265,22 +267,17 @@ async function main(args: string[]) {
 		const batch = questions.slice(start, start + PER_PAGE);
 		const dois = batch.map((question) => encodeURIComponent(question.doi));
 		const url = `${OPENALEX_API}/works?filter=doi:${dois.join("|")}&per_page=${PER_PAGE}&select=${SELECT}`;
-		const response = await request(url, {
+		const response = await requestJson(url, {
 			timeoutMs: TIMEOUT_MS,
 			maxBytes: MAX_ANSWER_BYTES,
 		});
 		if ("problem" in response) {
+			if (response.status !== undefined) {
+				stop(`${response.problem}, so its free budget may be spent`);
+			}
 			stop(response.problem);
 		}
-		if (!response.ok) {
-			stop(`answered HTTP ${response.status}, so its free budget may be spent`);
-		}
-		let answer: unknown;
-		try {
-			answer = JSON.parse(response.text());
-		} catch {
-			stop("answered with something that isn't JSON");
-		}
+		const answer = response.json;
 		if (!isJsonObject(answer) || !Array.isArray(answer.results)) {
 			stop("answered with no results");
 		}

@@ -80,6 +80,36 @@ async function readBody(
 	return Buffer.concat(parts);
 }
 
+// Null after a 2xx answer
+export function answerProblem(answer: HttpAnswer | HttpFailure): string | null {
+	if ("problem" in answer) {
+		return answer.problem;
+	}
+	if (!answer.ok) {
+		return `answered HTTP ${answer.status}`;
+	}
+	return null;
+}
+
+export async function requestJson(
+	url: string,
+	options: HttpOptions = {},
+): Promise<{ json: unknown } | { problem: string; status?: number }> {
+	const answer = await request(url, options);
+	if ("problem" in answer) {
+		return { problem: answer.problem };
+	}
+	const problem = answerProblem(answer);
+	if (problem !== null) {
+		return { problem: problem, status: answer.status };
+	}
+	try {
+		return { json: JSON.parse(answer.text()) };
+	} catch {
+		return { problem: "answered with something that isn't JSON" };
+	}
+}
+
 export async function request(
 	url: string,
 	options: HttpOptions = {},

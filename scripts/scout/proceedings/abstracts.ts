@@ -1,7 +1,11 @@
 // Add abstracts to DOI papers
 import { setTimeout as sleep } from "node:timers/promises";
 import { decodeHTMLAttribute } from "entities";
-import { isArxivId, normalizeId } from "../../../shared/arxiv-id.ts";
+import {
+	ARXIV_ADDRESS,
+	isArxivId,
+	normalizeId,
+} from "../../../shared/arxiv-id.ts";
 import { cleanText } from "../../../shared/clean-text.ts";
 import { FIELD_CAPS } from "../../../shared/entry-checks.ts";
 import { isJsonObject, type JsonObject } from "../../../shared/narrow.ts";
@@ -10,7 +14,7 @@ import { openDigests } from "../../digests/digests-file.ts";
 import { type Fail, failer } from "../../lib/cli.ts";
 import CONSTANTS from "../../lib/constants.json" with { type: "json" };
 import { attribute, stripTags, tagsNamed } from "../../lib/html.ts";
-import { request } from "../../lib/http.ts";
+import { answerProblem, request } from "../../lib/http.ts";
 import { daysBefore, runDay, takeDateOption } from "../../lib/run-date.ts";
 import {
 	arxivRequest,
@@ -33,8 +37,6 @@ const PAUSE_MS = Number(
 const MAX_PAGE_BYTES = 2 * 1024 * 1024;
 const PUBLISHER_KEYS = ["dc.description", "description"];
 const MIN_ABSTRACT_WORDS = 50;
-const ARXIV_ADDRESS =
-	/^https?:\/\/(?:www\.)?arxiv\.org\/(?:abs|pdf)\/(.+?)(?:v\d+)?(?:\.pdf)?$/i;
 
 function lacksAbstract(entry: JsonObject) {
 	return (
@@ -87,15 +89,9 @@ async function fromPublisher(entry: JsonObject): Promise<string | null> {
 		return null;
 	}
 	const answer = await request(entry.url, { maxBytes: MAX_PAGE_BYTES });
-	if ("problem" in answer) {
+	if ("problem" in answer || !answer.ok) {
 		console.error(
-			`abstracts.ts: publisher page ${answer.problem}: ${entry.id}`,
-		);
-		return null;
-	}
-	if (!answer.ok) {
-		console.error(
-			`abstracts.ts: publisher page answered HTTP ${answer.status}: ${entry.id}`,
+			`abstracts.ts: publisher page ${answerProblem(answer)}: ${entry.id}`,
 		);
 		return null;
 	}
