@@ -19,3 +19,11 @@ export type Tool = {
 };
 
 export class BadParams extends Error {}
+
+export function answered(text: string): ToolAnswer {
+	return { text: text, isError: false };
+}
+
+export function declined(text: string): ToolAnswer {
+	return { text: text, isError: true };
+}

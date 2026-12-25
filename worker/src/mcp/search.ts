@@ -3,7 +3,9 @@ import type { JsonObject } from "../../../shared/narrow.ts";
 import { notesFor } from "../owner/notes.ts";
 import { type EntryRow, entryOf, MAX_DIGEST_BYTES } from "./digest.ts";
 import {
+	answered,
 	BadParams,
+	declined,
 	type Tool,
 	type ToolAnswer,
 	type ToolContext,
@@ -52,6 +54,46 @@ function ftsPhrase(word: string): string {
 	return `"${word.replace(/"/g, '""')}"`;
 }
 
+function likePattern(word: string): string {
+	return `%${word.replace(/[\\%_]/g, (character) => `\\${character}`)}%`;
+}
+
+function byteLength(text: string): number {
+	return new TextEncoder().encode(text).length;
+}
+
+// Trigrams need three letters
+function isIndexed(word: string): boolean {
+	return Array.from(word).length >= 3;
+}
+
+function indexedClause(param: number): string {
+	const comments =
+		"SELECT e.seq FROM comments_fts " +
+		"JOIN comments c ON c.rowid = comments_fts.rowid " +
+		"JOIN threads t ON t.id = c.thread_id " +
+		"JOIN entries e ON e.id = t.entry_id " +
+		`WHERE comments_fts MATCH ?${param}`;
+	const takeaways =
+		"SELECT e.seq FROM takeaways_fts " +
+		"JOIN takeaways tk ON tk.rowid = takeaways_fts.rowid " +
+		"JOIN entries e ON e.id = tk.entry_id " +
+		`WHERE takeaways_fts MATCH ?${param}`;
+	return `seq IN (SELECT rowid FROM entries_fts WHERE entries_fts MATCH ?${param} UNION ALL ${comments} UNION ALL ${takeaways})`;
+}
+
+function scanClause(param: number): string {
+	const like = `LIKE ?${param} ESCAPE '\\'`;
+	const fields = SEARCH_FIELDS.map(
+		(field) => `json_extract(json, '$.${field}') ${like}`,
+	);
+	const comments =
+		"id IN (SELECT t.entry_id FROM comments c JOIN threads t ON t.id = c.thread_id " +
+		`WHERE c.text ${like})`;
+	const takeaways = `id IN (SELECT entry_id FROM takeaways WHERE takeaway ${like})`;
+	return `(${fields.join(" OR ")} OR ${comments} OR ${takeaways})`;
+}
+
 async function search(
 	args: JsonObject,
 	context: ToolContext,
@@ -62,80 +104,43 @@ async function search(
 		throw new BadParams("query must be text");
 	}
 	if (query.length > MAX_QUERY_LENGTH) {
-		return {
-			text: `The query is longer than ${MAX_QUERY_LENGTH} characters: use at most ${MAX_QUERY_LENGTH} characters.`,
-			isError: true,
-		};
+		return declined(
+			`The query is longer than ${MAX_QUERY_LENGTH} characters: use at most ${MAX_QUERY_LENGTH} characters.`,
+		);
 	}
 	const words = query
 		.replaceAll("\0", " ")
 		.split(/\s+/)
 		.filter((word) => word !== "");
 	if (words.length === 0) {
-		return { text: "Give at least one word to search for.", isError: true };
+		return declined("Give at least one word to search for.");
 	}
 	if (words.length > MAX_QUERY_WORDS) {
-		return {
-			text: `The query has ${words.length} words: use at most ${MAX_QUERY_WORDS} words.`,
-			isError: true,
-		};
+		return declined(
+			`The query has ${words.length} words: use at most ${MAX_QUERY_WORDS} words.`,
+		);
 	}
-	const patterns = words.map(
-		(word) => `%${word.replace(/[\\%_]/g, (character) => `\\${character}`)}%`,
+	const tooLong = words.find(
+		(word) => byteLength(likePattern(word)) > MAX_LIKE_PATTERN_BYTES,
 	);
-	for (let k = 0; k < words.length; k++) {
-		if (new TextEncoder().encode(patterns[k]).length > MAX_LIKE_PATTERN_BYTES) {
-			return {
-				text: `The word "${words[k]}" is too long to search for: each word can be at most ${MAX_LIKE_PATTERN_BYTES - 2} bytes (as many plain letters, fewer with accents, % or _).`,
-				isError: true,
-			};
-		}
+	if (tooLong !== undefined) {
+		return declined(
+			`The word "${tooLong}" is too long to search for: each word can be at most ${MAX_LIKE_PATTERN_BYTES - 2} bytes (as many plain letters, fewer with accents, % or _).`,
+		);
 	}
 
-	const clauses: string[] = [];
-	const bindings: string[] = [];
-	for (let k = 0; k < words.length; k++) {
-		const word = words[k];
-		const pattern = patterns[k];
-		if (word === undefined || pattern === undefined) {
-			continue;
-		}
-		const param = k + 1;
-		if (Array.from(word).length >= 3) {
-			bindings.push(ftsPhrase(word));
-			const comments =
-				"SELECT e.seq FROM comments_fts " +
-				"JOIN comments c ON c.rowid = comments_fts.rowid " +
-				"JOIN threads t ON t.id = c.thread_id " +
-				"JOIN entries e ON e.id = t.entry_id " +
-				`WHERE comments_fts MATCH ?${param}`;
-			const takeaways =
-				"SELECT e.seq FROM takeaways_fts " +
-				"JOIN takeaways tk ON tk.rowid = takeaways_fts.rowid " +
-				"JOIN entries e ON e.id = tk.entry_id " +
-				`WHERE takeaways_fts MATCH ?${param}`;
-			clauses.push(
-				`seq IN (SELECT rowid FROM entries_fts WHERE entries_fts MATCH ?${param} UNION ALL ${comments} UNION ALL ${takeaways})`,
-			);
-		} else {
-			bindings.push(pattern);
-			const fields = SEARCH_FIELDS.map(
-				(field) =>
-					`json_extract(json, '$.${field}') LIKE ?${param} ESCAPE '\\'`,
-			);
-			const comments =
-				"id IN (SELECT t.entry_id FROM comments c JOIN threads t ON t.id = c.thread_id " +
-				`WHERE c.text LIKE ?${param} ESCAPE '\\')`;
-			const takeaways = `id IN (SELECT entry_id FROM takeaways WHERE takeaway LIKE ?${param} ESCAPE '\\')`;
-			clauses.push(`(${fields.join(" OR ")} OR ${comments} OR ${takeaways})`);
-		}
-	}
+	const clauses = words.map((word, k) =>
+		isIndexed(word) ? indexedClause(k + 1) : scanClause(k + 1),
+	);
+	const bindings = words.map((word) =>
+		isIndexed(word) ? ftsPhrase(word) : likePattern(word),
+	);
 	const sql =
 		`SELECT id, date, json FROM entries WHERE ${clauses.join(" AND ")} ` +
 		`ORDER BY seq DESC LIMIT ${SEARCH_SHOWN + 1}`;
 	const answer = await db.run<EntryRow>(sql, ...bindings);
 	if (answer.results.length === 0) {
-		return { text: `No entry matches "${query}".`, isError: false };
+		return answered(`No entry matches "${query}".`);
 	}
 	const rows = answer.results.slice(0, SEARCH_SHOWN);
 	const notes = await notesFor(
@@ -150,22 +155,17 @@ async function search(
 	} else {
 		head += `${rows.length} entries match, newest first.\n`;
 	}
-	const encoder = new TextEncoder();
 	let text = head;
-	for (let k = 0; k < rows.length; k++) {
-		const row = rows[k];
-		if (row === undefined) {
-			continue;
-		}
+	for (const [k, row] of rows.entries()) {
 		const section = `\n${entryMarkdown(shortened(entryOf(row), row.date), row.date, notes.get(row.id))}`;
-		if (encoder.encode(text + section).length > MAX_DIGEST_BYTES) {
+		if (byteLength(text + section) > MAX_DIGEST_BYTES) {
 			const left = rows.length - k;
 			text += `\n${left} of the ${rows.length} matches were left out to keep this under ${MAX_DIGEST_BYTES / 1024} KB: add words to narrow the search.\n`;
 			break;
 		}
 		text += section;
 	}
-	return { text: text, isError: false };
+	return answered(text);
 }
 
 export const searchTool: Tool = {

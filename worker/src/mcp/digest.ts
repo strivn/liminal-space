@@ -5,7 +5,9 @@ import type { Db } from "../d1.ts";
 import { daysBefore, jakartaToday } from "../logs.ts";
 import { notesFor } from "../owner/notes.ts";
 import {
+	answered,
 	BadParams,
+	declined,
 	type Tool,
 	type ToolAnswer,
 	type ToolContext,
@@ -44,16 +46,12 @@ async function getDigest(
 	if (asked !== undefined && typeof asked !== "string") {
 		throw new BadParams("date must be text");
 	}
-	if (typeof asked === "string" && !isDay(asked)) {
-		return {
-			text: `The date must look like 2026-10-20 (YYYY-MM-DD), not "${asked}".`,
-			isError: true,
-		};
+	if (asked !== undefined && !isDay(asked)) {
+		return declined(
+			`The date must look like 2026-10-20 (YYYY-MM-DD), not "${asked}".`,
+		);
 	}
-	let date: string | null = null;
-	if (typeof asked === "string") {
-		date = asked;
-	}
+	const date = asked ?? null;
 	const answer = await db.run<EntryRow>(
 		"SELECT id, date, json FROM entries WHERE date = COALESCE(?1, (SELECT MAX(date) FROM entries)) ORDER BY seq",
 		date,
@@ -62,9 +60,9 @@ async function getDigest(
 	const first = rows[0];
 	if (first === undefined) {
 		if (date === null) {
-			return { text: "There are no digests yet.", isError: false };
+			return answered("There are no digests yet.");
 		}
-		return { text: await nearestDays(db, date), isError: true };
+		return declined(await nearestDays(db, date));
 	}
 	const notes = await notesFor(
 		db,
@@ -76,7 +74,7 @@ async function getDigest(
 		notes,
 		MAX_DIGEST_BYTES,
 	);
-	return { text: text, isError: false };
+	return answered(text);
 }
 
 export const getDigestTool: Tool = {
@@ -132,14 +130,13 @@ async function getReadingDays(
 		],
 		["SELECT MAX(date) AS latest FROM entries"],
 	]);
-	return {
-		text: JSON.stringify({
+	return answered(
+		JSON.stringify({
 			today: today,
 			latest: newest?.results[0]?.latest ?? null,
 			days: counted?.results ?? [],
 		}),
-		isError: false,
-	};
+	);
 }
 
 export const getReadingDaysTool: Tool = {

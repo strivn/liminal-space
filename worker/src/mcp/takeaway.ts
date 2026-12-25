@@ -2,7 +2,9 @@ import type { JsonObject } from "../../../shared/narrow.ts";
 import { OWNER_TEXT_CHARS } from "../../../shared/owner-protocol.ts";
 import { proposeTakeaway as saveProposedTakeaway } from "../owner/store.ts";
 import {
+	answered,
 	BadParams,
+	declined,
 	type Tool,
 	type ToolAnswer,
 	type ToolContext,
@@ -26,16 +28,14 @@ async function proposeTakeaway(
 		throw new BadParams('app must be "claude.ai" or "ChatGPT"');
 	}
 	if (typeof takeaway !== "string" || takeaway.trim() === "") {
-		return {
-			text: "The takeaway is empty: give the user's takeaway in their own words. Nothing was saved.",
-			isError: true,
-		};
+		return declined(
+			"The takeaway is empty: give the user's takeaway in their own words. Nothing was saved.",
+		);
 	}
 	if (typeof question !== "string" || question.trim() === "") {
-		return {
-			text: "The question is missing: give one recall question whose answer is the takeaway. Nothing was saved.",
-			isError: true,
-		};
+		return declined(
+			"The question is missing: give one recall question whose answer is the takeaway. Nothing was saved.",
+		);
 	}
 	if (takeaway.length > OWNER_TEXT_CHARS) {
 		throw new BadParams(
@@ -49,15 +49,13 @@ async function proposeTakeaway(
 	}
 	const title = await saveProposedTakeaway(db, id, takeaway, question, app);
 	if (title === null) {
-		return {
-			text: `No entry in the digests has the id "${id}". Give the id as search or get_digest shows it. Nothing was saved.`,
-			isError: true,
-		};
+		return declined(
+			`No entry in the digests has the id "${id}". Give the id as search or get_digest shows it. Nothing was saved.`,
+		);
 	}
-	return {
-		text: `Saved the takeaway on "${title}". It shows in the entry's Takeaway panel on the user's page.`,
-		isError: false,
-	};
+	return answered(
+		`Saved the takeaway on "${title}". It shows in the entry's Takeaway panel on the user's page.`,
+	);
 }
 
 export const proposeTakeawayTool: Tool = {

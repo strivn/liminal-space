@@ -22,7 +22,9 @@ import { linkLabel, normalizeUrl } from "../../../shared/text.ts";
 import { enqueue, QueueFull, recent } from "../requests.ts";
 import { dispatchWorkflow } from "../schedule.ts";
 import {
+	answered,
 	BadParams,
+	declined,
 	type Tool,
 	type ToolAnswer,
 	type ToolContext,
@@ -33,14 +35,8 @@ const RESULTS_SHOWN = 10;
 const RESULT_LINE_CUT = 500;
 
 function counted(count: number, kind: AddKind) {
-	let noun = "paper";
-	if (kind === "links") {
-		noun = "link";
-	}
-	if (count === 1) {
-		return `1 ${noun}`;
-	}
-	return `${count} ${noun}s`;
+	const noun = kind === "links" ? "link" : "paper";
+	return count === 1 ? `1 ${noun}` : `${count} ${noun}s`;
 }
 
 function payloadSize(payload: AddPayload) {
@@ -62,10 +58,7 @@ async function queueAndStart(
 		await enqueue(db, kind, payload);
 	} catch (error) {
 		if (error instanceof QueueFull) {
-			return {
-				text: `${error.message}; try again in a few minutes.`,
-				isError: true,
-			};
+			return declined(`${error.message}; try again in a few minutes.`);
 		}
 		throw error;
 	}
@@ -74,15 +67,13 @@ async function queueAndStart(
 	const dispatch = await dispatchWorkflow(env, "add.yml", "add.yml");
 	if (dispatch.reason !== undefined) {
 		log.reason = dispatch.reason;
-		return {
-			text: `${head} The add run couldn't start yet; it will be retried within 15 minutes. Tell the user to check the page in about 20 minutes. ${IF_MISSING}`,
-			isError: false,
-		};
+		return answered(
+			`${head} The add run couldn't start yet; it will be retried within 15 minutes. Tell the user to check the page in about 20 minutes. ${IF_MISSING}`,
+		);
 	}
-	return {
-		text: `${head} Tell the user to check the page in a few minutes. ${IF_MISSING}`,
-		isError: false,
-	};
+	return answered(
+		`${head} Tell the user to check the page in a few minutes. ${IF_MISSING}`,
+	);
 }
 
 function idsOf(args: JsonObject): string[] {
@@ -118,29 +109,31 @@ function idProblem(id: string): string | null {
 	return JSON.stringify(id);
 }
 
+function localProblems(name: string, address: string): string[] {
+	const host = URL.parse(address)?.hostname;
+	if (host === undefined || !isLocalHost(host)) {
+		return [];
+	}
+	return [`${name}'s address ${host} is local, not on the public internet`];
+}
+
 function metadataProblems(claim: PaperClaim): string[] {
 	const problems: string[] = [];
 	const arxiv = arxivPaperOf(claim);
 	if (arxiv !== null) {
 		problems.push(`it names ${arxiv}: give the arXiv id alone, in ids`);
 	}
-	const page = URL.parse(claim.url);
-	if (page === null || page.protocol !== "https:") {
+	if (URL.parse(claim.url)?.protocol !== "https:") {
 		problems.push("the url must be an https address");
-	} else if (isLocalHost(page.hostname)) {
-		problems.push(
-			`the url's address ${page.hostname} is local, not on the public internet`,
-		);
+	} else {
+		problems.push(...localProblems("the url", claim.url));
 	}
-	for (const field of ["url", "pdf"] as const) {
-		const address = URL.parse(claim.published?.[field] ?? "");
-		if (address !== null && isLocalHost(address.hostname)) {
-			problems.push(
-				`the published ${field}'s address ${address.hostname} is local, not on the public internet`,
-			);
-		}
-	}
-	return problems;
+	const { url = "", pdf = "" } = claim.published ?? {};
+	return [
+		...problems,
+		...localProblems("the published url", url),
+		...localProblems("the published pdf", pdf),
+	];
 }
 
 async function addPapers(
@@ -150,42 +143,30 @@ async function addPapers(
 	const given = idsOf(args);
 	const metadata = metadataOf(args);
 	if (given.length === 0 && metadata.length === 0) {
-		return {
-			text: "Give at least one arXiv id, DOI or paper's metadata.",
-			isError: true,
-		};
+		return declined("Give at least one arXiv id, DOI or paper's metadata.");
 	}
 	if (given.length > MAX_PAPERS_PER_CALL) {
-		return {
-			text: `There are more than ${MAX_PAPERS_PER_CALL} ids in one call; send at most ${MAX_PAPERS_PER_CALL} at a time.`,
-			isError: true,
-		};
+		return declined(
+			`There are more than ${MAX_PAPERS_PER_CALL} ids in one call; send at most ${MAX_PAPERS_PER_CALL} at a time.`,
+		);
 	}
 	if (given.length + metadata.length > MAX_PAPERS_PER_CALL) {
-		return {
-			text: `There are more than ${MAX_PAPERS_PER_CALL} papers in one call; send at most ${MAX_PAPERS_PER_CALL} at a time.`,
-			isError: true,
-		};
+		return declined(
+			`There are more than ${MAX_PAPERS_PER_CALL} papers in one call; send at most ${MAX_PAPERS_PER_CALL} at a time.`,
+		);
 	}
-	const bad: string[] = [];
-	for (const id of new Set(given)) {
-		const problem = idProblem(id);
-		if (problem !== null) {
-			bad.push(problem);
-		}
-	}
+	const bad = [...new Set(given)]
+		.map(idProblem)
+		.filter((problem) => problem !== null);
 	if (bad.length > 0) {
-		return {
-			text:
-				`Not an arXiv id: ${bad.join(", ")}. Give ids such as 2507.11473 or arxiv:2507.11473, or a DOI written ` +
+		return declined(
+			`Not an arXiv id: ${bad.join(", ")}. Give ids such as 2507.11473 or arxiv:2507.11473, or a DOI written ` +
 				"doi:10.1145/3442188.3445922, not links. Nothing was queued.",
-			isError: true,
-		};
+		);
 	}
 	const refused: string[] = [];
 	const claims: PaperClaim[] = [];
-	for (let k = 0; k < metadata.length; k++) {
-		const item = metadata[k];
+	for (const [k, item] of metadata.entries()) {
 		const claim = paperClaimOf(item);
 		const problems = Array.isArray(claim) ? claim : metadataProblems(claim);
 		if (problems.length > 0) {
@@ -199,10 +180,7 @@ async function addPapers(
 		}
 	}
 	if (refused.length > 0) {
-		return {
-			text: `${refused.join("\n")}\nNothing was queued.`,
-			isError: true,
-		};
+		return declined(`${refused.join("\n")}\nNothing was queued.`);
 	}
 	const ids = Array.from(
 		new Set(given.map((id) => (isDoiId(id) ? id.toLowerCase() : id))),
@@ -314,12 +292,7 @@ function chatProblems(item: unknown): string[] {
 		}
 	}
 	if (typeof item.url === "string") {
-		const parsed = URL.parse(item.url);
-		if (parsed !== null && isLocalHost(parsed.hostname)) {
-			problems.push(
-				`the url's address ${parsed.hostname} is local, not on the public internet`,
-			);
-		}
+		problems.push(...localProblems("the url", item.url));
 	}
 	return problems;
 }
@@ -333,20 +306,18 @@ async function addLinks(
 		throw new BadParams("links must be a list of links");
 	}
 	if (links.length === 0) {
-		return { text: "Give at least one link.", isError: true };
+		return declined("Give at least one link.");
 	}
 	if (links.length > MAX_LINKS_PER_CALL) {
-		return {
-			text: `There are more than ${MAX_LINKS_PER_CALL} links in this call: at most ${MAX_LINKS_PER_CALL} links a call.`,
-			isError: true,
-		};
+		return declined(
+			`There are more than ${MAX_LINKS_PER_CALL} links in this call: at most ${MAX_LINKS_PER_CALL} links a call.`,
+		);
 	}
 
 	const refused: string[] = [];
 	const items: JsonObject[] = [];
 	const urls = new Set<string>();
-	for (let k = 0; k < links.length; k++) {
-		const item: unknown = links[k];
+	for (const [k, item] of links.entries()) {
 		const problems = chatProblems(item).concat(entryProblems(item, "add"));
 		if (problems.length > 0) {
 			refused.push(
@@ -361,10 +332,7 @@ async function addLinks(
 		}
 	}
 	if (refused.length > 0) {
-		return {
-			text: `${refused.join("\n")}\nNothing was queued.`,
-			isError: true,
-		};
+		return declined(`${refused.join("\n")}\nNothing was queued.`);
 	}
 	return queueAndStart(context, "links", { links: items });
 }
@@ -475,13 +443,12 @@ async function getAddResults(
 	const { db } = context;
 	const requests = await recent(db, RESULTS_SHOWN);
 	if (requests.length === 0) {
-		return { text: "There are no add requests.", isError: false };
+		return answered("There are no add requests.");
 	}
 	const sections = requests.map(resultSection);
-	return {
-		text: ["# The user's add requests, newest first", ...sections].join("\n\n"),
-		isError: false,
-	};
+	return answered(
+		["# The user's add requests, newest first", ...sections].join("\n\n"),
+	);
 }
 
 export const getAddResultsTool: Tool = {
