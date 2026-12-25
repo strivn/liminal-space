@@ -14,24 +14,17 @@ import {
 	startAccess,
 	workerEnv,
 } from "../fixtures/worker-in-node.ts";
+import type { RequestLog } from "../support/cloud.ts";
 import { workerModule } from "../support/owner-worker.ts";
+import { newLog } from "../support/request-log.ts";
 import { storeEntry } from "../support/seeds.ts";
 
-type Log = {
-	method: string;
-	path: string;
-	status: number;
-	reason?: string;
-	queries: number;
-	rowsRead: number;
-	rowsWritten: number;
-};
 type StudyModule = {
 	answerStudyPush(
 		request: Request,
 		env: unknown,
 		ctx: unknown,
-		log: Log,
+		log: RequestLog,
 	): Promise<Response>;
 };
 
@@ -93,14 +86,7 @@ function site() {
 }
 
 function send(env: unknown, body: BodyInit): Promise<Response> {
-	const log: Log = {
-		method: "POST",
-		path: "/liminal-space/api/sync/study",
-		status: 0,
-		queries: 0,
-		rowsRead: 0,
-		rowsWritten: 0,
-	};
+	const log = newLog("POST", "/liminal-space/api/sync/study");
 	const request = new Request(STUDY_URL, { method: "POST", body: body });
 	return route.answerStudyPush(request, env, {}, log);
 }

@@ -18,6 +18,7 @@ import {
 	startOwnerWorker,
 	workerModule,
 } from "../support/owner-worker.ts";
+import { newLog } from "../support/request-log.ts";
 import { storeEntry } from "../support/seeds.ts";
 
 const ENTRY = "arxiv:2610.00001";
@@ -328,14 +329,7 @@ describe("propose_takeaway saves from a chat, and caps its text as the owner's r
 		}>("mcp/protocol.ts");
 		const db = migratedDatabase();
 		storeEntry(db, "2026-09-27", { id: ENTRY, title: "A paper" });
-		const log = {
-			method: "POST",
-			path: "/liminal-space/mcp",
-			status: 0,
-			queries: 0,
-			rowsRead: 0,
-			rowsWritten: 0,
-		};
+		const log = newLog("POST", "/liminal-space/mcp");
 		const request = new Request("https://ivan.wiryadi.com/liminal-space/mcp", {
 			method: "POST",
 			headers: { "Content-Type": "application/json" },

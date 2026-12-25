@@ -16,6 +16,7 @@ import {
 	connectorToken,
 	firstKey,
 	ownerClaims,
+	type RequestLog,
 	requestLogs,
 	signToken,
 	startCloud,
@@ -25,22 +26,13 @@ import {
 } from "../support/cloud.ts";
 import { ownerToken } from "../support/owner.ts";
 import { workerModule } from "../support/owner-worker.ts";
-
-type Log = {
-	method: string;
-	path: string;
-	status: number;
-	reason?: string;
-	queries: number;
-	rowsRead: number;
-	rowsWritten: number;
-};
+import { newLog } from "../support/request-log.ts";
 
 type TestHandler = (
 	request: Request,
 	env: unknown,
 	ctx: unknown,
-	log: Log,
+	log: RequestLog,
 ) => Response;
 type TestRoute = {
 	path: string;
@@ -53,7 +45,7 @@ type RoutesModule = {
 		request: Request,
 		env: unknown,
 		ctx: unknown,
-		log: Log,
+		log: RequestLog,
 	): Promise<Response>;
 };
 
@@ -100,15 +92,8 @@ afterAll(async () => {
 
 async function dispatched(
 	request: Request,
-): Promise<{ answer: Response; log: Log }> {
-	const log: Log = {
-		method: request.method,
-		path: new URL(request.url).pathname,
-		status: 0,
-		queries: 0,
-		rowsRead: 0,
-		rowsWritten: 0,
-	};
+): Promise<{ answer: Response; log: RequestLog }> {
+	const log = newLog(request.method, new URL(request.url).pathname);
 	const answer = await routes.dispatch(TEST_ROUTES, request, testEnv, {}, log);
 	return { answer: answer, log: log };
 }
@@ -154,14 +139,7 @@ test("security: with SITE_ORIGIN unset or empty, an owner POST with an empty Ori
 	];
 	for (const [siteOrigin, origin] of cases) {
 		const env = { ...testEnv, SITE_ORIGIN: siteOrigin };
-		const log: Log = {
-			method: "POST",
-			path: OWNER_ROUTE,
-			status: 0,
-			queries: 0,
-			rowsRead: 0,
-			rowsWritten: 0,
-		};
+		const log = newLog("POST", OWNER_ROUTE);
 		const request = await ownerRequest(access, OWNER_ROUTE, { origin });
 		const answer = await routes.dispatch(TEST_ROUTES, request, env, {}, log);
 		const what = `SITE_ORIGIN ${JSON.stringify(siteOrigin)}, Origin ${JSON.stringify(origin)}`;
@@ -176,14 +154,7 @@ test("security: while Access's keys can't be fetched, a sync or owner request is
 	// Nothing listens on port 9
 	const env = { ...testEnv, ACCESS_TEAM_DOMAIN: "http://127.0.0.1:9" };
 	for (const path of [SYNC_ROUTE, OWNER_ROUTE]) {
-		const log: Log = {
-			method: "POST",
-			path: path,
-			status: 0,
-			queries: 0,
-			rowsRead: 0,
-			rowsWritten: 0,
-		};
+		const log = newLog("POST", path);
 		const request = await ownerRequest(access, path);
 		const answer = await routes.dispatch(TEST_ROUTES, request, env, {}, log);
 		assert.equal(answer.status, 503, path);
