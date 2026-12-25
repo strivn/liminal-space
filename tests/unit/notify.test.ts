@@ -669,7 +669,7 @@ test("a push service that fails or times out keeps the subscription, and the oth
 		{
 			host: "web.push.apple.com",
 			status: 0,
-			reason: "the push couldn't be sent (AbortError)",
+			reason: "the push couldn't be sent (TimeoutError)",
 		},
 	]);
 	assert.equal(line?.delivered, 1);

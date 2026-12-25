@@ -29,7 +29,7 @@ function objectOf(value: unknown, problem: string): JsonObject {
 	return Object.assign(Object.create(null), value);
 }
 
-function isId(value: unknown): value is string {
+export function isId(value: unknown): value is string {
 	return (
 		typeof value === "string" &&
 		value.length > 0 &&

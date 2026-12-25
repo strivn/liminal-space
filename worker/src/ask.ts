@@ -2,7 +2,6 @@ import { isJsonObject, type JsonObject } from "../../shared/narrow.ts";
 import type { ReplyOutcome } from "../../shared/notify-protocol.ts";
 import {
 	type AskRefusal,
-	MAX_ID_LENGTH,
 	MAX_OWNER_BODY_BYTES,
 	openQuestion,
 } from "../../shared/owner-protocol.ts";
@@ -15,8 +14,9 @@ import {
 import { countedDb, type Row } from "./d1.ts";
 import type { Env, RequestLog } from "./env.ts";
 import { notifyReply } from "./notify.ts";
+import { isId } from "./owner/checks.ts";
 import { threadOrder } from "./owner/notes.ts";
-import { BodyProblem, readJson } from "./respond.ts";
+import { BodyProblem, readJson, refuse, withMessage } from "./respond.ts";
 
 const REFUSAL_STATUS: Record<AskRefusal, number> = {
 	notSetUp: 503,
@@ -46,41 +46,29 @@ const RELEASE_QUESTION =
 	"UPDATE comments SET asked = NULL WHERE id = ?1 AND asked = ?2";
 
 function plain(log: RequestLog, status: number, body: string, reason: string) {
-	log.reason = reason;
-	return new Response(body, {
-		status: status,
-		headers: { "Cache-Control": "no-store" },
-	});
+	return refuse(log, status, body, reason, { "Cache-Control": "no-store" });
 }
 
 function refusal(log: RequestLog, name: AskRefusal, reason: string) {
 	return plain(log, REFUSAL_STATUS[name], name, reason);
 }
 
-function askIdsOf(body: unknown): { entryId: string; threadId: string } | null {
-	if (!isJsonObject(body)) {
-		return null;
+function askIdsOf(body: unknown): { entryId: string; threadId: string } {
+	if (!isJsonObject(body) || !isId(body.entryId) || !isId(body.threadId)) {
+		throw new BodyProblem("body is not an entry id and a thread id");
 	}
-	const { entryId, threadId } = body;
-	for (const id of [entryId, threadId]) {
-		if (typeof id !== "string" || id === "" || id.length > MAX_ID_LENGTH) {
-			return null;
-		}
-	}
-	return { entryId: String(entryId), threadId: String(threadId) };
+	return { entryId: body.entryId, threadId: body.threadId };
+}
+
+function logFailure(what: string, error: unknown) {
+	const name = error instanceof Error ? error.name : "Error";
+	console.log(JSON.stringify({ claude: what, errorName: name }));
 }
 
 function httpAddress(value: unknown): string | null {
-	if (typeof value !== "string") {
-		return null;
-	}
-	try {
-		const address = new URL(value);
-		if (address.protocol === "https:" || address.protocol === "http:") {
-			return address.href;
-		}
-	} catch {
-		return null;
+	const address = typeof value === "string" ? URL.parse(value) : null;
+	if (address?.protocol === "https:" || address?.protocol === "http:") {
+		return address.href;
 	}
 	return null;
 }
@@ -199,13 +187,7 @@ function holdQuestion(
 			await env.DB.prepare(RENEW_QUESTION).bind(now, questionId, asked).run();
 			asked = now;
 		} catch (error) {
-			let name = "Error";
-			if (error instanceof Error) {
-				name = error.name;
-			}
-			console.log(
-				JSON.stringify({ claude: "question not renewed", errorName: name }),
-			);
+			logFailure("question not renewed", error);
 		}
 	}
 	const timer = setInterval(() => {
@@ -227,13 +209,7 @@ async function releaseQuestion(
 	try {
 		await env.DB.prepare(RELEASE_QUESTION).bind(questionId, asked).run();
 	} catch (error) {
-		let name = "Error";
-		if (error instanceof Error) {
-			name = error.name;
-		}
-		console.log(
-			JSON.stringify({ claude: "question not released", errorName: name }),
-		);
+		logFailure("question not released", error);
 	}
 }
 
@@ -245,13 +221,7 @@ async function tellOwner(
 	try {
 		await notifyReply(env, entry, outcome);
 	} catch (error) {
-		let name = "Error";
-		if (error instanceof Error) {
-			name = error.name;
-		}
-		console.log(
-			JSON.stringify({ claude: "notification not sent", errorName: name }),
-		);
+		logFailure("notification not sent", error);
 	}
 }
 
@@ -277,11 +247,7 @@ async function finish(
 		await release();
 		await writer.close();
 	} catch (error) {
-		let name = "Error";
-		if (error instanceof Error) {
-			name = error.name;
-		}
-		console.log(JSON.stringify({ claude: "not saved", errorName: name }));
+		logFailure("not saved", error);
 		await release();
 		await writer.abort(error).catch(() => {});
 	}
@@ -294,26 +260,15 @@ export async function answerAsk(
 	ctx: ExecutionContext,
 	log: RequestLog,
 ): Promise<Response> {
-	let body: unknown;
+	let ids: { entryId: string; threadId: string };
 	try {
-		body = await readJson(request, MAX_OWNER_BODY_BYTES);
+		ids = askIdsOf(await readJson(request, MAX_OWNER_BODY_BYTES));
 	} catch (error) {
 		if (!(error instanceof BodyProblem)) {
 			throw error;
 		}
-		if (error.status === 413) {
-			return plain(log, 413, "body is too large", "body is too large");
-		}
-		return plain(log, 400, error.message, error.message);
-	}
-	const ids = askIdsOf(body);
-	if (ids === null) {
-		return plain(
-			log,
-			400,
-			"body is not an entry id and a thread id",
-			"body is not an entry id and a thread id",
-		);
+		const text = error.status === 413 ? "body is too large" : error.message;
+		return plain(log, error.status, text, text);
 	}
 	if (!env.ANTHROPIC_API_KEY) {
 		return refusal(log, "notSetUp", "no Anthropic key is set");
@@ -328,11 +283,7 @@ export async function answerAsk(
 			[SELECT_ENTRY, ids.entryId],
 		]);
 	} catch (error) {
-		let reason = "thread read failed";
-		if (error instanceof Error) {
-			reason = `${reason}: ${error.message}`;
-		}
-		return refusal(log, "failed", reason);
+		return refusal(log, "failed", withMessage("thread read failed", error));
 	}
 	const rows = (statement: number) => answers[statement]?.results ?? [];
 	const comments = rows(1);
@@ -352,11 +303,7 @@ export async function answerAsk(
 			answerCutoff(),
 		);
 	} catch (error) {
-		let reason = "question claim failed";
-		if (error instanceof Error) {
-			reason = `${reason}: ${error.message}`;
-		}
-		return refusal(log, "failed", reason);
+		return refusal(log, "failed", withMessage("question claim failed", error));
 	}
 	if (!claimed.meta.changes) {
 		const reason = "an answer to this question is already on its way";

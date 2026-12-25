@@ -5,7 +5,13 @@ import {
 import { isJsonObject, type JsonObject } from "../../../shared/narrow.ts";
 import { countedDb } from "../d1.ts";
 import type { Env, RequestLog } from "../env.ts";
-import { BodyProblem, json, readJson, refuseBody } from "../respond.ts";
+import {
+	BodyProblem,
+	json,
+	readJson,
+	refuseBody,
+	withMessage,
+} from "../respond.ts";
 import { addLinksTool, addPapersTool, getAddResultsTool } from "./add.ts";
 import { getDigestTool, getReadingDaysTool } from "./digest.ts";
 import { searchTool } from "./search.ts";
@@ -90,10 +96,7 @@ async function callTool(
 			INTERNAL_ERROR,
 			"the database failed; try again",
 		);
-		log.reason = "the database failed";
-		if (error instanceof Error) {
-			log.reason = `the database failed: ${error.message}`;
-		}
+		log.reason = withMessage("the database failed", error);
 		return response;
 	}
 	const result: JsonObject = { content: [{ type: "text", text: answer.text }] };
