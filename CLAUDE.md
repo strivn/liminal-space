@@ -116,7 +116,7 @@ pnpm exec bddgen && pnpm exec playwright test --grep "<scenario name>"
   and the Worker request shapes and limits in `owner-protocol.ts`, `push-protocol.ts`, `log-protocol.ts`,
   `connector-protocol.ts` and `notify-protocol.ts`.
 - `site/`: the page. `index.html`, `app.ts`, which esbuild bundles with the modules in `site/page/` (the comment
-  board's pieces in `site/page/comments/`) into `app.js`, and the stylesheet: `styles.css` imports one file per part
+  board's pieces in `site/page/comments/`, the search's in `site/page/search/`) into `app.js`, and the stylesheet: `styles.css` imports one file per part
   of the page from `site/style/`, and the build bundles them into `style.css`, which is build output like `app.js`.
   `sw.ts` is the owner's service worker, built into `sw.js`. The same page serves the public copy and
   the owner's copy; it knows which from its address. `site/katex/` is vendored KaTeX for TeX in
