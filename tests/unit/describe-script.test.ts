@@ -7,9 +7,14 @@ import {
 	symlinkSync,
 	writeFileSync,
 } from "node:fs";
-import type { IncomingMessage, ServerResponse } from "node:http";
+import type {
+	IncomingHttpHeaders,
+	IncomingMessage,
+	ServerResponse,
+} from "node:http";
 import { join } from "node:path";
 import { afterAll, afterEach, test } from "vitest";
+import CONSTANTS from "../../scripts/lib/constants.json" with { type: "json" };
 import { digestText, entriesOfLine } from "../support/entries.ts";
 import { closeServers, serve } from "../support/local-server.ts";
 import {
@@ -61,7 +66,7 @@ function paperEntry(url: string) {
 }
 
 function allowed(base: string): Record<string, string> {
-	return { LIMINAL_ALLOW_LOCAL: base.replace("http://", "") };
+	return { LIMINAL_ALLOW_LOCAL: base.replaceAll("http://", "") };
 }
 
 async function servePages(
@@ -410,6 +415,107 @@ test("security: A link on this machine or a private network is never fetched, an
 		new RegExp(`${outer.base}/go: redirect to ${inner.base}/admin: `),
 	);
 	assert.equal(readFileSync(file, "utf8"), before);
+});
+
+async function describeAll(base: string, paths: string[], hosts = base) {
+	const { file } = digestsFile([
+		digestText(
+			"2026-10-04",
+			paths.map((path) => item("news", `${base}${path}`)),
+		),
+	]);
+	const ran = await runScript(
+		DESCRIBE,
+		[file, ...paths.map((path) => `${base}${path}`)],
+		allowed(hosts),
+	);
+	const described = entriesOfLine(linesOf(file)[0] ?? "").map(
+		(entry) => "description" in entry,
+	);
+	return { described: described, stderr: ran.stderr };
+}
+
+test("An address that never redirected is refused with its own reason, not as a redirect", async () => {
+	const urls = ["HTTP://127.0.0.1:1/page", "nowhere"];
+	const { file } = digestsFile([
+		digestText(
+			"2026-10-04",
+			urls.map((url) => item("news", url)),
+		),
+	]);
+	const ran = await runScript(DESCRIBE, [file, ...urls]);
+	assert.ok(
+		ran.stderr.includes(
+			'could not fetch HTTP://127.0.0.1:1/page: "127.0.0.1" is not on the public internet',
+		),
+		ran.stderr,
+	);
+	assert.ok(ran.stderr.includes("could not fetch nowhere: Invalid URL"));
+});
+
+test("security: 5 redirects are followed and a sixth is refused", async () => {
+	const pages: Record<string, (response: ServerResponse) => void> = {
+		"/0": html(og("The page at the end of the redirects is described.")),
+	};
+	for (let hop = 1; hop <= 6; hop++) {
+		pages[`/${hop}`] = redirect(302, `/${hop - 1}`);
+	}
+	const { base } = await servePages(pages);
+	const ran = await describeAll(base, ["/5", "/6"]);
+	assert.deepEqual(ran.described, [true, false]);
+	assert.ok(ran.stderr.includes(`${base}/6: more than 5 redirects`));
+});
+
+test("security: A page of 2 MB is read, and a larger one is refused, also when it doesn't declare its length", async () => {
+	const limit = 2 * 1024 * 1024;
+	const start = og("The description of a page that is as large as allowed.");
+	const exact = start + "x".repeat(limit - start.length);
+	const { base } = await servePages({
+		"/exact": html(exact),
+		"/over": (response) => {
+			response.writeHead(200, { "content-type": "text/html" });
+			response.write(exact);
+			response.end("x");
+		},
+		"/declared": (response) => {
+			response.writeHead(200, { "content-length": String(limit + 1) });
+			response.end(`${exact}x`);
+		},
+	});
+	const ran = await describeAll(base, ["/exact", "/over", "/declared"]);
+	assert.deepEqual(ran.described, [true, false, false]);
+	assert.ok(ran.stderr.includes(`${base}/over: larger than 2 MB`));
+	assert.ok(ran.stderr.includes(`${base}/declared: larger than 2 MB`));
+});
+
+test("An error page over 2 MB is named by its HTTP status", async () => {
+	const { base } = await servePages({
+		"/busy": (response) => {
+			response.writeHead(503);
+			response.end("x".repeat(3 * 1024 * 1024));
+		},
+	});
+	const ran = await describeAll(base, ["/busy"]);
+	assert.ok(ran.stderr.includes(`${base}/busy: HTTP 503`));
+});
+
+test("A page is asked for uncompressed with the shared user agent, also after a redirect to another site", async () => {
+	const seen: IncomingHttpHeaders[] = [];
+	const other = await serve((incoming, response) => {
+		seen.push(incoming.headers);
+		response.end(og("The page on the other site is described as well."));
+	});
+	const first = await serve((incoming, response) => {
+		seen.push(incoming.headers);
+		redirect(302, `${other}/page`)(response);
+	});
+	const ran = await describeAll(first, ["/go"], `${first},${other}`);
+	assert.deepEqual(ran.described, [true]);
+	assert.equal(seen.length, 2);
+	for (const headers of seen) {
+		assert.equal(headers["accept-encoding"], "identity");
+		assert.equal(headers["user-agent"], CONSTANTS.userAgent);
+	}
 });
 
 function windows1252(text: string): Buffer {

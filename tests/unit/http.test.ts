@@ -284,11 +284,18 @@ test("a body over the cap is cut off", async () => {
 });
 
 test("a body that declares a length over the cap is refused without being read", async () => {
+	const headersOnly = await serve((_in, out) => {
+		out.writeHead(200, { "content-length": "5000" });
+		out.flushHeaders();
+	});
 	const base = await serve((_in, out) => {
 		out.writeHead(200, { "content-length": "5000" });
 		out.end("x".repeat(5000));
 	});
-	const result = await request(base, { maxBytes: 4999 });
+	const result = await request(headersOnly, {
+		maxBytes: 4999,
+		timeoutMs: 2000,
+	});
 	assert.ok("problem" in result);
 	expect(result.problem).toBe("sent more than 4999 bytes");
 	const atCap = answerOf(await request(base, { maxBytes: 5000 }));
