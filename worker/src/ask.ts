@@ -12,7 +12,7 @@ import {
 	answerCutoff,
 	streamAnswer,
 } from "./claude.ts";
-import { counter, runBatch } from "./d1.ts";
+import { countedDb, type Row } from "./d1.ts";
 import type { Env, RequestLog } from "./env.ts";
 import { notifyReply } from "./notify.ts";
 import { threadOrder } from "./owner/notes.ts";
@@ -319,18 +319,14 @@ export async function answerAsk(
 		return refusal(log, "notSetUp", "no Anthropic key is set");
 	}
 
-	const count = counter(log);
-	let answers: D1Result<Record<string, unknown>>[];
+	const db = countedDb(env.DB, log);
+	let answers: D1Result<Row>[];
 	try {
-		answers = await runBatch(
-			env.DB,
-			[
-				env.DB.prepare(SELECT_THREAD).bind(ids.threadId, ids.entryId),
-				env.DB.prepare(SELECT_COMMENTS).bind(ids.threadId),
-				env.DB.prepare(SELECT_ENTRY).bind(ids.entryId),
-			],
-			count,
-		);
+		answers = await db.batch([
+			[SELECT_THREAD, ids.threadId, ids.entryId],
+			[SELECT_COMMENTS, ids.threadId],
+			[SELECT_ENTRY, ids.entryId],
+		]);
 	} catch (error) {
 		let reason = "thread read failed";
 		if (error instanceof Error) {
@@ -346,19 +342,14 @@ export async function answerAsk(
 	}
 	const { context, questionId } = found;
 	const asked = new Date().toISOString();
-	let claimed: D1Result<Record<string, unknown>>[];
+	let claimed: D1Result;
 	try {
-		claimed = await runBatch(
-			env.DB,
-			[
-				env.DB.prepare(CLAIM_QUESTION).bind(
-					asked,
-					ids.threadId,
-					questionId,
-					answerCutoff(),
-				),
-			],
-			count,
+		claimed = await db.run(
+			CLAIM_QUESTION,
+			asked,
+			ids.threadId,
+			questionId,
+			answerCutoff(),
 		);
 	} catch (error) {
 		let reason = "question claim failed";
@@ -367,7 +358,7 @@ export async function answerAsk(
 		}
 		return refusal(log, "failed", reason);
 	}
-	if (!claimed[0]?.meta.changes) {
+	if (!claimed.meta.changes) {
 		const reason = "an answer to this question is already on its way";
 		return plain(log, 409, "answering", reason);
 	}

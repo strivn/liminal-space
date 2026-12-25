@@ -4,7 +4,7 @@ import {
 	type StudyAnswer,
 	studyProblems,
 } from "../../shared/study-protocol.ts";
-import { counter, countOne } from "./d1.ts";
+import { countedDb } from "./d1.ts";
 import type { Env, RequestLog } from "./env.ts";
 import {
 	BodyProblem,
@@ -52,12 +52,9 @@ export async function answerStudyPush(
 		return refused(["the study has no id"]);
 	}
 
-	const count = counter(log);
+	const db = countedDb(env.DB, log);
 	try {
-		const entry = await countOne(
-			env.DB.prepare(ENTRY_SQL).bind(id).all<{ json: string }>(),
-			count,
-		);
+		const entry = await db.run<{ json: string }>(ENTRY_SQL, id);
 		const stored = entry.results[0];
 		if (stored === undefined) {
 			return refused(["the database holds no entry with the study's id"]);
@@ -70,11 +67,11 @@ export async function answerStudyPush(
 		if (problems.length > 0) {
 			return refused(problems);
 		}
-		await countOne(
-			env.DB.prepare(REPLACE_SQL)
-				.bind(id, JSON.stringify(study), new Date().toISOString())
-				.run(),
-			count,
+		await db.run(
+			REPLACE_SQL,
+			id,
+			JSON.stringify(study),
+			new Date().toISOString(),
 		);
 		const answer: StudyAnswer = { id: id, outcome: "stored" };
 		return json(answer);

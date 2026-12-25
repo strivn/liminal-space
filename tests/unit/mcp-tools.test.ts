@@ -14,7 +14,8 @@ import {
 	startAccess,
 	workerEnv,
 } from "../fixtures/worker-in-node.ts";
-import { ignoreCost, workerModule } from "../support/owner-worker.ts";
+import { countedDb } from "../support/counted-db.ts";
+import { workerModule } from "../support/owner-worker.ts";
 import {
 	storeEntry,
 	storeRead,
@@ -33,11 +34,11 @@ type Log = {
 };
 
 type McpModule = {
-	answerMcp(
+	answerMcpMessage(
 		request: Request,
 		env: unknown,
+		ctx: unknown,
 		log: Log,
-		count: typeof ignoreCost,
 	): Promise<Response>;
 };
 
@@ -99,7 +100,7 @@ async function rpc(
 		headers: { "Content-Type": "application/json" },
 		body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: method, params }),
 	});
-	const answer = await mcp.answerMcp(request, env, log, ignoreCost);
+	const answer = await mcp.answerMcpMessage(request, env, {}, log);
 	return { status: answer.status, log: log, body: await answer.json() };
 }
 
@@ -174,7 +175,7 @@ test("security: the tools marked read-only write no row", async () => {
 	);
 	assert.ok(readOnly.length > 0);
 	for (const tool of readOnly) {
-		let written = 0;
+		const log = { ...answer.log, rowsWritten: 0 };
 		const request = new Request("https://ivan.wiryadi.com/liminal-space/mcp", {
 			method: "POST",
 			headers: JSON_HEADERS,
@@ -183,12 +184,10 @@ test("security: the tools marked read-only write no row", async () => {
 				arguments: { query: "steering" },
 			}),
 		});
-		const called = await mcp.answerMcp(request, env, answer.log, (cost) => {
-			written += cost.rowsWritten;
-		});
+		const called = await mcp.answerMcpMessage(request, env, {}, log);
 		const body: RpcAnswer["body"] = await called.json();
 		assert.ok(body.result, `${tool.name}: ${JSON.stringify(body)}`);
-		assert.equal(written, 0, String(tool.name));
+		assert.equal(log.rowsWritten, 0, String(tool.name));
 	}
 });
 
@@ -314,7 +313,7 @@ async function post(
 		headers: headers,
 		body: body,
 	});
-	const answer = await mcp.answerMcp(request, env, log, ignoreCost);
+	const answer = await mcp.answerMcpMessage(request, env, {}, log);
 	return {
 		status: answer.status,
 		contentType: answer.headers.get("Content-Type"),
@@ -899,48 +898,32 @@ test("search matches a word in an author, in the owner's comment or in the owner
 	storeEntry(db, "2026-10-20", aPaper("Quiet Paper"));
 	storeEntry(db, "2026-10-20", aPaper("Another Quiet Paper"));
 	const store = await workerModule<{
-		saveComments(
-			db: unknown,
-			change: unknown,
-			count: typeof ignoreCost,
-		): Promise<void>;
-		saveTakeaway(
-			db: unknown,
-			change: unknown,
-			count: typeof ignoreCost,
-		): Promise<void>;
+		saveComments(db: unknown, change: unknown): Promise<void>;
+		saveTakeaway(db: unknown, change: unknown): Promise<void>;
 	}>("owner/store.ts");
-	await store.saveComments(
-		env.DB,
-		{
-			entryId: "arxiv:quiet-paper",
-			thread: { id: "t1", field: null, passage: null, occurrence: null },
-			save: [
-				{
-					id: "c1",
-					text: "compare with the sleeper agents result",
-					created: "2026-10-20T08:00:00.000Z",
-					edited: null,
-				},
-			],
-			delete: [],
-		},
-		ignoreCost,
-	);
-	await store.saveTakeaway(
-		env.DB,
-		{
-			entryId: "arxiv:another-quiet-paper",
-			save: {
-				id: "k1",
-				text: "a non-agentic predictor can still be a safety guard",
-				question: null,
+	await store.saveComments(countedDb(env.DB), {
+		entryId: "arxiv:quiet-paper",
+		thread: { id: "t1", field: null, passage: null, occurrence: null },
+		save: [
+			{
+				id: "c1",
+				text: "compare with the sleeper agents result",
 				created: "2026-10-20T08:00:00.000Z",
 				edited: null,
 			},
+		],
+		delete: [],
+	});
+	await store.saveTakeaway(countedDb(env.DB), {
+		entryId: "arxiv:another-quiet-paper",
+		save: {
+			id: "k1",
+			text: "a non-agentic predictor can still be a safety guard",
+			question: null,
+			created: "2026-10-20T08:00:00.000Z",
+			edited: null,
 		},
-		ignoreCost,
-	);
+	});
 	const byAuthor = textOf(await callTool("search", { query: "bengio" }, env));
 	assert.ok(byAuthor.includes("Scientist AI"), byAuthor);
 	assert.equal(byAuthor.includes("Quiet Paper"), false);
@@ -987,61 +970,41 @@ test("a search result shows the owner's marks and comments, and an untouched ent
 	storeEntry(db, "2026-10-20", aPaper("Scientist AI"));
 	storeEntry(db, "2026-10-20", aPaper("Scientist Plain"));
 	const store = await workerModule<{
-		saveRead(
-			db: unknown,
-			change: unknown,
-			count: typeof ignoreCost,
-		): Promise<void>;
-		saveTags(
-			db: unknown,
-			change: unknown,
-			count: typeof ignoreCost,
-		): Promise<void>;
-		saveFeedback(
-			db: unknown,
-			change: unknown,
-			count: typeof ignoreCost,
-		): Promise<void>;
-		saveComments(
-			db: unknown,
-			change: unknown,
-			count: typeof ignoreCost,
-		): Promise<void>;
+		saveRead(db: unknown, change: unknown): Promise<void>;
+		saveTags(db: unknown, change: unknown): Promise<void>;
+		saveFeedback(db: unknown, change: unknown): Promise<void>;
+		saveComments(db: unknown, change: unknown): Promise<void>;
 	}>("owner/store.ts");
 	const id = "arxiv:scientist-ai";
-	await store.saveRead(
-		env.DB,
-		{ id: id, depth: "paper", date: "2026-10-20" },
-		ignoreCost,
-	);
-	await store.saveTags(env.DB, { id: id, tag: "toRead", on: true }, ignoreCost);
-	await store.saveFeedback(
-		env.DB,
-		{ id: id, mark: "like", date: "2026-10-20" },
-		ignoreCost,
-	);
-	await store.saveComments(
-		env.DB,
-		{
-			entryId: id,
-			thread: {
-				id: "t1",
-				field: "abstract",
-				passage: "An abstract",
-				occurrence: 1,
-			},
-			save: [
-				{
-					id: "c1",
-					text: "compare with debate",
-					created: "2026-10-20T08:00:00.000Z",
-					edited: null,
-				},
-			],
-			delete: [],
+	await store.saveRead(countedDb(env.DB), {
+		id: id,
+		depth: "paper",
+		date: "2026-10-20",
+	});
+	await store.saveTags(countedDb(env.DB), { id: id, tag: "toRead", on: true });
+	await store.saveFeedback(countedDb(env.DB), {
+		id: id,
+		mark: "like",
+		date: "2026-10-20",
+	});
+	await store.saveComments(countedDb(env.DB), {
+		entryId: id,
+		thread: {
+			id: "t1",
+			field: "abstract",
+			passage: "An abstract",
+			occurrence: 1,
 		},
-		ignoreCost,
-	);
+		save: [
+			{
+				id: "c1",
+				text: "compare with debate",
+				created: "2026-10-20T08:00:00.000Z",
+				edited: null,
+			},
+		],
+		delete: [],
+	});
 	const text = textOf(await callTool("search", { query: "scientist" }, env));
 	const parts = text.split("### ");
 	const touched = parts.find((part) => part.startsWith("Scientist AI"));
@@ -1128,7 +1091,6 @@ test("a search that matches 300 entries, 200 of them with the owner's notes, run
 		});
 	}
 	db.exec("COMMIT");
-	let queries = 0;
 	const request = new Request("https://ivan.wiryadi.com/liminal-space/mcp", {
 		method: "POST",
 		headers: JSON_HEADERS,
@@ -1145,11 +1107,9 @@ test("a search that matches 300 entries, 200 of them with the owner's notes, run
 		rowsRead: 0,
 		rowsWritten: 0,
 	};
-	const answer = await mcp.answerMcp(request, env, log, () => {
-		queries += 1;
-	});
+	const answer = await mcp.answerMcpMessage(request, env, {}, log);
 	assert.equal(answer.status, 200);
-	assert.ok(queries <= 6, `${queries} queries`);
+	assert.ok(log.queries <= 6, `${log.queries} queries`);
 });
 
 test("security: the wildcards % and _ in a search word match only themselves", async () => {
@@ -1230,29 +1190,21 @@ test("search stays in sync with comment inserts, updates and deletes", async () 
 	const { db, env } = siteWith();
 	storeEntry(db, "2026-10-20", aPaper("Commented Paper"));
 	const store = await workerModule<{
-		saveComments(
-			db: unknown,
-			change: unknown,
-			count: typeof ignoreCost,
-		): Promise<void>;
+		saveComments(db: unknown, change: unknown): Promise<void>;
 	}>("owner/store.ts");
-	await store.saveComments(
-		env.DB,
-		{
-			entryId: "arxiv:commented-paper",
-			thread: { id: "t1", field: null, passage: null, occurrence: null },
-			save: [
-				{
-					id: "c1",
-					text: "firstcommentword in note",
-					created: NOW,
-					edited: null,
-				},
-			],
-			delete: [],
-		},
-		ignoreCost,
-	);
+	await store.saveComments(countedDb(env.DB), {
+		entryId: "arxiv:commented-paper",
+		thread: { id: "t1", field: null, passage: null, occurrence: null },
+		save: [
+			{
+				id: "c1",
+				text: "firstcommentword in note",
+				created: NOW,
+				edited: null,
+			},
+		],
+		delete: [],
+	});
 	assert.ok(
 		textOf(
 			await callTool("search", { query: "firstcommentword" }, env),
@@ -1260,23 +1212,19 @@ test("search stays in sync with comment inserts, updates and deletes", async () 
 	);
 
 	// Update comment via upsert
-	await store.saveComments(
-		env.DB,
-		{
-			entryId: "arxiv:commented-paper",
-			thread: { id: "t1", field: null, passage: null, occurrence: null },
-			save: [
-				{
-					id: "c1",
-					text: "editedcommentword in note",
-					created: NOW,
-					edited: NOW,
-				},
-			],
-			delete: [],
-		},
-		ignoreCost,
-	);
+	await store.saveComments(countedDb(env.DB), {
+		entryId: "arxiv:commented-paper",
+		thread: { id: "t1", field: null, passage: null, occurrence: null },
+		save: [
+			{
+				id: "c1",
+				text: "editedcommentword in note",
+				created: NOW,
+				edited: NOW,
+			},
+		],
+		delete: [],
+	});
 	assert.equal(
 		textOf(await callTool("search", { query: "firstcommentword" }, env)),
 		'No entry matches "firstcommentword".',
@@ -1288,16 +1236,12 @@ test("search stays in sync with comment inserts, updates and deletes", async () 
 	);
 
 	// Delete comment
-	await store.saveComments(
-		env.DB,
-		{
-			entryId: "arxiv:commented-paper",
-			thread: { id: "t1", field: null, passage: null, occurrence: null },
-			save: [],
-			delete: ["c1"],
-		},
-		ignoreCost,
-	);
+	await store.saveComments(countedDb(env.DB), {
+		entryId: "arxiv:commented-paper",
+		thread: { id: "t1", field: null, passage: null, occurrence: null },
+		save: [],
+		delete: ["c1"],
+	});
 	assert.equal(
 		textOf(await callTool("search", { query: "editedcommentword" }, env)),
 		'No entry matches "editedcommentword".',
@@ -1308,26 +1252,18 @@ test("search stays in sync with takeaway upserts and deletes", async () => {
 	const { db, env } = siteWith();
 	storeEntry(db, "2026-10-20", aPaper("Takeaway Paper"));
 	const store = await workerModule<{
-		saveTakeaway(
-			db: unknown,
-			change: unknown,
-			count: typeof ignoreCost,
-		): Promise<void>;
+		saveTakeaway(db: unknown, change: unknown): Promise<void>;
 	}>("owner/store.ts");
-	await store.saveTakeaway(
-		env.DB,
-		{
-			entryId: "arxiv:takeaway-paper",
-			save: {
-				id: "k1",
-				text: "initialtakeaway insight",
-				question: null,
-				created: NOW,
-				edited: null,
-			},
+	await store.saveTakeaway(countedDb(env.DB), {
+		entryId: "arxiv:takeaway-paper",
+		save: {
+			id: "k1",
+			text: "initialtakeaway insight",
+			question: null,
+			created: NOW,
+			edited: null,
 		},
-		ignoreCost,
-	);
+	});
 	assert.ok(
 		textOf(
 			await callTool("search", { query: "initialtakeaway" }, env),
@@ -1335,20 +1271,16 @@ test("search stays in sync with takeaway upserts and deletes", async () => {
 	);
 
 	// Upsert takeaway (ON CONFLICT DO UPDATE)
-	await store.saveTakeaway(
-		env.DB,
-		{
-			entryId: "arxiv:takeaway-paper",
-			save: {
-				id: "k1",
-				text: "revisedtakeaway insight",
-				question: null,
-				created: NOW,
-				edited: NOW,
-			},
+	await store.saveTakeaway(countedDb(env.DB), {
+		entryId: "arxiv:takeaway-paper",
+		save: {
+			id: "k1",
+			text: "revisedtakeaway insight",
+			question: null,
+			created: NOW,
+			edited: NOW,
 		},
-		ignoreCost,
-	);
+	});
 	assert.equal(
 		textOf(await callTool("search", { query: "initialtakeaway" }, env)),
 		'No entry matches "initialtakeaway".',
@@ -1360,14 +1292,10 @@ test("search stays in sync with takeaway upserts and deletes", async () => {
 	);
 
 	// Delete takeaway
-	await store.saveTakeaway(
-		env.DB,
-		{
-			entryId: "arxiv:takeaway-paper",
-			delete: "k1",
-		},
-		ignoreCost,
-	);
+	await store.saveTakeaway(countedDb(env.DB), {
+		entryId: "arxiv:takeaway-paper",
+		delete: "k1",
+	});
 	assert.equal(
 		textOf(await callTool("search", { query: "revisedtakeaway" }, env)),
 		'No entry matches "revisedtakeaway".',

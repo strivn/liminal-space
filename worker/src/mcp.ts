@@ -3,7 +3,7 @@ import {
 	PROTOCOL_VERSIONS,
 } from "../../shared/connector-protocol.ts";
 import { isJsonObject, type JsonObject } from "../../shared/narrow.ts";
-import { counter, type QueryCost } from "./d1.ts";
+import { countedDb } from "./d1.ts";
 import type { Env, RequestLog } from "./env.ts";
 import { BadParams, TOOLS, type ToolAnswer } from "./mcp-tools.ts";
 import { BodyProblem, json, readJson, refuseBody } from "./respond.ts";
@@ -42,7 +42,6 @@ async function callTool(
 	params: unknown,
 	env: Env,
 	log: RequestLog,
-	count: (cost: QueryCost) => void,
 ): Promise<Response> {
 	if (!isJsonObject(params) || typeof params.name !== "string") {
 		return rpcError(log, id, INVALID_PARAMS, "tools/call needs a tool name");
@@ -62,7 +61,11 @@ async function callTool(
 
 	let answer: ToolAnswer;
 	try {
-		answer = await tool.run(args, { env: env, log: log, count: count });
+		answer = await tool.run(args, {
+			env: env,
+			db: countedDb(env.DB, log),
+			log: log,
+		});
 	} catch (error) {
 		if (error instanceof BadParams) {
 			return rpcError(log, id, INVALID_PARAMS, error.message);
@@ -86,15 +89,6 @@ async function callTool(
 	return rpcResult(id, result);
 }
 
-export function answerMcpMessage(
-	request: Request,
-	env: Env,
-	_ctx: ExecutionContext,
-	log: RequestLog,
-): Promise<Response> {
-	return answerMcp(request, env, log, counter(log));
-}
-
 function pageRequestReason(request: Request): string | null {
 	if (request.headers.get("Origin") !== null) {
 		return "a request carrying an Origin";
@@ -107,11 +101,11 @@ function pageRequestReason(request: Request): string | null {
 	return null;
 }
 
-export async function answerMcp(
+export async function answerMcpMessage(
 	request: Request,
 	env: Env,
+	_ctx: ExecutionContext,
 	log: RequestLog,
-	count: (cost: QueryCost) => void,
 ): Promise<Response> {
 	const refusal = pageRequestReason(request);
 	if (refusal !== null) {
@@ -199,7 +193,7 @@ export async function answerMcp(
 		return rpcResult(id, { tools: listed });
 	}
 	if (method === "tools/call") {
-		return callTool(id, message.params, env, log, count);
+		return callTool(id, message.params, env, log);
 	}
 	return rpcError(log, id, METHOD_NOT_FOUND, "method not found");
 }

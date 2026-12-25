@@ -6,7 +6,8 @@ import {
 	startAccess,
 	workerEnv,
 } from "../fixtures/worker-in-node.ts";
-import { ignoreCost, workerModule } from "../support/owner-worker.ts";
+import { countedDb } from "../support/counted-db.ts";
+import { workerModule } from "../support/owner-worker.ts";
 
 type Log = {
 	method: string;
@@ -20,11 +21,8 @@ type Log = {
 type Run = { id: string; date: string; log: string };
 type LogsModule = {
 	logOf(body: unknown): Run;
-	saveLog(db: unknown, run: Run, count: typeof ignoreCost): Promise<void>;
-	readLogs(
-		db: unknown,
-		count: typeof ignoreCost,
-	): Promise<{ logs: (Run & { updated: string })[] }>;
+	saveLog(db: unknown, run: Run): Promise<void>;
+	readLogs(db: unknown): Promise<{ logs: (Run & { updated: string })[] }>;
 	answerLogs(
 		request: Request,
 		env: unknown,
@@ -165,7 +163,7 @@ test("the stored runs are listed newest date first, and runs on the same date wi
 	await post(env, { ...RUN, id: "a", date: "2026-10-27" });
 	await post(env, { ...RUN, id: "b", date: "2026-10-28" });
 	await post(env, { ...RUN, id: "c", date: "2026-10-28" });
-	const listed = await logs.readLogs(env.DB, ignoreCost);
+	const listed = await logs.readLogs(countedDb(env.DB));
 	assert.deepEqual(
 		listed.logs.map((run) => run.id),
 		["c", "b", "a"],
@@ -229,7 +227,7 @@ test("the owner's log list holds at most the newest 200 runs", async () => {
 		const date = `2026-10-${String(10 + (n % 18)).padStart(2, "0")}`;
 		insert.run(`run-${n}`, date, "x", `2026-10-28T00:00:${n}`);
 	}
-	const listed = await logs.readLogs(env.DB, ignoreCost);
+	const listed = await logs.readLogs(countedDb(env.DB));
 	assert.equal(listed.logs.length, 200);
 	const all = sqlite
 		.prepare("SELECT id FROM scout_logs ORDER BY date DESC, updated DESC")

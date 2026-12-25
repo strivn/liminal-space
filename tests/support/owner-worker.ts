@@ -9,11 +9,10 @@ import type {
 } from "../../shared/owner-protocol.ts";
 import type { Cloud, D1 } from "./cloud.ts";
 import { startCloud, startWorker, stopCloud } from "./cloud.ts";
+import type { CountedDb } from "./counted-db.ts";
 
 const ROOT = path.join(import.meta.dirname, "..", "..");
 const MIGRATIONS = path.join(ROOT, "worker", "migrations");
-
-type Count = (cost: { rowsRead: number; rowsWritten: number }) => void;
 
 export type BodyProblem = Error & { status: number };
 
@@ -27,15 +26,11 @@ type ChecksModule = {
 	commentsChangeOf(body: unknown): CommentsChange;
 };
 type StoreModule = {
-	saveComments(db: D1, change: CommentsChange, count: Count): Promise<void>;
+	saveComments(db: CountedDb, change: CommentsChange): Promise<void>;
 };
 type NotesModule = {
-	readState(db: D1, count: Count): Promise<OwnerState>;
-	notesFor(
-		db: D1,
-		ids: string[],
-		count: Count,
-	): Promise<Map<string, EntryNotes>>;
+	readState(db: CountedDb): Promise<OwnerState>;
+	notesFor(db: CountedDb, ids: string[]): Promise<Map<string, EntryNotes>>;
 };
 export type OwnerModule = ChecksModule & StoreModule & NotesModule;
 
@@ -45,8 +40,6 @@ export async function workerModule<T>(file: string): Promise<T> {
 	);
 	return loaded;
 }
-
-export const ignoreCost: Count = () => {};
 
 export type OwnerWorker = {
 	cloud: Cloud;

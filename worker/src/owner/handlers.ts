@@ -1,5 +1,5 @@
 import { MAX_OWNER_BODY_BYTES } from "../../../shared/owner-protocol.ts";
-import { counter } from "../d1.ts";
+import { countedDb } from "../d1.ts";
 import type { Env, RequestLog } from "../env.ts";
 import { readLogs } from "../logs.ts";
 import {
@@ -40,7 +40,7 @@ export async function answerOwnerLogs(
 	log: RequestLog,
 ): Promise<Response> {
 	try {
-		return json(await readLogs(env.DB, counter(log)));
+		return json(await readLogs(countedDb(env.DB, log)));
 	} catch (error) {
 		return tryAgain(log, "logs read failed", error);
 	}
@@ -53,7 +53,7 @@ export async function answerOwnerState(
 	log: RequestLog,
 ): Promise<Response> {
 	try {
-		return json(await readState(env.DB, counter(log)));
+		return json(await readState(countedDb(env.DB, log)));
 	} catch (error) {
 		return tryAgain(log, "state read failed", error);
 	}
@@ -66,7 +66,7 @@ export async function answerOwnerSelected(
 	log: RequestLog,
 ): Promise<Response> {
 	try {
-		return json(await readSelected(env.DB, counter(log)));
+		return json(await readSelected(countedDb(env.DB, log)));
 	} catch (error) {
 		return tryAgain(log, "selected read failed", error);
 	}
@@ -101,32 +101,32 @@ function ownerChange(
 }
 
 export const answerTakeaway = ownerChange(async (body, env, log) => {
-	await saveTakeaway(env.DB, takeawayChangeOf(body), counter(log));
+	await saveTakeaway(countedDb(env.DB, log), takeawayChangeOf(body));
 	return json({});
 });
 
 export const answerRead = ownerChange(async (body, env, log) => {
-	await saveRead(env.DB, readChangeOf(body), counter(log));
+	await saveRead(countedDb(env.DB, log), readChangeOf(body));
 	return json({});
 });
 
 export const answerTags = ownerChange(async (body, env, log) => {
-	await saveTags(env.DB, tagsChangeOf(body), counter(log));
+	await saveTags(countedDb(env.DB, log), tagsChangeOf(body));
 	return json({});
 });
 
 export const answerFeedback = ownerChange(async (body, env, log) => {
-	await saveFeedback(env.DB, feedbackChangeOf(body), counter(log));
+	await saveFeedback(countedDb(env.DB, log), feedbackChangeOf(body));
 	return json({});
 });
 
 export const answerStandout = ownerChange(async (body, env, log) => {
-	await saveStandout(env.DB, standoutChangeOf(body), counter(log));
+	await saveStandout(countedDb(env.DB, log), standoutChangeOf(body));
 	return json({});
 });
 
 export const answerComments = ownerChange(async (body, env, log) => {
-	await saveComments(env.DB, commentsChangeOf(body), counter(log));
+	await saveComments(countedDb(env.DB, log), commentsChangeOf(body));
 	return json({});
 });
 

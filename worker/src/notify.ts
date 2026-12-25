@@ -11,7 +11,7 @@ import type {
 	PushRemoval,
 	PushSubscriptionChange,
 } from "../../shared/owner-protocol.ts";
-import { countOne, type QueryCost, runBatch } from "./d1.ts";
+import { countedDb, type Db, type Statement } from "./d1.ts";
 import type { Env } from "./env.ts";
 
 export const MIDDAY_LINES: string[] = [
@@ -340,13 +340,8 @@ export async function runNotifications(now: Date, env: Env): Promise<void> {
 		rowsRead: 0,
 		rowsWritten: 0,
 	};
-	const count = (cost: QueryCost) => {
-		log.queries += 1;
-		log.rowsRead += cost.rowsRead;
-		log.rowsWritten += cost.rowsWritten;
-	};
 	try {
-		await sendNotification(kind, date, env, log, count);
+		await sendNotification(kind, date, env, countedDb(env.DB, log), log);
 	} finally {
 		console.log(JSON.stringify(log));
 	}
@@ -356,31 +351,31 @@ async function sendNotification(
 	kind: ReminderKind,
 	date: string,
 	env: Env,
+	db: Db,
 	log: NotifyLog,
-	count: (cost: QueryCost) => void,
 ) {
 	if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) {
 		log.reason = "no VAPID keys";
 		return;
 	}
-	const [sentAnswer, todayAnswer, readAnswer] = await runBatch(
-		env.DB,
+	const [sentAnswer, todayAnswer, readAnswer] = await db.batch([
 		[
-			env.DB.prepare(
-				"SELECT COUNT(*) AS sent FROM notification_sends WHERE kind = ? AND date = ?",
-			).bind(kind, date),
-			env.DB.prepare(
-				"SELECT COALESCE(SUM(json_extract(e.json, '$.type') = 'paper'), 0) AS papers, " +
-					"COALESCE(SUM(json_extract(e.json, '$.type') = 'paper' AND r.entry_id IS NULL), 0) AS unread " +
-					"FROM entries e LEFT JOIN read_state r ON r.entry_id = e.id WHERE e.date = ?",
-			).bind(date),
-			env.DB.prepare(
-				"SELECT COUNT(*) AS read FROM read_state r JOIN entries e ON e.id = r.entry_id " +
-					"WHERE r.date = ? AND json_extract(e.json, '$.type') = 'paper'",
-			).bind(date),
+			"SELECT COUNT(*) AS sent FROM notification_sends WHERE kind = ? AND date = ?",
+			kind,
+			date,
 		],
-		count,
-	);
+		[
+			"SELECT COALESCE(SUM(json_extract(e.json, '$.type') = 'paper'), 0) AS papers, " +
+				"COALESCE(SUM(json_extract(e.json, '$.type') = 'paper' AND r.entry_id IS NULL), 0) AS unread " +
+				"FROM entries e LEFT JOIN read_state r ON r.entry_id = e.id WHERE e.date = ?",
+			date,
+		],
+		[
+			"SELECT COUNT(*) AS read FROM read_state r JOIN entries e ON e.id = r.entry_id " +
+				"WHERE r.date = ? AND json_extract(e.json, '$.type') = 'paper'",
+			date,
+		],
+	]);
 	const unread = numberIn(todayAnswer?.results[0], "unread");
 	const skip = skipReason(
 		numberIn(sentAnswer?.results[0], "sent"),
@@ -392,30 +387,27 @@ async function sendNotification(
 		return;
 	}
 
-	const [claim, subscribed] = await runBatch<Subscription>(
-		env.DB,
+	const [claim, subscribed] = await db.batch<Subscription>([
 		[
-			env.DB.prepare(
-				"INSERT OR IGNORE INTO notification_sends (kind, date) VALUES (?, ?)",
-			).bind(kind, date),
-			env.DB.prepare(
-				"SELECT endpoint, p256dh, auth FROM push_subscriptions ORDER BY id",
-			),
+			"INSERT OR IGNORE INTO notification_sends (kind, date) VALUES (?, ?)",
+			kind,
+			date,
 		],
-		count,
-	);
+		["SELECT endpoint, p256dh, auth FROM push_subscriptions ORDER BY id"],
+	]);
 	if (claim?.meta.changes === 0) {
 		log.reason = "already sent today";
 		return;
 	}
-	const releaseClaim = () =>
-		env.DB.prepare(
-			"DELETE FROM notification_sends WHERE kind = ? AND date = ?",
-		).bind(kind, date);
+	const releaseClaim: Statement = [
+		"DELETE FROM notification_sends WHERE kind = ? AND date = ?",
+		kind,
+		date,
+	];
 	const devices = subscribed?.results ?? [];
 	log.devices = devices.length;
 	if (devices.length === 0) {
-		await countOne(releaseClaim().run(), count);
+		await db.run(...releaseClaim);
 		log.reason = "no devices";
 		return;
 	}
@@ -434,7 +426,7 @@ async function sendNotification(
 		devices.map((device) => sendTo(device, payload, vapid, env)),
 	);
 	log.outcome = "sent";
-	const gone: D1PreparedStatement[] = [];
+	const gone: Statement[] = [];
 	for (const [index, delivery] of deliveries.entries()) {
 		if (delivery.status >= 200 && delivery.status < 300) {
 			log.delivered += 1;
@@ -447,20 +439,19 @@ async function sendNotification(
 		});
 		const device = devices[index];
 		if (delivery.gone && device !== undefined) {
-			gone.push(
-				env.DB.prepare(
-					"DELETE FROM push_subscriptions WHERE endpoint = ?",
-				).bind(device.endpoint),
-			);
+			gone.push([
+				"DELETE FROM push_subscriptions WHERE endpoint = ?",
+				device.endpoint,
+			]);
 		}
 	}
 	log.removed = gone.length;
 	const cleanup = [...gone];
 	if (log.delivered === 0) {
-		cleanup.push(releaseClaim());
+		cleanup.push(releaseClaim);
 	}
 	if (cleanup.length > 0) {
-		await runBatch(env.DB, cleanup, count);
+		await db.batch(cleanup);
 	}
 }
 
