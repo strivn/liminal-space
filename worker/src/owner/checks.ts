@@ -17,12 +17,50 @@ import { BodyProblem } from "../respond.ts";
 
 const UTC_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
 
+function must(met: boolean, problem: string): asserts met {
+	if (!met) {
+		throw new BodyProblem(problem);
+	}
+}
+
+// Own fields only, none inherited
+function objectOf(value: unknown, problem: string): JsonObject {
+	must(isJsonObject(value), problem);
+	return Object.assign(Object.create(null), value);
+}
+
 function isId(value: unknown): value is string {
 	return (
 		typeof value === "string" &&
 		value.length > 0 &&
 		value.length <= MAX_ID_LENGTH
 	);
+}
+
+function idOf(value: unknown, name: string): string {
+	must(
+		isId(value),
+		`${name} must be text of at most ${MAX_ID_LENGTH} characters`,
+	);
+	return value;
+}
+
+function dayOf(value: unknown): string {
+	must(isDay(value), "date must be YYYY-MM-DD");
+	return value;
+}
+
+function ownerTextOf(
+	value: unknown,
+	name: string,
+	notText = `${name} must be text`,
+): string {
+	must(typeof value === "string", notText);
+	must(
+		value.length <= OWNER_TEXT_CHARS,
+		`${name} is too long: at most ${OWNER_TEXT_CHARS} characters`,
+	);
+	return value;
 }
 
 function isUtcTime(value: unknown): value is string {
@@ -33,333 +71,166 @@ function isUtcTime(value: unknown): value is string {
 	);
 }
 
-function field(object: JsonObject, name: string): unknown {
-	if (Object.hasOwn(object, name)) {
-		return object[name];
-	}
-	return undefined;
+function timesOf(value: JsonObject, name: string) {
+	const { created, edited = null } = value;
+	must(isUtcTime(created), `${name}'s created must be a UTC time`);
+	must(
+		edited === null || isUtcTime(edited),
+		`${name}'s edited must be a UTC time or null`,
+	);
+	return { created: created, edited: edited };
 }
 
-export function readChangeOf(body: unknown): ReadChange {
-	if (!isJsonObject(body)) {
-		throw new BodyProblem("body is not an object");
-	}
-	const id = field(body, "id");
-	const depth = field(body, "depth");
-	const date = field(body, "date");
-	if (!isId(id)) {
-		throw new BodyProblem(
-			`id must be text of at most ${MAX_ID_LENGTH} characters`,
-		);
-	}
-	if (depth !== null && !isDepth(depth)) {
-		throw new BodyProblem('depth must be "abstract", "paper", "read" or null');
-	}
-	if (!isDay(date)) {
-		throw new BodyProblem("date must be YYYY-MM-DD");
-	}
-	return { id: id, depth: depth, date: date };
+export function readChangeOf(value: unknown): ReadChange {
+	const body = objectOf(value, "body is not an object");
+	const id = idOf(body.id, "id");
+	const depth = body.depth;
+	must(
+		depth === null || isDepth(depth),
+		'depth must be "abstract", "paper", "read" or null',
+	);
+	return { id: id, depth: depth, date: dayOf(body.date) };
 }
 
-export function tagsChangeOf(body: unknown): TagsChange {
-	if (!isJsonObject(body)) {
-		throw new BodyProblem("body is not an object");
-	}
-	const id = field(body, "id");
-	const tag = field(body, "tag");
-	const on = field(body, "on");
-	if (!isId(id)) {
-		throw new BodyProblem(
-			`id must be text of at most ${MAX_ID_LENGTH} characters`,
-		);
-	}
-	if (tag !== "toRead" && tag !== "learnFirst") {
-		throw new BodyProblem('tag must be "toRead" or "learnFirst"');
-	}
-	if (typeof on !== "boolean") {
-		throw new BodyProblem("on must be true or false");
-	}
+export function tagsChangeOf(value: unknown): TagsChange {
+	const body = objectOf(value, "body is not an object");
+	const id = idOf(body.id, "id");
+	const { tag, on } = body;
+	must(
+		tag === "toRead" || tag === "learnFirst",
+		'tag must be "toRead" or "learnFirst"',
+	);
+	must(typeof on === "boolean", "on must be true or false");
 	return { id: id, tag: tag, on: on };
 }
 
-export function feedbackChangeOf(body: unknown): FeedbackChange {
-	if (!isJsonObject(body)) {
-		throw new BodyProblem("body is not an object");
-	}
-	const id = field(body, "id");
-	const mark = field(body, "mark");
-	const date = field(body, "date");
-	if (!isId(id)) {
-		throw new BodyProblem(
-			`id must be text of at most ${MAX_ID_LENGTH} characters`,
-		);
-	}
-	if (mark !== "dislike" && mark !== "like" && mark !== null) {
-		throw new BodyProblem('mark must be "dislike", "like" or null');
-	}
-	if (!isDay(date)) {
-		throw new BodyProblem("date must be YYYY-MM-DD");
-	}
-	return { id: id, mark: mark, date: date };
+export function feedbackChangeOf(value: unknown): FeedbackChange {
+	const body = objectOf(value, "body is not an object");
+	const id = idOf(body.id, "id");
+	const mark = body.mark;
+	must(
+		mark === "dislike" || mark === "like" || mark === null,
+		'mark must be "dislike", "like" or null',
+	);
+	return { id: id, mark: mark, date: dayOf(body.date) };
 }
 
-export function standoutChangeOf(body: unknown): StandoutChange {
-	if (!isJsonObject(body)) {
-		throw new BodyProblem("body is not an object");
-	}
-	const id = field(body, "id");
-	const marked = field(body, "marked");
-	const note = field(body, "note");
-	if (!isId(id)) {
-		throw new BodyProblem(
-			`id must be text of at most ${MAX_ID_LENGTH} characters`,
-		);
-	}
-	if ((marked === undefined) === (note === undefined)) {
-		throw new BodyProblem("a standout change holds a mark or a note");
-	}
+export function standoutChangeOf(value: unknown): StandoutChange {
+	const body = objectOf(value, "body is not an object");
+	const id = idOf(body.id, "id");
+	const { marked, note } = body;
+	must(
+		(marked === undefined) !== (note === undefined),
+		"a standout change holds a mark or a note",
+	);
 	if (note !== undefined) {
-		if (typeof note !== "string") {
-			throw new BodyProblem("note must be text");
-		}
-		if (note.length > OWNER_TEXT_CHARS) {
-			throw new BodyProblem(
-				`a note is too long: at most ${OWNER_TEXT_CHARS} characters`,
-			);
-		}
-		return { id: id, note: note };
+		return { id: id, note: ownerTextOf(note, "a note", "note must be text") };
 	}
-	const date = field(body, "date");
-	if (typeof marked !== "boolean") {
-		throw new BodyProblem("marked must be true or false");
-	}
-	if (!isDay(date)) {
-		throw new BodyProblem("date must be YYYY-MM-DD");
-	}
-	return { id: id, marked: marked, date: date };
+	must(typeof marked === "boolean", "marked must be true or false");
+	return { id: id, marked: marked, date: dayOf(body.date) };
 }
 
-export function takeawayChangeOf(body: unknown): TakeawayChange {
-	if (!isJsonObject(body)) {
-		throw new BodyProblem("body is not an object");
+export function takeawayChangeOf(value: unknown): TakeawayChange {
+	const body = objectOf(value, "body is not an object");
+	const entryId = idOf(body.entryId, "entryId");
+	must(
+		(body.save === undefined) !== (body.delete === undefined),
+		"a takeaway change holds a save or a delete",
+	);
+	if (body.delete !== undefined) {
+		must(isId(body.delete), "delete must be a takeaway id");
+		return { entryId: entryId, delete: body.delete };
 	}
-	const entryId = field(body, "entryId");
-	const save = field(body, "save");
-	const remove = field(body, "delete");
-	if (!isId(entryId)) {
-		throw new BodyProblem(
-			`entryId must be text of at most ${MAX_ID_LENGTH} characters`,
-		);
-	}
-	if ((save === undefined) === (remove === undefined)) {
-		throw new BodyProblem("a takeaway change holds a save or a delete");
-	}
-	if (remove !== undefined) {
-		if (!isId(remove)) {
-			throw new BodyProblem("delete must be a takeaway id");
-		}
-		return { entryId: entryId, delete: remove };
-	}
-	if (!isJsonObject(save)) {
-		throw new BodyProblem("save must be a takeaway");
-	}
-	const id = field(save, "id");
-	const text = field(save, "text");
-	const question = field(save, "question");
-	const created = field(save, "created");
-	const edited = field(save, "edited");
-	if (!isId(id)) {
-		throw new BodyProblem(
-			`a takeaway id must be text of at most ${MAX_ID_LENGTH} characters`,
-		);
-	}
-	if (typeof text !== "string" || text.trim() === "") {
-		throw new BodyProblem("a takeaway's text can't be empty");
-	}
-	if (text.length > OWNER_TEXT_CHARS) {
-		throw new BodyProblem(
-			`a takeaway's text is too long: at most ${OWNER_TEXT_CHARS} characters`,
-		);
-	}
-	if (
-		question !== null &&
-		question !== undefined &&
-		typeof question !== "string"
-	) {
-		throw new BodyProblem("a takeaway's question must be text or null");
-	}
-	if (typeof question === "string" && question.length > OWNER_TEXT_CHARS) {
-		throw new BodyProblem(
-			`a takeaway's question is too long: at most ${OWNER_TEXT_CHARS} characters`,
-		);
-	}
-	if (!isUtcTime(created)) {
-		throw new BodyProblem("a takeaway's created must be a UTC time");
-	}
-	if (edited !== null && edited !== undefined && !isUtcTime(edited)) {
-		throw new BodyProblem("a takeaway's edited must be a UTC time or null");
-	}
-	if (field(save, "source") !== undefined) {
-		throw new BodyProblem("a takeaway's source is the site's to set");
-	}
-	let kept: string | null = null;
-	if (typeof question === "string" && question.trim() !== "") {
-		kept = question;
-	}
-	let editedTime: string | null = null;
-	if (typeof edited === "string") {
-		editedTime = edited;
-	}
+	const save = objectOf(body.save, "save must be a takeaway");
+	const id = idOf(save.id, "a takeaway id");
+	must(
+		typeof save.text === "string" && save.text.trim() !== "",
+		"a takeaway's text can't be empty",
+	);
+	const text = ownerTextOf(save.text, "a takeaway's text");
+	const question = ownerTextOf(
+		save.question ?? "",
+		"a takeaway's question",
+		"a takeaway's question must be text or null",
+	);
+	const times = timesOf(save, "a takeaway");
+	must(save.source === undefined, "a takeaway's source is the site's to set");
+	const asked = question.trim() === "" ? null : question;
 	return {
 		entryId: entryId,
-		save: {
-			id: id,
-			text: text,
-			question: kept,
-			created: created,
-			edited: editedTime,
-		},
+		save: { id: id, text: text, question: asked, ...times },
 	};
 }
 
 function commentOf(value: unknown): PageComment {
-	if (!isJsonObject(value)) {
-		throw new BodyProblem("a comment is not an object");
-	}
-	if (Object.hasOwn(value, "author")) {
-		throw new BodyProblem(
-			"a comment can't name its author: this route saves the owner's comments",
-		);
-	}
-	const id = field(value, "id");
-	const text = field(value, "text");
-	const created = field(value, "created");
-	const edited = field(value, "edited");
-	if (!isId(id)) {
-		throw new BodyProblem(
-			`a comment id must be text of at most ${MAX_ID_LENGTH} characters`,
-		);
-	}
-	if (typeof text !== "string") {
-		throw new BodyProblem("a comment's text must be text");
-	}
-	if (text.length > OWNER_TEXT_CHARS) {
-		throw new BodyProblem(
-			`a comment's text is too long: at most ${OWNER_TEXT_CHARS} characters`,
-		);
-	}
-	if (!isUtcTime(created)) {
-		throw new BodyProblem("a comment's created must be a UTC time");
-	}
-	if (edited !== null && edited !== undefined && !isUtcTime(edited)) {
-		throw new BodyProblem("a comment's edited must be a UTC time or null");
-	}
-	let editedTime: string | null = null;
-	if (typeof edited === "string") {
-		editedTime = edited;
-	}
-	return { id: id, text: text, created: created, edited: editedTime };
+	const comment = objectOf(value, "a comment is not an object");
+	must(
+		!Object.hasOwn(comment, "author"),
+		"a comment can't name its author: this route saves the owner's comments",
+	);
+	const id = idOf(comment.id, "a comment id");
+	const text = ownerTextOf(comment.text, "a comment's text");
+	return { id: id, text: text, ...timesOf(comment, "a comment") };
 }
 
 function threadPlaceOf(value: unknown): ThreadPlace {
-	if (!isJsonObject(value)) {
-		throw new BodyProblem("a thread is not an object");
-	}
-	const id = field(value, "id");
-	const threadField = field(value, "field");
-	const passage = field(value, "passage");
-	const occurrence = field(value, "occurrence");
-	if (!isId(id)) {
-		throw new BodyProblem(
-			`a thread id must be text of at most ${MAX_ID_LENGTH} characters`,
+	const thread = objectOf(value, "a thread is not an object");
+	const id = idOf(thread.id, "a thread id");
+	const { field = null, passage = null, occurrence = null } = thread;
+	must(
+		field === "title" || field === "abstract" || field === null,
+		'a thread\'s field must be "title", "abstract" or null',
+	);
+	if (field !== null) {
+		must(
+			typeof passage === "string" && passage !== "",
+			"a thread on a passage must name the passage",
+		);
+		must(
+			Number.isInteger(occurrence) && Number(occurrence) >= 1,
+			"a thread's occurrence must be a whole number from 1",
 		);
 	}
-	const thread: ThreadPlace = {
-		id: id,
-		field: null,
-		passage: null,
-		occurrence: null,
-	};
-	if (threadField === "title" || threadField === "abstract") {
-		if (typeof passage !== "string" || passage === "") {
-			throw new BodyProblem("a thread on a passage must name the passage");
-		}
-		if (
-			typeof occurrence !== "number" ||
-			!Number.isInteger(occurrence) ||
-			occurrence < 1
-		) {
-			throw new BodyProblem(
-				"a thread's occurrence must be a whole number from 1",
-			);
-		}
-		thread.field = threadField;
-		thread.passage = passage;
-		thread.occurrence = occurrence;
-	} else if (threadField === null || threadField === undefined) {
-		if (typeof passage === "string") {
-			thread.passage = passage;
-		} else if (passage !== null && passage !== undefined) {
-			throw new BodyProblem("a thread's passage must be text or null");
-		}
-		if (typeof occurrence === "number" && Number.isInteger(occurrence)) {
-			thread.occurrence = occurrence;
-		} else if (occurrence !== null && occurrence !== undefined) {
-			throw new BodyProblem(
-				"a thread's occurrence must be a whole number or null",
-			);
-		}
-	} else {
-		throw new BodyProblem(
-			'a thread\'s field must be "title", "abstract" or null',
-		);
-	}
-	return thread;
+	must(
+		passage === null || typeof passage === "string",
+		"a thread's passage must be text or null",
+	);
+	must(
+		occurrence === null ||
+			(typeof occurrence === "number" && Number.isInteger(occurrence)),
+		"a thread's occurrence must be a whole number or null",
+	);
+	return { id: id, field: field, passage: passage, occurrence: occurrence };
 }
 
-export function commentsChangeOf(body: unknown): CommentsChange {
-	if (!isJsonObject(body)) {
-		throw new BodyProblem("body is not an object");
-	}
-	const entryId = field(body, "entryId");
-	const save = field(body, "save");
-	const remove = field(body, "delete");
-	const highlight = field(body, "highlight");
-	if (!isId(entryId)) {
-		throw new BodyProblem(
-			`entryId must be text of at most ${MAX_ID_LENGTH} characters`,
-		);
-	}
-	const thread = threadPlaceOf(field(body, "thread"));
-	if (!Array.isArray(save) || !Array.isArray(remove)) {
-		throw new BodyProblem("save and delete must be lists");
-	}
-	if (highlight !== undefined && typeof highlight !== "boolean") {
-		throw new BodyProblem("highlight must be true or false");
-	}
-	if (highlight !== undefined && thread.field === null) {
-		throw new BodyProblem("only a passage can be highlighted");
-	}
-	if (save.length === 0 && remove.length === 0 && highlight === undefined) {
-		throw new BodyProblem("save or delete must hold a comment");
-	}
-	const change: CommentsChange = {
+export function commentsChangeOf(value: unknown): CommentsChange {
+	const body = objectOf(value, "body is not an object");
+	const entryId = idOf(body.entryId, "entryId");
+	const thread = threadPlaceOf(body.thread);
+	const { save, delete: removed, highlight } = body;
+	must(
+		Array.isArray(save) && Array.isArray(removed),
+		"save and delete must be lists",
+	);
+	must(
+		highlight === undefined || typeof highlight === "boolean",
+		"highlight must be true or false",
+	);
+	must(
+		highlight === undefined || thread.field !== null,
+		"only a passage can be highlighted",
+	);
+	must(
+		save.length > 0 || removed.length > 0 || highlight !== undefined,
+		"save or delete must hold a comment",
+	);
+	const saved = save.map(commentOf);
+	must(removed.every(isId), "delete must hold comment ids");
+	return {
 		entryId: entryId,
 		thread: thread,
-		save: [],
-		delete: [],
+		save: saved,
+		delete: removed,
+		...(highlight !== undefined && { highlight: highlight }),
 	};
-	if (typeof highlight === "boolean") {
-		change.highlight = highlight;
-	}
-	for (const comment of save) {
-		change.save.push(commentOf(comment));
-	}
-	for (const id of remove) {
-		if (!isId(id)) {
-			throw new BodyProblem("delete must hold comment ids");
-		}
-		change.delete.push(id);
-	}
-	return change;
 }
