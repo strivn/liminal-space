@@ -38,7 +38,7 @@ let seq = 0;
 
 beforeAll(async () => {
 	worker = await startOwnerWorker();
-	mcp = await workerModule<McpModule>("mcp.ts");
+	mcp = await workerModule<McpModule>("mcp/protocol.ts");
 });
 afterAll(async () => {
 	await worker.stop();

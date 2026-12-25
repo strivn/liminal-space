@@ -428,7 +428,7 @@ describe("propose_takeaway saves from a chat, and caps its text as the owner's r
 				ctx: unknown,
 				log: Record<string, unknown>,
 			): Promise<Response>;
-		}>("mcp.ts");
+		}>("mcp/protocol.ts");
 		const db = migratedDatabase();
 		storeEntry(db, "2026-09-27", { id: ENTRY, title: "A paper" });
 		const log = {
