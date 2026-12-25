@@ -18,7 +18,7 @@ export type Handler = (
 export type Route = {
 	path: string;
 	auth: "sync" | "owner" | "connector";
-	methods: Partial<Record<Method, { handler: Handler }>>;
+	methods: Partial<Record<Method, Handler>>;
 };
 
 async function refuseAccess(
@@ -62,11 +62,11 @@ export async function dispatch(
 	if (route === undefined) {
 		return refuse(log, 404, "not found", "no such route");
 	}
-	let entry: { handler: Handler } | undefined;
+	let handler: Handler | undefined;
 	if (request.method === "GET" || request.method === "POST") {
-		entry = route.methods[request.method];
+		handler = route.methods[request.method];
 	}
-	if (entry === undefined) {
+	if (handler === undefined) {
 		const methods = Object.keys(route.methods);
 		return refuse(
 			log,
@@ -89,5 +89,5 @@ export async function dispatch(
 			return refuse(log, 403, "forbidden", "Origin is not the site's");
 		}
 	}
-	return entry.handler(request, env, ctx, log);
+	return handler(request, env, ctx, log);
 }

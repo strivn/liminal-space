@@ -6,15 +6,8 @@ import {
 	RUN_ID,
 } from "../../shared/log-protocol.ts";
 import { isJsonObject } from "../../shared/narrow.ts";
-import { countedDb, type Db } from "./d1.ts";
-import type { Env, RequestLog } from "./env.ts";
-import {
-	BodyProblem,
-	readJson,
-	refuse,
-	refuseBody,
-	tryAgain,
-} from "./respond.ts";
+import type { Db } from "./d1.ts";
+import { BodyProblem, changeRoute } from "./respond.ts";
 
 export function daysBefore(date: string, days: number): string {
 	const day = new Date(`${date}T00:00:00Z`);
@@ -93,28 +86,11 @@ export async function readLogs(db: Db): Promise<{ logs: ScoutLog[] }> {
 	return { logs: answer.results };
 }
 
-export async function answerLogs(
-	request: Request,
-	env: Env,
-	_ctx: ExecutionContext,
-	log: RequestLog,
-): Promise<Response> {
-	let body: unknown;
-	try {
-		body = await readJson(request, MAX_LOG_BYTES + MAX_LOG_BODY_EXTRA);
-	} catch (error) {
-		if (!(error instanceof BodyProblem)) {
-			throw error;
-		}
-		return refuseBody(log, error);
-	}
-	try {
-		await saveLog(countedDb(env.DB, log), logOf(body));
+export const answerLogs = changeRoute(
+	MAX_LOG_BYTES + MAX_LOG_BODY_EXTRA,
+	"log save failed",
+	async ({ body, db }) => {
+		await saveLog(db, logOf(body));
 		return Response.json({});
-	} catch (error) {
-		if (error instanceof BodyProblem) {
-			return refuse(log, error.status, error.message, error.message);
-		}
-		return tryAgain(log, "log save failed", error);
-	}
-}
+	},
+);

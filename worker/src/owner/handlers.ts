@@ -1,20 +1,8 @@
 import { MAX_OWNER_BODY_BYTES } from "../../../shared/owner-protocol.ts";
-import { countedDb } from "../d1.ts";
-import type { Env, RequestLog } from "../env.ts";
+import type { Db } from "../d1.ts";
 import { readLogs } from "../logs.ts";
-import {
-	answerPushKey,
-	removePushSubscription,
-	savePushSubscription,
-} from "../notify.ts";
-import {
-	BodyProblem,
-	json,
-	readJson,
-	refuseBody,
-	tryAgain,
-} from "../respond.ts";
-import type { Handler } from "../routes.ts";
+import { removePushSubscription, savePushSubscription } from "../notify.ts";
+import { changeRoute, json, readRoute } from "../respond.ts";
 import {
 	commentsChangeOf,
 	feedbackChangeOf,
@@ -33,114 +21,39 @@ import {
 	saveTakeaway,
 } from "./store.ts";
 
-export async function answerOwnerLogs(
-	_request: Request,
-	env: Env,
-	_ctx: ExecutionContext,
-	log: RequestLog,
-): Promise<Response> {
-	try {
-		return json(await readLogs(countedDb(env.DB, log)));
-	} catch (error) {
-		return tryAgain(log, "logs read failed", error);
-	}
-}
+const FAILURE = "owner change failed";
 
-export async function answerOwnerState(
-	_request: Request,
-	env: Env,
-	_ctx: ExecutionContext,
-	log: RequestLog,
-): Promise<Response> {
-	try {
-		return json(await readState(countedDb(env.DB, log)));
-	} catch (error) {
-		return tryAgain(log, "state read failed", error);
-	}
-}
+export const answerOwnerLogs = readRoute("logs read failed", readLogs);
+export const answerOwnerState = readRoute("state read failed", readState);
+export const answerOwnerSelected = readRoute(
+	"selected read failed",
+	readSelected,
+);
 
-export async function answerOwnerSelected(
-	_request: Request,
-	env: Env,
-	_ctx: ExecutionContext,
-	log: RequestLog,
-): Promise<Response> {
-	try {
-		return json(await readSelected(countedDb(env.DB, log)));
-	} catch (error) {
-		return tryAgain(log, "selected read failed", error);
-	}
-}
-
-export function answerOwnerPushKey(_request: Request, env: Env): Response {
-	return answerPushKey(env);
-}
-
-function ownerChange(
-	change: (body: unknown, env: Env, log: RequestLog) => Promise<Response>,
-): Handler {
-	return async (request, env, _ctx, log) => {
-		let body: unknown;
-		try {
-			body = await readJson(request, MAX_OWNER_BODY_BYTES);
-		} catch (error) {
-			if (!(error instanceof BodyProblem)) {
-				throw error;
-			}
-			return refuseBody(log, error);
-		}
-		try {
-			return await change(body, env, log);
-		} catch (error) {
-			if (error instanceof BodyProblem) {
-				return refuseBody(log, error);
-			}
-			return tryAgain(log, "owner change failed", error);
-		}
-	};
-}
-
-export const answerTakeaway = ownerChange(async (body, env, log) => {
-	await saveTakeaway(countedDb(env.DB, log), takeawayChangeOf(body));
-	return json({});
-});
-
-export const answerRead = ownerChange(async (body, env, log) => {
-	await saveRead(countedDb(env.DB, log), readChangeOf(body));
-	return json({});
-});
-
-export const answerTags = ownerChange(async (body, env, log) => {
-	await saveTags(countedDb(env.DB, log), tagsChangeOf(body));
-	return json({});
-});
-
-export const answerFeedback = ownerChange(async (body, env, log) => {
-	await saveFeedback(countedDb(env.DB, log), feedbackChangeOf(body));
-	return json({});
-});
-
-export const answerStandout = ownerChange(async (body, env, log) => {
-	await saveStandout(countedDb(env.DB, log), standoutChangeOf(body));
-	return json({});
-});
-
-export const answerComments = ownerChange(async (body, env, log) => {
-	await saveComments(countedDb(env.DB, log), commentsChangeOf(body));
-	return json({});
-});
-
-function pushChange(
-	change: (body: unknown, env: Env) => Promise<Response>,
-): Handler {
-	return ownerChange(async (body, env, log) => {
-		const answer = await change(body, env);
-		if (answer.status === 400) {
-			log.reason = await answer.clone().text();
-		}
-		return answer;
+function ownerChange<T>(
+	changeOf: (body: unknown) => T,
+	save: (db: Db, change: T) => Promise<unknown>,
+) {
+	return changeRoute(MAX_OWNER_BODY_BYTES, FAILURE, async ({ body, db }) => {
+		await save(db, changeOf(body));
+		return json({});
 	});
 }
 
-export const answerPushSubscription = pushChange(savePushSubscription);
-export const answerPushRemoval = pushChange(removePushSubscription);
+export const answerTakeaway = ownerChange(takeawayChangeOf, saveTakeaway);
+export const answerRead = ownerChange(readChangeOf, saveRead);
+export const answerTags = ownerChange(tagsChangeOf, saveTags);
+export const answerFeedback = ownerChange(feedbackChangeOf, saveFeedback);
+export const answerStandout = ownerChange(standoutChangeOf, saveStandout);
+export const answerComments = ownerChange(commentsChangeOf, saveComments);
+
+export const answerPushSubscription = changeRoute(
+	MAX_OWNER_BODY_BYTES,
+	FAILURE,
+	({ body, env }) => savePushSubscription(body, env),
+);
+export const answerPushRemoval = changeRoute(
+	MAX_OWNER_BODY_BYTES,
+	FAILURE,
+	({ body, env }) => removePushSubscription(body, env),
+);

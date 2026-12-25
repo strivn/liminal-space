@@ -163,13 +163,13 @@ const TABLE: Row[] = [
 		"too large",
 		`body is larger than ${MAX_BODY_BYTES} bytes`,
 	),
-	expected(PUSH, "not JSON", 400, "bad request", "body is not JSON"),
-	expected(PUSH, "bad UTF-8", 400, "bad request", "body is not JSON"),
+	expected(PUSH, "not JSON", 400, "body is not JSON", "body is not JSON"),
+	expected(PUSH, "bad UTF-8", 400, "body is not JSON", "body is not JSON"),
 	expected(
 		PUSH,
 		"fails the check",
 		400,
-		"bad request",
+		'body has no "entries" list',
 		'body has no "entries" list',
 	),
 	expected(
@@ -217,7 +217,7 @@ const TABLE: Row[] = [
 		STUDY,
 		"fails the check",
 		400,
-		"bad request",
+		'body has no "study" object',
 		'body has no "study" object',
 	),
 	expected(
@@ -436,4 +436,35 @@ test("security: a JSON answer carries Cache-Control: no-store", async () => {
 	assert.equal(answer.status, 201);
 	assert.equal(answer.headers.get("cache-control"), "no-store");
 	assert.deepEqual(await answer.json(), { ok: true });
+});
+
+test("a body that breaks off midway is answered 503 'try again', and its change never runs", async () => {
+	const { changeRoute } = await workerModule<{
+		changeRoute(
+			maxBytes: number,
+			failure: string,
+			change: () => Promise<Response>,
+		): (
+			request: Request,
+			env: unknown,
+			ctx: unknown,
+			log: { reason?: string },
+		) => Promise<Response>;
+	}>("respond.ts");
+	let changes = 0;
+	const answer = changeRoute(100, "save failed", async () => {
+		changes += 1;
+		return new Response("saved");
+	});
+	const body = new ReadableStream({
+		start: (controller) => controller.error(new Error("cut off")),
+	});
+	const log: { reason?: string } = {};
+	const init = { method: "POST", body: body, duplex: "half" };
+	const request = new Request("https://example.com/", init);
+	const answered = await answer(request, {}, {}, log);
+	assert.equal(answered.status, 503);
+	assert.equal(await answered.text(), "try again");
+	assert.equal(log.reason, "save failed: cut off");
+	assert.equal(changes, 0);
 });

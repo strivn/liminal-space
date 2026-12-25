@@ -10,20 +10,12 @@ import {
 import { hasText, isDay } from "../../shared/text.ts";
 import {
 	chunksOf,
-	countedDb,
 	type Db,
 	MAX_BOUND_VALUES,
 	MAX_STATEMENTS,
 	type Statement,
 } from "./d1.ts";
-import type { Env, RequestLog } from "./env.ts";
-import {
-	BodyProblem,
-	readJson,
-	refuse,
-	refuseBody,
-	tryAgain,
-} from "./respond.ts";
+import { BodyProblem, changeRoute } from "./respond.ts";
 
 const INSERT_SQL =
 	"INSERT INTO entries (id, date, seq, json, updated) " +
@@ -243,39 +235,24 @@ export async function push(
 	return { results: results, fillsLeftOut: fillsLeftOut };
 }
 
-export async function answerPush(
-	request: Request,
-	env: Env,
-	_ctx: ExecutionContext,
-	log: RequestLog,
-): Promise<Response> {
-	let body: unknown;
-	try {
-		body = await readJson(request, MAX_BODY_BYTES);
-	} catch (error) {
-		if (!(error instanceof BodyProblem)) {
-			throw error;
-		}
-		if (error.status === 413) {
-			return refuseBody(log, error);
-		}
-		return refuse(log, 400, "bad request", error.message);
-	}
+function itemsOf(body: unknown): PushItem[] {
 	if (!isJsonObject(body) || !Array.isArray(body.entries)) {
-		return refuse(log, 400, "bad request", 'body has no "entries" list');
+		throw new BodyProblem('body has no "entries" list');
 	}
 	if (body.entries.length > MAX_ENTRIES) {
-		return refuse(log, 413, "too large", `more than ${MAX_ENTRIES} entries`);
+		throw new BodyProblem(`more than ${MAX_ENTRIES} entries`, 413);
 	}
-	const items = body.entries as PushItem[];
+	return body.entries as PushItem[];
+}
 
-	try {
-		const answer = await push(countedDb(env.DB, log), items);
+export const answerPush = changeRoute(
+	MAX_BODY_BYTES,
+	"push failed",
+	async ({ body, db, log }) => {
+		const answer = await push(db, itemsOf(body));
 		if (answer.fillsLeftOut > 0) {
 			log.reason = `${answer.fillsLeftOut} fills left out`;
 		}
 		return Response.json({ results: answer.results });
-	} catch (error) {
-		return tryAgain(log, "push failed", error);
-	}
-}
+	},
+);
