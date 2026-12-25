@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, test } from "vitest";
-import { drawHeatmap, drawHeatStrip } from "../../site/page/entry.ts";
+import { drawHeatmap, drawHeatStrip } from "../../site/page/heatmap.ts";
 import {
 	drawBarProgress,
 	drawProgress,

@@ -32,16 +32,10 @@ import {
 	status,
 	targetElement,
 } from "./dom.ts";
-import {
-	drawHeatmap,
-	drawHeatStrip,
-	type EntryControls,
-	hideCaptionOnEscape,
-	renderEntry,
-	type Typesetting,
-} from "./entry.ts";
+import { type EntryControls, renderEntry, type Typesetting } from "./entry.ts";
 import { createFeedFilter } from "./feed-filter.ts";
 import { createFeedbackBoard } from "./feedback-board.ts";
+import { drawHeatmap, drawHeatStrip, hideCaptionOnEscape } from "./heatmap.ts";
 import { refreshIcon } from "./icons.ts";
 import { createMonths, skippedWarning } from "./months.ts";
 import { holdNewDay, loadNewDayOnReturn, newestDayOf } from "./new-day.ts";
