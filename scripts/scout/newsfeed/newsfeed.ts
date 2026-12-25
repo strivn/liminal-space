@@ -8,6 +8,7 @@ import {
 	type JsonObject,
 } from "../../../shared/narrow.ts";
 import { cutAtWord, normalizeUrl } from "../../../shared/text.ts";
+import { entriesIn } from "../../digests/digests-file.ts";
 import { type Fail, failer } from "../../lib/cli.ts";
 import CONSTANTS from "../../lib/constants.json" with { type: "json" };
 import { feedItems } from "./feed.ts";
@@ -159,15 +160,9 @@ function knownKeys(file: string): Set<string> {
 	if (!existsSync(file)) {
 		return keys;
 	}
-	for (const line of readLines(readFileSync(file, "utf8"))) {
-		if (!isJsonObject(line.digest) || !Array.isArray(line.digest.entries)) {
-			continue;
-		}
-		const entries: unknown[] = line.digest.entries;
-		for (const entry of entries) {
-			if (isJsonObject(entry) && typeof entry.url === "string") {
-				keys.add(repeatKey(entry.url));
-			}
+	for (const { entry } of entriesIn(readLines(readFileSync(file, "utf8")))) {
+		if (typeof entry.url === "string") {
+			keys.add(repeatKey(entry.url));
 		}
 	}
 	return keys;

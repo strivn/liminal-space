@@ -6,7 +6,7 @@ import { isLocalHost } from "../../../shared/local-address.ts";
 import { isJsonObject, type JsonObject } from "../../../shared/narrow.ts";
 import { isRelayPdfUrl } from "../../../shared/pdf-relay.ts";
 import { isHttpsUrl } from "../../../shared/text.ts";
-import { readDigests, writeChangedLines } from "../../digests/digests-file.ts";
+import { openDigests } from "../../digests/digests-file.ts";
 import { type Fail, failer } from "../../lib/cli.ts";
 import CONSTANTS from "../../lib/constants.json" with { type: "json" };
 import { request } from "../../lib/http.ts";
@@ -619,24 +619,12 @@ async function main(args: string[]) {
 	) {
 		fail(USAGE);
 	}
-	const read = readDigests(file, (line, problem) =>
-		fail(`line ${line} of ${file} ${problem}`),
-	);
+	const digests = openDigests(file, fail);
 	const today = jakartaToday();
-	const targets: { entry: JsonObject; line: number; date: string }[] = [];
-	for (const { index, digest } of read.digests) {
-		if (!isJsonObject(digest) || !Array.isArray(digest.entries)) {
-			continue;
-		}
-		if (flag === undefined && digest.date !== today) {
-			continue;
-		}
-		for (const entry of digest.entries) {
-			if (isJsonObject(entry) && wantsVersions(entry)) {
-				targets.push({ entry: entry, line: index, date: String(digest.date) });
-			}
-		}
-	}
+	const targets = digests.entries.filter(
+		({ date, entry }) =>
+			(flag === "--all" || date === today) && wantsVersions(entry),
+	);
 	// Budget runs out on oldest
 	targets.sort((a, b) => b.date.localeCompare(a.date));
 	const budget = Number(process.env.VERSIONS_BUDGET_MS || BUDGET_MS);
@@ -684,15 +672,11 @@ async function main(args: string[]) {
 			continue;
 		}
 		Object.assign(target.entry, updated);
-		changed.add(target.line);
+		changed.add(target.index);
 		filled += 1;
 		console.log(`${target.entry.id} ${added.join(", ")}`);
 	}
-	if (changed.size > 0) {
-		writeChangedLines(file, read, changed, (path, code) =>
-			fail(`${path} not written: ${code ?? "unknown error"}`),
-		);
-	}
+	digests.save(changed);
 	if (checked < targets.length) {
 		console.log(
 			`versions: stopped after ${Math.round(budget / 1000)} s, ${targets.length - checked} papers wait for the next run`,

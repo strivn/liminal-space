@@ -32,7 +32,7 @@ import {
 } from "../../shared/site-data-shape.ts";
 import { MAX_STUDY_BYTES } from "../../shared/study-protocol.ts";
 import { hasControlCharacter, hasText } from "../../shared/text.ts";
-import { digestLine } from "../digests/digests-file.ts";
+import { digestLine, loadedLines } from "../digests/digests-file.ts";
 import {
 	FEEDBACK_DAYS,
 	type FeedbackRow,
@@ -90,20 +90,10 @@ export function changedEntries(
 ): Outgoing[] {
 	const pulled = pulledEntries(pulledText);
 	const outgoing: Outgoing[] = [];
-	for (const line of readLines(text)) {
-		if (line.problem !== undefined) {
-			throw new UnloadedLine(line.number, line.problem);
-		}
-		const digest = line.digest;
-		if (!isJsonObject(digest) || !Array.isArray(digest.entries)) {
-			throw new UnloadedLine(
-				line.number,
-				"doesn't load (entries must be a list)",
-			);
-		}
+	for (const line of loadedLines(text)) {
 		// Site validates; send entries as-is
-		const date = digest.date as string;
-		const entries: unknown[] = digest.entries;
+		const date = line.date as string;
+		const entries = line.entries;
 		for (let k = 0; k < entries.length; k++) {
 			const entry = entries[k];
 			if (pulled.has(JSON.stringify(entry))) {

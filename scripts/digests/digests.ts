@@ -30,7 +30,11 @@ import {
 	runDateProblem,
 	takeDateOption,
 } from "../lib/run-date.ts";
-import { appendDigestLine, readDigestsText } from "./digests-file.ts";
+import {
+	appendDigestLine,
+	entriesIn,
+	readDigestsText,
+} from "./digests-file.ts";
 
 const fail: Fail = failer("digests.ts");
 
@@ -135,25 +139,10 @@ function newestFirst(a: { date: string }, b: { date: string }) {
 
 export function missingDays(text: string, today: string): string[] {
 	const dated = new Set<string>();
-	for (const line of readLines(text)) {
-		if (
-			!isJsonObject(line.digest) ||
-			typeof line.digest.date !== "string" ||
-			!Array.isArray(line.digest.entries)
-		) {
-			continue;
-		}
+	for (const { date, entry } of entriesIn(readLines(text))) {
 		// Only scout papers mark runs
-		const entries: unknown[] = line.digest.entries;
-		if (
-			entries.some(
-				(entry) =>
-					isJsonObject(entry) &&
-					entry.type === "paper" &&
-					entry.ad_hoc !== true,
-			)
-		) {
-			dated.add(line.digest.date);
+		if (entry.type === "paper" && entry.ad_hoc !== true) {
+			dated.add(date);
 		}
 	}
 	const missing: string[] = [];
@@ -196,39 +185,21 @@ function dayLines(text: string, today: string) {
 	let surpriseToday = false;
 	let othersToday = 0;
 	const recent: { date: string; entry: JsonObject }[] = [];
-	for (const line of readLines(text)) {
-		if (
-			line.problem !== undefined ||
-			!isJsonObject(line.digest) ||
-			!Array.isArray(line.digest.entries)
-		) {
-			continue;
-		}
-		const date = line.digest.date;
-		if (typeof date !== "string") {
-			continue;
-		}
-		// Entries are still unchecked
-		const entries: unknown[] = line.digest.entries;
-		for (const entry of entries) {
-			if (!isJsonObject(entry)) {
-				continue;
+	for (const { date, entry } of entriesIn(readLines(text))) {
+		if (date === today && entry.type === "paper") {
+			// Only scout topic papers count
+			if (entry.pick === "surprise") {
+				surpriseToday = true;
+			} else if (entry.ad_hoc !== true) {
+				papersToday += 1;
 			}
-			if (date === today && entry.type === "paper") {
-				// Only scout topic papers count
-				if (entry.pick === "surprise") {
-					surpriseToday = true;
-				} else if (entry.ad_hoc !== true) {
-					papersToday += 1;
-				}
+		}
+		if (ADDED_TYPES.includes(entry.type)) {
+			if (date === today) {
+				othersToday += 1;
 			}
-			if (ADDED_TYPES.includes(entry.type)) {
-				if (date === today) {
-					othersToday += 1;
-				}
-				if (date >= weekStart) {
-					recent.push({ date: date, entry: entry });
-				}
+			if (date >= weekStart) {
+				recent.push({ date: date, entry: entry });
 			}
 		}
 	}
@@ -319,16 +290,9 @@ function add(file: string, itemsFile: string, day: string, adHoc: boolean) {
 	const items = readItems(itemsFile);
 
 	const known = new Set<string>();
-	for (const line of lines) {
-		if (!isJsonObject(line.digest) || !Array.isArray(line.digest.entries)) {
-			continue;
-		}
-		// Entries are still unchecked
-		const entries: unknown[] = line.digest.entries;
-		for (const entry of entries) {
-			if (isJsonObject(entry) && typeof entry.url === "string") {
-				known.add(normalizeUrl(entry.url));
-			}
+	for (const { entry } of entriesIn(lines)) {
+		if (typeof entry.url === "string") {
+			known.add(normalizeUrl(entry.url));
 		}
 	}
 

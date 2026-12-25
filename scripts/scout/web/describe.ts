@@ -1,5 +1,4 @@
 // Copy publishers' descriptions into entries
-import { existsSync } from "node:fs";
 import {
 	request as httpRequest,
 	type IncomingHttpHeaders,
@@ -10,13 +9,9 @@ import { isIP } from "node:net";
 import type { Readable } from "node:stream";
 import { decodeHTMLAttribute } from "entities";
 import { cleanText } from "../../../shared/clean-text.ts";
-import { isJsonObject, type JsonObject } from "../../../shared/narrow.ts";
+import type { JsonObject } from "../../../shared/narrow.ts";
 import { cutAtWord } from "../../../shared/text.ts";
-import {
-	type ParsedLine,
-	readDigests,
-	writeChangedLines,
-} from "../../digests/digests-file.ts";
+import { openDigests, type PlacedEntry } from "../../digests/digests-file.ts";
 import { type Fail, failer } from "../../lib/cli.ts";
 import CONSTANTS from "../../lib/constants.json" with { type: "json" };
 import { failureReason } from "../../lib/fetch-problem.ts";
@@ -39,8 +34,6 @@ const SUMMARY_LABEL = "[AI Summarized] ";
 const BARE_LABEL = SUMMARY_LABEL.trim();
 
 const DESCRIPTION_MAX = 500;
-
-type EntryMatch = { index: number; entry: JsonObject };
 
 function headOf(html: string) {
 	const end = html.search(/<\/head\b|<body\b/i);
@@ -141,30 +134,21 @@ function hasDescription(entry: JsonObject) {
 	);
 }
 
+function openForDescribing(file: string) {
+	return openDigests(file, fail, {
+		notWritten: (_path, code) => `couldn't write ${file}: ${code}`,
+	});
+}
+
 function entriesWithUrl(
-	digests: ParsedLine[],
+	entries: PlacedEntry[],
 	url: string,
 	described: boolean,
 ) {
-	const matches: EntryMatch[] = [];
-	for (const { index, digest } of digests) {
-		if (!isJsonObject(digest) || !Array.isArray(digest.entries)) {
-			continue;
-		}
-		const entries: unknown[] = digest.entries;
-		for (const entry of entries) {
-			if (!isJsonObject(entry)) {
-				continue;
-			}
-			if (
-				DESCRIBED_TYPES.includes(entry.type) === described &&
-				entry.url === url
-			) {
-				matches.push({ index: index, entry: entry });
-			}
-		}
-	}
-	return matches;
+	return entries.filter(
+		({ entry }) =>
+			DESCRIBED_TYPES.includes(entry.type) === described && entry.url === url,
+	);
 }
 
 function idOf(entry: JsonObject) {
@@ -190,17 +174,11 @@ function addSummary(args: string[]) {
 	if (description === null) {
 		fail("the summary is empty");
 	}
-	if (!existsSync(file)) {
-		fail(`${file} doesn't exist`);
-	}
-
-	const current = readDigests(file, (line, problem) =>
-		fail(`line ${line} of ${file} ${problem}`),
-	);
-	const matches = entriesWithUrl(current.digests, url, true);
+	const digests = openForDescribing(file);
+	const matches = entriesWithUrl(digests.entries, url, true);
 	const firstMatch = matches[0];
 	if (firstMatch === undefined) {
-		const other = entriesWithUrl(current.digests, url, false)[0];
+		const other = entriesWithUrl(digests.entries, url, false)[0];
 		if (other !== undefined) {
 			fail(
 				`only news, articles and reports take a summary (${idOf(other.entry)})`,
@@ -224,9 +202,7 @@ function addSummary(args: string[]) {
 		);
 	}
 
-	writeChangedLines(file, current, changedLines, (_real, code) =>
-		fail(`couldn't write ${file}: ${code}`),
-	);
+	digests.save(changedLines);
 	for (const id of summarized) {
 		console.log(`summarized ${id}`);
 	}
@@ -382,9 +358,6 @@ async function main(args: string[]) {
 		console.error(USAGE);
 		process.exit(1);
 	}
-	if (!existsSync(file)) {
-		fail(`${file} doesn't exist`);
-	}
 	const decided = urlsToFetch(file, urls);
 
 	const answers = await Promise.all(
@@ -406,11 +379,9 @@ async function main(args: string[]) {
 function urlsToFetch(file: string, urls: string[]) {
 	let failed = false;
 	const toFetch: string[] = [];
-	const before = readDigests(file, (line, problem) =>
-		fail(`line ${line} of ${file} ${problem}`),
-	);
+	const before = openForDescribing(file);
 	for (const url of urls) {
-		const matches = entriesWithUrl(before.digests, url, true);
+		const matches = entriesWithUrl(before.entries, url, true);
 		if (matches.length === 0) {
 			console.error(`describe.ts: no news, article or report entry: ${url}`);
 			failed = true;
@@ -430,9 +401,7 @@ function addDescriptions(
 ) {
 	let failed = false;
 	// Reread: others may have appended
-	const current = readDigests(file, (line, problem) =>
-		fail(`line ${line} of ${file} ${problem}`),
-	);
+	const current = openForDescribing(file);
 	const changedLines = new Set<number>();
 	let added = 0;
 	for (let i = 0; i < toFetch.length; i++) {
@@ -446,7 +415,7 @@ function addDescriptions(
 			failed = true;
 			continue;
 		}
-		for (const match of entriesWithUrl(current.digests, url, true)) {
+		for (const match of entriesWithUrl(current.entries, url, true)) {
 			if (!hasDescription(match.entry)) {
 				match.entry.description = answer.description;
 				changedLines.add(match.index);
@@ -455,11 +424,7 @@ function addDescriptions(
 		}
 	}
 
-	if (changedLines.size > 0) {
-		writeChangedLines(file, current, changedLines, (_real, code) =>
-			fail(`couldn't write ${file}: ${code}`),
-		);
-	}
+	current.save(changedLines);
 	return { added: added, failed: failed };
 }
 

@@ -4,6 +4,7 @@ import {
 	mkdtempSync,
 	readFileSync,
 	rmSync,
+	statSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -13,6 +14,8 @@ import {
 	appendDigestLine,
 	digestLine,
 	idsInText,
+	loadedLines,
+	openDigests,
 	readDigestsText,
 } from "../../scripts/digests/digests-file.ts";
 
@@ -68,4 +71,52 @@ test("The ids in a digests text drop an arXiv id's prefix and version and keep d
 			"url:https://example.org/News",
 		]),
 	});
+});
+
+function stopWith(message: string): never {
+	throw new Error(message);
+}
+
+test("Opening a missing digests file, or one with a line that doesn't load, stops with one line that names it", () => {
+	const missing = join(FOLDER, "not-there.js");
+	expect(() => openDigests(missing, stopWith)).toThrow(
+		`${missing} doesn't exist`,
+	);
+	const broken = join(FOLDER, "broken.js");
+	writeFileSync(broken, `${LINE}\nnot a digest line\n`);
+	expect(() => openDigests(broken, stopWith)).toThrow(
+		`line 2 of ${broken} doesn't load`,
+	);
+});
+
+test("An open digests file gives each entry with its line and date, and skips what is not an entry", () => {
+	const file = join(FOLDER, "walk.js");
+	writeFileSync(
+		file,
+		`digest({"date":"2026-11-16"});\n\n${LINE}\ndigest({"entries":[null,{"id":"url:x"}]});\n`,
+	);
+	expect(openDigests(file, stopWith).entries).toEqual([
+		{ index: 2, date: "2026-11-17", entry: ENTRIES[0] },
+		{ index: 3, date: "", entry: { id: "url:x" } },
+	]);
+});
+
+test("Saving an open digests file with no changed line doesn't replace the file", () => {
+	const file = join(FOLDER, "unchanged.js");
+	writeFileSync(file, `${LINE}\n`);
+	const before = statSync(file).ino;
+	openDigests(file, stopWith).save(new Set());
+	expect(statSync(file).ino).toBe(before);
+});
+
+test("The strict reader gives the lines before a line without a list of entries, then stops at it by number", () => {
+	const lines = loadedLines(`${LINE}\n\ndigest({"date":"2026-11-18"});\n`);
+	expect(lines.next().value).toEqual({
+		number: 1,
+		date: "2026-11-17",
+		entries: ENTRIES,
+	});
+	expect(() => lines.next()).toThrow(
+		"line 3 doesn't load (entries must be a list)",
+	);
 });
