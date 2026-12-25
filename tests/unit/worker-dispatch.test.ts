@@ -15,6 +15,7 @@ import {
 	type Cloud,
 	connectorToken,
 	firstKey,
+	ownerClaims,
 	requestLogs,
 	signToken,
 	startCloud,
@@ -289,6 +290,15 @@ const CALLERS: Caller[] = ["sync", "owner", "connector"];
 const SAME_SITE = { "X-Liminal": "1", Origin: SITE_ORIGIN };
 const NO_LIMINAL_REASON = 'no "X-Liminal: 1" header';
 const WRONG_ORIGIN_REASON = "Origin is not the site's";
+const WRONG_LIMINALS = [null, "0"];
+const WRONG_ORIGINS = [
+	null,
+	"https://example.com",
+	"https://example.org",
+	"https://evil.example",
+	"http://ivan.wiryadi.com",
+	"https://ivan.wiryadi.com.example.com",
+];
 
 type Policy = {
 	path: string;
@@ -296,6 +306,7 @@ type Policy = {
 	allow: string | null;
 	noToken: string;
 	takes: Caller[];
+	refusesOthers: string[];
 	needsLiminal: string[];
 	needsOrigin: string[];
 };
@@ -311,6 +322,7 @@ function postFrom(path: string, caller: Caller, noToken: string): Policy {
 		allow: "POST",
 		noToken: noToken,
 		takes: [caller],
+		refusesOthers: caller === "sync" ? [] : ["POST"],
 		needsLiminal: [],
 		needsOrigin: [],
 	};
@@ -323,6 +335,7 @@ function ownerChange(name: string): Policy {
 		allow: "POST",
 		noToken: FORBIDDEN,
 		takes: ["owner"],
+		refusesOthers: ["POST"],
 		needsLiminal: ["POST"],
 		needsOrigin: ["POST"],
 	};
@@ -335,6 +348,7 @@ function ownerRead(name: string): Policy {
 		allow: "GET",
 		noToken: FORBIDDEN,
 		takes: ["owner"],
+		refusesOthers: ["GET"],
 		needsLiminal: [],
 		needsOrigin: [],
 	};
@@ -348,6 +362,7 @@ const POLICIES: Policy[] = [
 		allow: "GET, POST",
 		noToken: FORBIDDEN,
 		takes: ["sync"],
+		refusesOthers: [],
 		needsLiminal: [],
 		needsOrigin: [],
 	},
@@ -371,6 +386,7 @@ const POLICIES: Policy[] = [
 		allow: "GET, POST",
 		noToken: FORBIDDEN,
 		takes: ["owner"],
+		refusesOthers: ["GET", "POST"],
 		needsLiminal: ["POST"],
 		needsOrigin: ["POST"],
 	},
@@ -390,6 +406,18 @@ beforeAll(async () => {
 afterAll(async () => {
 	await stopCloud(cloud, server);
 });
+
+async function otherPersonHeaders(
+	caller: Caller,
+): Promise<Record<string, string>> {
+	const email = "someone@example.com";
+	if (caller === "owner") {
+		return browserHeaders(await ownerToken(cloud, email));
+	}
+	const claims = { ...ownerClaims(cloud, email), aud: ["test-mcp-audience"] };
+	const token = await signToken(firstKey(cloud), claims);
+	return { "Cf-Access-Jwt-Assertion": token };
+}
 
 async function tokenHeaders(caller: Caller): Promise<Record<string, string>> {
 	if (caller === "owner") {
@@ -446,11 +474,37 @@ async function probe(
 	};
 }
 
-function tokenRefused(answer: Probe): boolean {
-	if (answer.status === 401) {
-		return true;
+function refusalOf(answer: Probe): string {
+	const refusal = `${answer.status} ${answer.body}`;
+	return answer.wwwAuthenticate === null
+		? refusal
+		: `${refusal}, ${answer.wwwAuthenticate}`;
+}
+
+function tokenRefused(answer: Probe, noToken: string): boolean {
+	return refusalOf(answer) === noToken && answer.reason !== NO_LIMINAL_REASON;
+}
+
+// Refused whatever the header holds
+async function refusesEach(
+	path: string,
+	method: string,
+	headers: Record<string, string>,
+	name: string,
+	values: (string | null)[],
+	reason: string,
+): Promise<boolean> {
+	for (const value of values) {
+		const sent = { ...headers };
+		if (value !== null) {
+			sent[name] = value;
+		}
+		const answer = await probe(path, method, sent);
+		if (refusalOf(answer) !== FORBIDDEN || answer.reason !== reason) {
+			return false;
+		}
 	}
-	return answer.status === 403 && answer.reason !== NO_LIMINAL_REASON;
+	return true;
 }
 
 async function policyOf(path: string): Promise<Policy> {
@@ -460,6 +514,7 @@ async function policyOf(path: string): Promise<Policy> {
 		allow: null,
 		noToken: "",
 		takes: [],
+		refusesOthers: [],
 		needsLiminal: [],
 		needsOrigin: [],
 	};
@@ -470,17 +525,13 @@ async function policyOf(path: string): Promise<Policy> {
 			continue;
 		}
 		policy.methods.push(method);
-		let refusal = `${answer.status} ${answer.body}`;
-		if (answer.wwwAuthenticate !== null) {
-			refusal += `, ${answer.wwwAuthenticate}`;
-		}
-		policy.noToken = refusal;
+		policy.noToken = refusalOf(answer);
 	}
 	for (const caller of CALLERS) {
 		let takes = true;
 		for (const method of policy.methods) {
 			const answer = await probe(path, method, await tokenHeaders(caller));
-			if (tokenRefused(answer)) {
+			if (tokenRefused(answer, policy.noToken)) {
 				takes = false;
 			}
 		}
@@ -494,21 +545,38 @@ async function policyOf(path: string): Promise<Policy> {
 	}
 	for (const method of policy.methods) {
 		const token = await tokenHeaders(caller);
-		const noLiminal = await probe(path, method, {
-			...token,
-			Origin: SITE_ORIGIN,
-		});
-		if (noLiminal.status === 403 && noLiminal.reason === NO_LIMINAL_REASON) {
+		if (caller !== "sync") {
+			const answer = await probe(path, method, {
+				...(await otherPersonHeaders(caller)),
+				...SAME_SITE,
+			});
+			if (tokenRefused(answer, policy.noToken)) {
+				policy.refusesOthers.push(method);
+			}
+		}
+		const liminal = { ...token, Origin: SITE_ORIGIN };
+		if (
+			await refusesEach(
+				path,
+				method,
+				liminal,
+				"X-Liminal",
+				WRONG_LIMINALS,
+				NO_LIMINAL_REASON,
+			)
+		) {
 			policy.needsLiminal.push(method);
 		}
-		const otherOrigin = await probe(path, method, {
-			...token,
-			...SAME_SITE,
-			Origin: "https://example.com",
-		});
+		const origin = { ...token, "X-Liminal": "1" };
 		if (
-			otherOrigin.status === 403 &&
-			otherOrigin.reason === WRONG_ORIGIN_REASON
+			await refusesEach(
+				path,
+				method,
+				origin,
+				"Origin",
+				WRONG_ORIGINS,
+				WRONG_ORIGIN_REASON,
+			)
 		) {
 			policy.needsOrigin.push(method);
 		}
@@ -516,7 +584,7 @@ async function policyOf(path: string): Promise<Policy> {
 	return policy;
 }
 
-test("each of the 16 routes answers with the methods, the caller's token and the owner POST headers listed for it", async () => {
+test("security: each route answers with the methods, the caller's token, the refusal of another person's token and the owner POST headers listed for it", async () => {
 	const policies: Policy[] = [];
 	for (const each of POLICIES) {
 		policies.push(await policyOf(each.path));
