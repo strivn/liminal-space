@@ -2,41 +2,31 @@
 
 import {
 	type AskRefusal,
-	type CommentsChange,
 	mentionsClaude,
-	openQuestion,
 } from "../../shared/owner-protocol.ts";
 import { railButton } from "./buttons.ts";
 import type { renderClaudeMarkdown } from "./claude-markdown.ts";
 import { createAsks } from "./comments/ask.ts";
 import { createCards } from "./comments/cards.ts";
 import { createEditor } from "./comments/editor.ts";
-import {
-	fieldText,
-	newId,
-	unwrapPassages,
-	wrapPassage,
-} from "./comments/passage.ts";
+import { fieldText, unwrapPassages, wrapPassage } from "./comments/passage.ts";
 import { createPlacing } from "./comments/place.ts";
+import { createSaves } from "./comments/saves.ts";
 import { createSelection } from "./comments/selection.ts";
 import {
 	deleteQuestion,
 	findPassage,
 	findThread,
-	mergeThreads,
-	removeComment,
 	threadList,
-	threadPlace,
 } from "./comments.ts";
-import { el, withdraw } from "./dom.ts";
-import { type Sender, UNREACHABLE } from "./owner.ts";
+import { el } from "./dom.ts";
+import type { Sender } from "./owner.ts";
 import { PHONE_QUERY } from "./phone.ts";
 import { createPanel } from "./sheet.ts";
 import type {
 	AllComments,
 	Entry,
 	PassageAnchor,
-	SavedComment,
 	Thread,
 	WholeAnchor,
 } from "./types.ts";
@@ -89,7 +79,6 @@ export type CommentBoard = {
 	commentOnSelection: () => boolean;
 };
 type CommentWarning = { text: string; entryId: string };
-type TakenComment = { comment: SavedComment; index: number };
 export type Ask =
 	| { kind: "answering"; text: string; done: boolean }
 	// The site may still answer
@@ -130,16 +119,6 @@ export function createCommentBoard(
 		openThreads: new Set(),
 	};
 	let lastDraftView: CommentView | null = null;
-	let sending = 0; // unanswered comment saves
-	// Changes on their way
-	type Outgoing = {
-		entryId: string;
-		save?: string[];
-		delete?: string[];
-		addThread?: string;
-		dropThread?: string;
-	};
-	const outgoing = new Set<Outgoing>();
 
 	let panelView: CommentView | null = null;
 	let panelThread: string | null = null;
@@ -174,11 +153,12 @@ export function createCommentBoard(
 	const { answering, askAbout, askOf, fillAsk, settle, watch } = createAsks({
 		store: store,
 		drawEntry: drawEntry,
-		unsaved: unsaved,
+		unsaved: (commentId) => saves.unsaved(commentId),
 		readAgain: readAgain,
 		notice: notice,
 		replyBox: replyBox,
 	});
+	const saves = createSaves({ store, sender, notice, drawEntry, askAbout });
 	const selection = createSelection({
 		store: store,
 		touchQuery: touchQuery,
@@ -219,15 +199,6 @@ export function createCommentBoard(
 		return view.article;
 	}
 
-	function unsaved(commentId: string) {
-		const warning = store.warnings.get(commentId);
-		return warning !== undefined && warning.text.startsWith("Not saved");
-	}
-
-	function anyUnsaved() {
-		return [...store.warnings.keys()].some(unsaved);
-	}
-
 	function halfWritten(view: CommentView) {
 		const draft = view.draft;
 		if (draft === null || draft.text.trim() === "") return false;
@@ -238,238 +209,22 @@ export function createCommentBoard(
 	}
 
 	function holdsUnsaved() {
-		return (
-			sending > 0 || anyUnsaved() || [...store.views.values()].some(halfWritten)
-		);
+		return saves.holdsUnsaved() || [...store.views.values()].some(halfWritten);
 	}
 
 	function retrySave(entryId: string, threadId: string, commentId: string) {
-		commitSave(entryId, threadId, commentId, () => {});
+		saves.saveComment(entryId, threadId, commentId);
 		drawEntry(entryId);
 	}
 
-	function commitSave(
-		entryId: string,
-		threadId: string,
-		commentId: string,
-		change: (all: AllComments) => void,
-	) {
-		change(store.memory);
-		let resent = unsaved(commentId);
-		store.warnings.delete(commentId);
-		store.openThreads.add(threadId);
-		const thread = findThread(store.memory, entryId, threadId);
-		// Nothing to send
-		if (thread === null) return;
-
-		// A mention asks Claude
-		const question = openQuestion(thread.comments);
-		const asking = question?.id === commentId;
-		const earlier = store.asks.get(threadId);
-		if (asking) {
-			store.asks.set(threadId, { kind: "answering", text: "", done: false });
-		} else if (earlier?.kind === "refused" && question === null) {
-			store.asks.delete(threadId);
-		}
-
-		// The site sets authors
-		const unsent = thread.comments.filter(
-			(comment) => comment.id === commentId || unsaved(comment.id),
-		);
-		const save = unsent.map(({ author: _author, ...comment }) => comment);
-		const savedIds = unsent.map((comment) => comment.id);
-		const body = {
-			entryId: entryId,
-			thread: threadPlace(thread),
-			save: save,
-			delete: [],
-		};
-		sending += 1;
-		const onWay: Outgoing = { entryId: entryId, save: savedIds };
-		outgoing.add(onWay);
-		sender
-			.send("comments", entryId, body)
-			.then((failure) => {
-				sending -= 1;
-				outgoing.delete(onWay);
-				if (failure === null) {
-					// Redraw only after a warning
-					let clearedWarning = false;
-					for (const id of savedIds) {
-						if (store.warnings.delete(id)) clearedWarning = true;
-					}
-					if (clearedWarning) drawEntry(entryId);
-					resent ||= clearedWarning;
-					if (resent && !anyUnsaved()) withdraw(`Not saved: ${UNREACHABLE}`);
-					if (asking) {
-						askAbout(entryId, threadId).catch((error) =>
-							console.error("Claude's answer not drawn:", error),
-						);
-					}
-					return;
-				}
-				if (asking) store.asks.delete(threadId);
-				store.warnings.set(commentId, {
-					text: `Not saved: ${failure}`,
-					entryId: entryId,
-				});
-				drawEntry(entryId);
-				notice(`Not saved: ${failure}`);
-			})
-			.catch((error) => console.error("A comment change not drawn:", error));
-	}
-
-	function commitDelete(entryId: string, thread: Thread, index: number) {
-		const comment = thread.comments[index];
-		if (comment === undefined)
-			throw new Error(`Thread ${thread.id} has no comment ${index}`);
-		const commentId = comment.id;
-		// Remember places to restore
-		const position = threadList(store.memory, entryId).findIndex(
-			(stored) => stored.id === thread.id,
-		);
-		const taken: TakenComment[] = [];
-		if (index === 0) {
-			thread.comments.forEach((each, at) => {
-				taken.push({ comment: each, index: at });
-			});
-		} else {
-			taken.push({ comment: comment, index: index });
-		}
-		const threads = removeComment(
-			threadList(store.memory, entryId),
-			thread.id,
-			commentId,
-		);
-		if (threads.length) store.memory[entryId] = threads;
-		else delete store.memory[entryId];
-		store.warnings.delete(commentId);
-
-		const body: CommentsChange = {
-			entryId: entryId,
-			thread: threadPlace(thread),
-			save: [],
-			delete: taken.map((item) => item.comment.id),
-		};
-		const onWay: Outgoing = { entryId: entryId, delete: body.delete };
-		if (index === 0 && findThread(store.memory, entryId, thread.id) === null)
-			onWay.dropThread = thread.id;
-		outgoing.add(onWay);
-		sender
-			.send("comments", entryId, body)
-			.then((failure) => {
-				outgoing.delete(onWay);
-				if (failure === null) {
-					// Gone comments need no warning
-					for (const item of taken) store.warnings.delete(item.comment.id);
-					return;
-				}
-				putBack(entryId, thread, position, taken);
-				store.warnings.set(commentId, {
-					text: `Not deleted: ${failure}`,
-					entryId: entryId,
-				});
-				drawEntry(entryId);
-			})
-			.catch((error) => console.error("A comment change not drawn:", error));
-	}
-
-	function putBack(
-		entryId: string,
-		thread: Thread,
-		position: number,
-		taken: TakenComment[],
-	) {
-		const current = findThread(store.memory, entryId, thread.id);
-		const comments = current?.comments ?? [];
-		for (const { comment, index } of taken) {
-			if (!comments.some((each) => each.id === comment.id))
-				comments.splice(index, 0, comment);
-		}
-		if (current !== null) return;
-		const {
-			answering: _answering,
-			highlight: _highlight,
-			...restored
-		} = thread;
-		const threads = threadList(store.memory, entryId).slice();
-		const at = position === -1 ? threads.length : position;
-		threads.splice(at, 0, { ...restored, comments: comments });
-		store.memory[entryId] = threads;
-	}
-
 	function addHighlight(view: CommentView, anchor: PassageAnchor) {
-		const entryId = view.entry.id;
-		const thread: Thread = {
-			id: newId(),
-			...anchor,
-			highlight: true,
-			comments: [],
-		};
-		store.memory[entryId] = threadList(store.memory, entryId).concat([thread]);
+		saves.addHighlight(view.entry.id, anchor);
 		drawView(view);
-		const body: CommentsChange = {
-			entryId: entryId,
-			thread: threadPlace(thread),
-			save: [],
-			delete: [],
-			highlight: true,
-		};
-		const onWay: Outgoing = { entryId: entryId, addThread: thread.id };
-		outgoing.add(onWay);
-		sender
-			.send("comments", entryId, body)
-			.then((failure) => {
-				outgoing.delete(onWay);
-				if (failure === null) return;
-				const stored = findThread(store.memory, entryId, thread.id);
-				if (stored !== null && stored.comments.length === 0) {
-					takeThread(entryId, thread.id);
-					drawEntry(entryId);
-				}
-				notice(`Not saved: ${failure}`);
-			})
-			.catch((error) => console.error("A highlight not drawn:", error));
 	}
 
 	function removeHighlight(view: CommentView, threadId: string) {
-		const entryId = view.entry.id;
-		const thread = findThread(store.memory, entryId, threadId);
-		if (thread === null) return;
-		const position = takeThread(entryId, threadId);
+		saves.removeHighlight(view.entry.id, threadId);
 		drawView(view);
-		const body: CommentsChange = {
-			entryId: entryId,
-			thread: threadPlace(thread),
-			save: [],
-			delete: [],
-			highlight: false,
-		};
-		const onWay: Outgoing = { entryId: entryId, dropThread: threadId };
-		outgoing.add(onWay);
-		sender
-			.send("comments", entryId, body)
-			.then((failure) => {
-				outgoing.delete(onWay);
-				if (failure === null) return;
-				if (findThread(store.memory, entryId, threadId) === null) {
-					const threads = threadList(store.memory, entryId).slice();
-					threads.splice(Math.min(position, threads.length), 0, thread);
-					store.memory[entryId] = threads;
-					drawEntry(entryId);
-				}
-				notice(`Not removed: ${failure}`);
-			})
-			.catch((error) => console.error("A highlight not drawn:", error));
-	}
-
-	function takeThread(entryId: string, threadId: string) {
-		const threads = threadList(store.memory, entryId);
-		const position = threads.findIndex((stored) => stored.id === threadId);
-		const kept = threads.filter((stored) => stored.id !== threadId);
-		if (kept.length) store.memory[entryId] = kept;
-		else delete store.memory[entryId];
-		return position;
 	}
 
 	function drawEntry(entryId: string) {
@@ -478,35 +233,8 @@ export function createCommentBoard(
 		}
 	}
 
-	// Keep what the site lacks
 	function replace(fresh: AllComments) {
-		const changing = new Set<string>();
-		for (const change of outgoing) changing.add(change.entryId);
-		for (const [id, warning] of store.warnings) {
-			if (unsaved(id)) changing.add(warning.entryId);
-		}
-		const changes = [...outgoing];
-		const unstored = {
-			sending: (id: string) =>
-				unsaved(id) || changes.some((change) => change.save?.includes(id)),
-			deleting: (id: string) =>
-				changes.some((change) => change.delete?.includes(id)),
-			addingThread: (id: string) =>
-				changes.some((change) => change.addThread === id),
-			droppingThread: (id: string) =>
-				changes.some((change) => change.dropThread === id),
-		};
-		const next: AllComments = Object.assign(Object.create(null), fresh);
-		for (const entryId of changing) {
-			const merged = mergeThreads(
-				threadList(fresh, entryId),
-				threadList(store.memory, entryId),
-				unstored,
-			);
-			if (merged.length > 0) next[entryId] = merged;
-			else delete next[entryId];
-		}
-		store.memory = next;
+		store.memory = saves.mergeInto(fresh);
 		settle(fresh);
 		drawAll();
 		watch();
@@ -623,35 +351,7 @@ export function createCommentBoard(
 	function saveDraft(view: CommentView, text: string) {
 		const draft = view.draft;
 		if (draft === null) throw new Error("No comment box to save");
-		const entryId = view.entry.id;
-		const now = new Date().toISOString();
-		if (draft.kind === "new") {
-			const comment = { id: newId(), text: text, created: now, edited: null };
-			const { kind: _kind, text: _text, focus: _focus, ...anchor } = draft;
-			const thread: Thread = { id: newId(), ...anchor, comments: [comment] };
-			commitSave(entryId, thread.id, comment.id, (all) => {
-				all[entryId] = threadList(all, entryId).concat([thread]);
-			});
-		}
-		if (draft.kind === "reply") {
-			const comment = { id: newId(), text: text, created: now, edited: null };
-			commitSave(entryId, draft.threadId, comment.id, (all) => {
-				const thread = findThread(all, entryId, draft.threadId);
-				if (thread) thread.comments.push(comment);
-			});
-		}
-		if (draft.kind === "edit") {
-			commitSave(entryId, draft.threadId, draft.commentId, (all) => {
-				const thread = findThread(all, entryId, draft.threadId);
-				if (!thread) return;
-				for (const comment of thread.comments) {
-					if (comment.id === draft.commentId) {
-						comment.text = text;
-						comment.edited = now;
-					}
-				}
-			});
-		}
+		saves.saveDraft(view.entry.id, draft, text);
 		closeDraft(view);
 		// Sheet closes unless asking Claude
 		if (
@@ -671,7 +371,7 @@ export function createCommentBoard(
 
 	function deleteComment(view: CommentView, thread: Thread, index: number) {
 		if (!window.confirm(deleteQuestion(thread, index))) return;
-		commitDelete(view.entry.id, thread, index);
+		saves.deleteComment(view.entry.id, thread, index);
 		drawView(view);
 	}
 
