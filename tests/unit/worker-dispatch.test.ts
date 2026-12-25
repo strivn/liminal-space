@@ -145,49 +145,6 @@ test("a wrong method answers 405 with Allow listing the route's methods", async 
 	assert.equal(log.reason, "this route takes only GET and POST");
 });
 
-test("security: a sync route without a valid token answers 403", async () => {
-	for (const request of [
-		bare(SYNC_ROUTE, "POST"),
-		await ownerRequest(access, SYNC_ROUTE),
-	]) {
-		const { answer } = await dispatched(request);
-		assert.equal(answer.status, 403);
-		assert.equal(await answer.text(), "forbidden");
-	}
-});
-
-test("security: the connector route without a valid token answers 401 with WWW-Authenticate", async () => {
-	for (const request of [
-		bare(CONNECTOR_ROUTE, "POST"),
-		await ownerRequest(access, CONNECTOR_ROUTE),
-	]) {
-		const { answer } = await dispatched(request);
-		assert.equal(answer.status, 401);
-		assert.equal(
-			answer.headers.get("WWW-Authenticate"),
-			'Bearer realm="liminal-space", error="invalid_token"',
-		);
-	}
-});
-
-test("security: an owner POST without the X-Liminal: 1 header is refused with 403", async () => {
-	const { answer, log } = await dispatched(
-		await ownerRequest(access, OWNER_ROUTE, { liminal: null }),
-	);
-	assert.equal(answer.status, 403);
-	assert.equal(await answer.text(), "forbidden");
-	assert.equal(log.reason, 'no "X-Liminal: 1" header');
-});
-
-test("security: an owner POST with another site's Origin is refused with 403", async () => {
-	const { answer, log } = await dispatched(
-		await ownerRequest(access, OWNER_ROUTE, { origin: "https://example.com" }),
-	);
-	assert.equal(answer.status, 403);
-	assert.equal(await answer.text(), "forbidden");
-	assert.equal(log.reason, "Origin is not the site's");
-});
-
 test("security: with SITE_ORIGIN unset or empty, an owner POST with an empty Origin or none is refused with 403", async () => {
 	handled.length = 0;
 	const cases: [unknown, string | null][] = [

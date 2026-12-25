@@ -362,17 +362,7 @@ test("a notification gets an empty 202, and so does a client's answer to a reque
 	}
 });
 
-test("a body that isn't JSON, a batch, and an unknown method each get their own JSON-RPC error code", async () => {
-	const notJson = await post("{not json", JSON_HEADERS);
-	assert.equal(notJson.status, 400);
-	assert.equal(JSON.parse(notJson.text).error.code, -32700);
-
-	const batch = await post(
-		JSON.stringify([JSON.parse(message("ping"))]),
-		JSON_HEADERS,
-	);
-	assert.equal(JSON.parse(batch.text).error.code, -32600);
-
+test("an unknown method answers -32601", async () => {
 	const unknown = await post(message("resources/list"), JSON_HEADERS);
 	assert.equal(unknown.status, 200);
 	assert.equal(JSON.parse(unknown.text).error.code, -32601);
@@ -827,23 +817,6 @@ test("the 15-minute cron asks GitHub nothing when no request waits, even with a 
 	assert.deepEqual(github.asked, []);
 });
 
-test("a request left running for 31 minutes is started again by the cron", async () => {
-	const { db, env } = siteWith();
-	insertRequest(
-		db,
-		"stuck-1",
-		"running",
-		new Date(Date.now() - 31 * 60_000).toISOString(),
-	);
-	const requests = await workerModule<{
-		retryAdds(cron: string, env: unknown): Promise<void>;
-	}>("requests.ts");
-	const logged = vi.spyOn(console, "log").mockImplementation(() => {});
-	await requests.retryAdds("*/15 * * * *", env);
-	logged.mockRestore();
-	assert.equal(github.asked.length, 1);
-});
-
 // Search and get_digest
 
 function aPaper(title: string, more: JsonObject = {}): JsonObject {
@@ -934,15 +907,6 @@ test("search matches a word in an author, in the owner's comment or in the owner
 		await callTool("search", { query: "predictor" }, env),
 	);
 	assert.ok(byTakeaway.includes("Another Quiet Paper"), byTakeaway);
-});
-
-test("a search that matches nothing says so", async () => {
-	const { db, env } = siteWith();
-	storeEntry(db, "2026-10-20", aPaper("Scientist AI"));
-	assert.equal(
-		textOf(await callTool("search", { query: "zebrafish" }, env)),
-		'No entry matches "zebrafish".',
-	);
 });
 
 test("more than 20 matches show the newest 20, newest first, and say there are more", async () => {

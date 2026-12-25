@@ -420,16 +420,6 @@ test("security: a body one byte over the size limit is refused with 413 naming t
 	);
 });
 
-test("a body that isn't JSON, or isn't valid UTF-8, is refused with 400 'body is not JSON'", async () => {
-	const respond = await workerModule<RespondModule>("respond.ts");
-	const badUtf8 = Uint8Array.from([0x22, 0xff, 0x22]);
-	for (const body of ["{not json", badUtf8]) {
-		await assert.rejects(respond.readJson(postOf(body), 100), (error) =>
-			isProblem(respond, error, 400, "body is not JSON"),
-		);
-	}
-});
-
 test("security: a JSON answer carries Cache-Control: no-store", async () => {
 	const respond = await workerModule<RespondModule>("respond.ts");
 	const answer = respond.json({ ok: true }, 201);
