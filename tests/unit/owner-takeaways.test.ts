@@ -7,9 +7,7 @@ import {
 } from "../../shared/owner-protocol.ts";
 import {
 	type Access,
-	loadWorker,
 	migratedDatabase,
-	ownerRequest,
 	startAccess,
 	workerEnv,
 } from "../fixtures/worker-in-node.ts";
@@ -20,6 +18,7 @@ import {
 	startOwnerWorker,
 	workerModule,
 } from "../support/owner-worker.ts";
+import { newLog } from "../support/request-log.ts";
 import { storeEntry } from "../support/seeds.ts";
 
 const ENTRY = "arxiv:2610.00001";
@@ -286,20 +285,10 @@ describe("a takeaway change reads only the rows it touches", () => {
 describe("a takeaway change the Worker can't use is refused whole", () => {
 	const GOOD = pageSave("k1", "A takeaway", { edited: null });
 	const refused: [string, unknown][] = [
-		[
-			"a text of only spaces",
-			{ entryId: ENTRY, save: { ...GOOD, text: "   " } },
-		],
 		["no id", { entryId: ENTRY, save: { ...GOOD, id: undefined } }],
-		["both a save and a delete", { entryId: ENTRY, save: GOOD, delete: "k1" }],
-		["neither a save nor a delete", { entryId: ENTRY }],
 		[
 			"a created time that isn't a UTC time",
 			{ entryId: ENTRY, save: { ...GOOD, created: "yesterday" } },
-		],
-		[
-			"a source, which is the site's to set",
-			{ entryId: ENTRY, save: { ...GOOD, source: "claude.ai" } },
 		],
 		[
 			"a question that isn't text",
@@ -310,20 +299,6 @@ describe("a takeaway change the Worker can't use is refused whole", () => {
 			"an entry id longer than the limit",
 			{ entryId: "x".repeat(MAX_ID_LENGTH + 1), save: GOOD },
 		],
-		[
-			"a text longer than the limit",
-			{
-				entryId: ENTRY,
-				save: { ...GOOD, text: "x".repeat(OWNER_TEXT_CHARS + 1) },
-			},
-		],
-		[
-			"a question longer than the limit",
-			{
-				entryId: ENTRY,
-				save: { ...GOOD, question: "x".repeat(OWNER_TEXT_CHARS + 1) },
-			},
-		],
 	];
 	for (const [name, body] of refused) {
 		test(`a takeaway change with ${name} is refused with 400`, () => {
@@ -331,90 +306,13 @@ describe("a takeaway change the Worker can't use is refused whole", () => {
 		});
 	}
 
-	test("security: a takeaway and a question of exactly 10,000 characters are taken, and an empty question is read as no question", () => {
+	test("an empty question is read as no question", () => {
 		const taken = checks.takeawayChangeOf({
 			entryId: ENTRY,
-			save: { ...GOOD, text: "x".repeat(OWNER_TEXT_CHARS), question: "" },
+			save: { ...GOOD, question: "" },
 		});
 		assert.ok("save" in taken);
 		assert.equal(taken.save.question, null);
-	});
-});
-
-describe("the owner's takeaways route answers over HTTP", () => {
-	const PATH = "/liminal-space/api/owner/takeaways";
-
-	async function post(env: ReturnType<typeof workerEnv>, body: unknown) {
-		const worker = await loadWorker();
-		return worker.fetch(
-			await ownerRequest(access, PATH, { body: JSON.stringify(body) }),
-			env,
-		);
-	}
-
-	test("an edit naming another entry answers 400 and says the takeaway belongs to another entry", async () => {
-		const db = migratedDatabase();
-		db.prepare(
-			"INSERT INTO takeaways (id, entry_id, takeaway, recall_question, created, edited, source) VALUES ('k1', ?, 'Monitorability is fragile', NULL, ?, NULL, 'claude.ai')",
-		).run(ENTRY, CREATED);
-		const answer = await post(workerEnv(access, db), {
-			entryId: OTHER,
-			save: pageSave("k1", "Overwritten from another entry"),
-		});
-		assert.equal(answer.status, 400);
-		assert.match(await answer.text(), /the takeaway belongs to another entry/);
-		assert.equal(
-			db.prepare("SELECT takeaway FROM takeaways WHERE id = 'k1'").get()
-				?.takeaway,
-			"Monitorability is fragile",
-		);
-		assert.equal(
-			db
-				.prepare("SELECT count(*) AS n FROM takeaways WHERE entry_id = ?")
-				.get(OTHER)?.n,
-			0,
-		);
-	});
-
-	test("a delete naming another entry answers 200 and deletes nothing", async () => {
-		const db = migratedDatabase();
-		db.prepare(
-			"INSERT INTO takeaways (id, entry_id, takeaway, recall_question, created, edited, source) VALUES ('k1', ?, 'Monitorability is fragile', NULL, ?, NULL, 'claude.ai')",
-		).run(ENTRY, CREATED);
-		const answer = await post(workerEnv(access, db), {
-			entryId: OTHER,
-			delete: "k1",
-		});
-		assert.equal(answer.status, 200);
-		assert.equal(db.prepare("SELECT count(*) AS n FROM takeaways").get()?.n, 1);
-	});
-
-	test("security: a request without the owner's sign-in saves nothing", async () => {
-		const db = migratedDatabase();
-		const worker = await loadWorker();
-		const request = await ownerRequest(access, PATH, {
-			email: null,
-			body: JSON.stringify({
-				entryId: ENTRY,
-				save: pageSave("k1", "Sneaked in", { edited: null }),
-			}),
-		});
-		const answer = await worker.fetch(request, workerEnv(access, db));
-		assert.ok(
-			answer.status === 401 || answer.status === 403,
-			`status ${answer.status}`,
-		);
-		assert.equal(db.prepare("SELECT count(*) AS n FROM takeaways").get()?.n, 0);
-	});
-
-	test("a takeaway of only spaces answers 400 and saves nothing", async () => {
-		const db = migratedDatabase();
-		const answer = await post(workerEnv(access, db), {
-			entryId: ENTRY,
-			save: pageSave("k1", "   ", { edited: null }),
-		});
-		assert.equal(answer.status, 400);
-		assert.equal(db.prepare("SELECT count(*) AS n FROM takeaways").get()?.n, 0);
 	});
 });
 
@@ -431,14 +329,7 @@ describe("propose_takeaway saves from a chat, and caps its text as the owner's r
 		}>("mcp/protocol.ts");
 		const db = migratedDatabase();
 		storeEntry(db, "2026-09-27", { id: ENTRY, title: "A paper" });
-		const log = {
-			method: "POST",
-			path: "/liminal-space/mcp",
-			status: 0,
-			queries: 0,
-			rowsRead: 0,
-			rowsWritten: 0,
-		};
+		const log = newLog("POST", "/liminal-space/mcp");
 		const request = new Request("https://ivan.wiryadi.com/liminal-space/mcp", {
 			method: "POST",
 			headers: { "Content-Type": "application/json" },

@@ -7,18 +7,11 @@ import {
 	startAccess,
 	workerEnv,
 } from "../fixtures/worker-in-node.ts";
+import type { RequestLog } from "../support/cloud.ts";
 import { countedDb } from "../support/counted-db.ts";
 import { workerModule } from "../support/owner-worker.ts";
+import { newLog } from "../support/request-log.ts";
 
-type Log = {
-	method: string;
-	path: string;
-	status: number;
-	reason?: string;
-	queries: number;
-	rowsRead: number;
-	rowsWritten: number;
-};
 type RequestsModule = {
 	enqueue(
 		db: unknown,
@@ -31,13 +24,13 @@ type RequestsModule = {
 		request: Request,
 		env: unknown,
 		ctx: unknown,
-		log: Log,
+		log: RequestLog,
 	): Promise<Response>;
 	answerRequestUpdate(
 		request: Request,
 		env: unknown,
 		ctx: unknown,
-		log: Log,
+		log: RequestLog,
 	): Promise<Response>;
 };
 
@@ -58,17 +51,6 @@ function site() {
 	return { sqlite: sqlite, env: workerEnv(access, sqlite) };
 }
 
-function emptyLog(): Log {
-	return {
-		method: "GET",
-		path: "/liminal-space/api/sync/requests",
-		status: 0,
-		queries: 0,
-		rowsRead: 0,
-		rowsWritten: 0,
-	};
-}
-
 function insert(
 	sqlite: DatabaseSync,
 	id: string,
@@ -83,7 +65,7 @@ function insert(
 }
 
 async function report(env: unknown, body: unknown) {
-	const log = emptyLog();
+	const log = newLog("GET", "/liminal-space/api/sync/requests");
 	const answer = await requests.answerRequestUpdate(
 		new Request("https://ivan.wiryadi.com/liminal-space/api/sync/requests", {
 			method: "POST",
@@ -107,7 +89,7 @@ test("the list add.yml reads holds the queued and running requests, oldest first
 		new Request("https://ivan.wiryadi.com/liminal-space/api/sync/requests"),
 		env,
 		{},
-		emptyLog(),
+		newLog("GET", "/liminal-space/api/sync/requests"),
 	);
 	const listed: { requests: { id: string }[] } = await answer.json();
 	assert.deepEqual(
@@ -200,7 +182,7 @@ test("the queued-requests and request-update routes answer with Cache-Control: n
 		new Request("https://ivan.wiryadi.com/liminal-space/api/sync/requests"),
 		env,
 		{},
-		emptyLog(),
+		newLog("GET", "/liminal-space/api/sync/requests"),
 	);
 	assert.equal(queuedAnswer.headers.get("Cache-Control"), "no-store");
 
@@ -211,7 +193,7 @@ test("the queued-requests and request-update routes answer with Cache-Control: n
 		}),
 		env,
 		{},
-		emptyLog(),
+		newLog("GET", "/liminal-space/api/sync/requests"),
 	);
 	assert.equal(updateAnswer.headers.get("Cache-Control"), "no-store");
 });

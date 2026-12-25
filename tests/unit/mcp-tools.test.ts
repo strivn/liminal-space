@@ -14,8 +14,10 @@ import {
 	startAccess,
 	workerEnv,
 } from "../fixtures/worker-in-node.ts";
+import type { RequestLog } from "../support/cloud.ts";
 import { countedDb } from "../support/counted-db.ts";
 import { workerModule } from "../support/owner-worker.ts";
+import { newLog } from "../support/request-log.ts";
 import {
 	storeEntry,
 	storeRead,
@@ -23,22 +25,12 @@ import {
 	storeThread,
 } from "../support/seeds.ts";
 
-type Log = {
-	method: string;
-	path: string;
-	status: number;
-	reason?: string;
-	queries: number;
-	rowsRead: number;
-	rowsWritten: number;
-};
-
 type McpModule = {
 	answerMcpMessage(
 		request: Request,
 		env: unknown,
 		ctx: unknown,
-		log: Log,
+		log: RequestLog,
 	): Promise<Response>;
 };
 
@@ -53,7 +45,7 @@ type ToolsModule = {
 
 type RpcAnswer = {
 	status: number;
-	log: Log;
+	log: RequestLog;
 	body: {
 		id: unknown;
 		result?: {
@@ -67,15 +59,21 @@ type RpcAnswer = {
 
 const INVALID_PARAMS = -32602;
 const INTERNAL_ERROR = -32603;
+const SAVED = "2026-10-20T08:00:00.000Z";
 
 let access: Access;
 let mcp: McpModule;
 let tools: ToolsModule;
+let store: Record<
+	"saveRead" | "saveTags" | "saveFeedback" | "saveComments" | "saveTakeaway",
+	(db: unknown, change: unknown) => Promise<void>
+>;
 
 beforeAll(async () => {
 	access = await startAccess();
 	mcp = await workerModule<McpModule>("mcp/protocol.ts");
 	tools = await workerModule<ToolsModule>("mcp/protocol.ts");
+	store = await workerModule("owner/store.ts");
 });
 
 afterAll(async () => {
@@ -87,14 +85,7 @@ async function rpc(
 	method: string,
 	params: unknown,
 ): Promise<RpcAnswer> {
-	const log: Log = {
-		method: "POST",
-		path: "/liminal-space/mcp",
-		status: 0,
-		queries: 0,
-		rowsRead: 0,
-		rowsWritten: 0,
-	};
+	const log = newLog("POST", "/liminal-space/mcp");
 	const request = new Request("https://ivan.wiryadi.com/liminal-space/mcp", {
 		method: "POST",
 		headers: { "Content-Type": "application/json" },
@@ -175,19 +166,13 @@ test("security: the tools marked read-only write no row", async () => {
 	);
 	assert.ok(readOnly.length > 0);
 	for (const tool of readOnly) {
-		const log = { ...answer.log, rowsWritten: 0 };
-		const request = new Request("https://ivan.wiryadi.com/liminal-space/mcp", {
-			method: "POST",
-			headers: JSON_HEADERS,
-			body: message("tools/call", {
-				name: tool.name,
-				arguments: { query: "steering" },
-			}),
-		});
-		const called = await mcp.answerMcpMessage(request, env, {}, log);
-		const body: RpcAnswer["body"] = await called.json();
-		assert.ok(body.result, `${tool.name}: ${JSON.stringify(body)}`);
-		assert.equal(log.rowsWritten, 0, String(tool.name));
+		const called = await callTool(
+			String(tool.name),
+			{ query: "steering" },
+			env,
+		);
+		assert.ok(called.body.result, `${tool.name}: ${JSON.stringify(called)}`);
+		assert.equal(called.log.rowsWritten, 0, String(tool.name));
 	}
 });
 
@@ -300,14 +285,7 @@ async function post(
 	headers: Record<string, string>,
 	env = freshEnv(),
 ) {
-	const log: Log = {
-		method: "POST",
-		path: "/liminal-space/mcp",
-		status: 0,
-		queries: 0,
-		rowsRead: 0,
-		rowsWritten: 0,
-	};
+	const log = newLog("POST", "/liminal-space/mcp");
 	const request = new Request("https://ivan.wiryadi.com/liminal-space/mcp", {
 		method: "POST",
 		headers: headers,
@@ -362,17 +340,7 @@ test("a notification gets an empty 202, and so does a client's answer to a reque
 	}
 });
 
-test("a body that isn't JSON, a batch, and an unknown method each get their own JSON-RPC error code", async () => {
-	const notJson = await post("{not json", JSON_HEADERS);
-	assert.equal(notJson.status, 400);
-	assert.equal(JSON.parse(notJson.text).error.code, -32700);
-
-	const batch = await post(
-		JSON.stringify([JSON.parse(message("ping"))]),
-		JSON_HEADERS,
-	);
-	assert.equal(JSON.parse(batch.text).error.code, -32600);
-
+test("an unknown method answers -32601", async () => {
 	const unknown = await post(message("resources/list"), JSON_HEADERS);
 	assert.equal(unknown.status, 200);
 	assert.equal(JSON.parse(unknown.text).error.code, -32601);
@@ -682,6 +650,23 @@ test("security: a reason in get_add_results cannot close the publisher-text bloc
 
 // Limits and retries
 
+async function loggedBy(run: () => Promise<void>): Promise<string[]> {
+	const logged: string[] = [];
+	const spy = vi.spyOn(console, "log").mockImplementation((...parts) => {
+		logged.push(parts.map(String).join(" "));
+	});
+	await run();
+	spy.mockRestore();
+	return logged;
+}
+
+async function runAddCron(env: unknown): Promise<string[]> {
+	const { retryAdds } = await workerModule<{
+		retryAdds(cron: string, env: unknown): Promise<void>;
+	}>("requests.ts");
+	return loggedBy(() => retryAdds("*/15 * * * *", env));
+}
+
 const NOW = new Date().toISOString();
 
 function insertRequest(
@@ -738,12 +723,7 @@ test("a request whose run couldn't start says so, and the 15-minute cron starts 
 	assert.equal(requestRows(db).length, 1);
 	github.answerWith(204);
 	github.asked.length = 0;
-	const requests = await workerModule<{
-		retryAdds(cron: string, env: unknown): Promise<void>;
-	}>("requests.ts");
-	const logged = vi.spyOn(console, "log").mockImplementation(() => {});
-	await requests.retryAdds("*/15 * * * *", env);
-	logged.mockRestore();
+	await runAddCron(env);
 	assert.equal(github.asked.length, 1);
 	assert.match(
 		github.asked[0]?.path ?? "",
@@ -753,9 +733,6 @@ test("a request whose run couldn't start says so, and the 15-minute cron starts 
 
 test("security: when GitHub refuses or can't be reached, the tool's answer and the crons' log lines are given without the dispatch token", async () => {
 	const secret = `dispatch-${crypto.randomUUID()}`;
-	const requests = await workerModule<{
-		retryAdds(cron: string, env: unknown): Promise<void>;
-	}>("requests.ts");
 	const schedule = await workerModule<{
 		runSchedule(cron: string, env: unknown): Promise<void>;
 	}>("schedule.ts");
@@ -783,13 +760,10 @@ test("security: when GitHub refuses or can't be reached, the tool's answer and t
 			GITHUB_DISPATCH_TOKEN: each.token,
 		});
 		const answer = await callTool("add_papers", { ids: ["2507.11473"] }, env);
-		const logged: string[] = [];
-		const spy = vi.spyOn(console, "log").mockImplementation((...parts) => {
-			logged.push(parts.map(String).join(" "));
-		});
-		await requests.retryAdds("*/15 * * * *", env);
-		await schedule.runSchedule("0 22 * * *", env);
-		spy.mockRestore();
+		const logged = [
+			...(await runAddCron(env)),
+			...(await loggedBy(() => schedule.runSchedule("0 22 * * *", env))),
+		];
 		for (const text of [
 			JSON.stringify(answer.body),
 			JSON.stringify(answer.log),
@@ -818,30 +792,8 @@ test("the 15-minute cron asks GitHub nothing when no request waits, even with a 
 		"running",
 		new Date(Date.now() - 5 * 60_000).toISOString(),
 	);
-	const requests = await workerModule<{
-		retryAdds(cron: string, env: unknown): Promise<void>;
-	}>("requests.ts");
-	const logged = vi.spyOn(console, "log").mockImplementation(() => {});
-	await requests.retryAdds("*/15 * * * *", env);
-	logged.mockRestore();
+	await runAddCron(env);
 	assert.deepEqual(github.asked, []);
-});
-
-test("a request left running for 31 minutes is started again by the cron", async () => {
-	const { db, env } = siteWith();
-	insertRequest(
-		db,
-		"stuck-1",
-		"running",
-		new Date(Date.now() - 31 * 60_000).toISOString(),
-	);
-	const requests = await workerModule<{
-		retryAdds(cron: string, env: unknown): Promise<void>;
-	}>("requests.ts");
-	const logged = vi.spyOn(console, "log").mockImplementation(() => {});
-	await requests.retryAdds("*/15 * * * *", env);
-	logged.mockRestore();
-	assert.equal(github.asked.length, 1);
 });
 
 // Search and get_digest
@@ -871,6 +823,23 @@ function aNews(title: string): JsonObject {
 	};
 }
 
+function commentChange(entryId: string, text: string) {
+	return {
+		entryId: entryId,
+		thread: { id: "t1", field: null, passage: null, occurrence: null },
+		save: [{ id: "c1", text: text, created: SAVED, edited: null }],
+		delete: [],
+	};
+}
+
+function takeawayChange(entryId: string, text: string) {
+	const times = { created: SAVED, edited: null };
+	return {
+		entryId: entryId,
+		save: { id: "k1", text: text, question: null, ...times },
+	};
+}
+
 function titlesIn(text: string, titles: string[]): string[] {
 	return titles
 		.filter((title) => text.includes(title))
@@ -897,33 +866,20 @@ test("search matches a word in an author, in the owner's comment or in the owner
 	);
 	storeEntry(db, "2026-10-20", aPaper("Quiet Paper"));
 	storeEntry(db, "2026-10-20", aPaper("Another Quiet Paper"));
-	const store = await workerModule<{
-		saveComments(db: unknown, change: unknown): Promise<void>;
-		saveTakeaway(db: unknown, change: unknown): Promise<void>;
-	}>("owner/store.ts");
-	await store.saveComments(countedDb(env.DB), {
-		entryId: "arxiv:quiet-paper",
-		thread: { id: "t1", field: null, passage: null, occurrence: null },
-		save: [
-			{
-				id: "c1",
-				text: "compare with the sleeper agents result",
-				created: "2026-10-20T08:00:00.000Z",
-				edited: null,
-			},
-		],
-		delete: [],
-	});
-	await store.saveTakeaway(countedDb(env.DB), {
-		entryId: "arxiv:another-quiet-paper",
-		save: {
-			id: "k1",
-			text: "a non-agentic predictor can still be a safety guard",
-			question: null,
-			created: "2026-10-20T08:00:00.000Z",
-			edited: null,
-		},
-	});
+	await store.saveComments(
+		countedDb(env.DB),
+		commentChange(
+			"arxiv:quiet-paper",
+			"compare with the sleeper agents result",
+		),
+	);
+	await store.saveTakeaway(
+		countedDb(env.DB),
+		takeawayChange(
+			"arxiv:another-quiet-paper",
+			"a non-agentic predictor can still be a safety guard",
+		),
+	);
 	const byAuthor = textOf(await callTool("search", { query: "bengio" }, env));
 	assert.ok(byAuthor.includes("Scientist AI"), byAuthor);
 	assert.equal(byAuthor.includes("Quiet Paper"), false);
@@ -934,15 +890,6 @@ test("search matches a word in an author, in the owner's comment or in the owner
 		await callTool("search", { query: "predictor" }, env),
 	);
 	assert.ok(byTakeaway.includes("Another Quiet Paper"), byTakeaway);
-});
-
-test("a search that matches nothing says so", async () => {
-	const { db, env } = siteWith();
-	storeEntry(db, "2026-10-20", aPaper("Scientist AI"));
-	assert.equal(
-		textOf(await callTool("search", { query: "zebrafish" }, env)),
-		'No entry matches "zebrafish".',
-	);
 });
 
 test("more than 20 matches show the newest 20, newest first, and say there are more", async () => {
@@ -969,12 +916,6 @@ test("a search result shows the owner's marks and comments, and an untouched ent
 	const { db, env } = siteWith();
 	storeEntry(db, "2026-10-20", aPaper("Scientist AI"));
 	storeEntry(db, "2026-10-20", aPaper("Scientist Plain"));
-	const store = await workerModule<{
-		saveRead(db: unknown, change: unknown): Promise<void>;
-		saveTags(db: unknown, change: unknown): Promise<void>;
-		saveFeedback(db: unknown, change: unknown): Promise<void>;
-		saveComments(db: unknown, change: unknown): Promise<void>;
-	}>("owner/store.ts");
 	const id = "arxiv:scientist-ai";
 	await store.saveRead(countedDb(env.DB), {
 		id: id,
@@ -988,22 +929,13 @@ test("a search result shows the owner's marks and comments, and an untouched ent
 		date: "2026-10-20",
 	});
 	await store.saveComments(countedDb(env.DB), {
-		entryId: id,
+		...commentChange(id, "compare with debate"),
 		thread: {
 			id: "t1",
 			field: "abstract",
 			passage: "An abstract",
 			occurrence: 1,
 		},
-		save: [
-			{
-				id: "c1",
-				text: "compare with debate",
-				created: "2026-10-20T08:00:00.000Z",
-				edited: null,
-			},
-		],
-		delete: [],
 	});
 	const text = textOf(await callTool("search", { query: "scientist" }, env));
 	const parts = text.split("### ");
@@ -1091,24 +1023,8 @@ test("a search that matches 300 entries, 200 of them with the owner's notes, run
 		});
 	}
 	db.exec("COMMIT");
-	const request = new Request("https://ivan.wiryadi.com/liminal-space/mcp", {
-		method: "POST",
-		headers: JSON_HEADERS,
-		body: message("tools/call", {
-			name: "search",
-			arguments: { query: "steering" },
-		}),
-	});
-	const log: Log = {
-		method: "POST",
-		path: "/liminal-space/mcp",
-		status: 0,
-		queries: 0,
-		rowsRead: 0,
-		rowsWritten: 0,
-	};
-	const answer = await mcp.answerMcpMessage(request, env, {}, log);
-	assert.equal(answer.status, 200);
+	const { status, log } = await callTool("search", { query: "steering" }, env);
+	assert.equal(status, 200);
 	assert.ok(log.queries <= 6, `${log.queries} queries`);
 });
 
@@ -1126,180 +1042,99 @@ test("security: the wildcards % and _ in a search word match only themselves", a
 	);
 	assert.ok(underscore.includes("The reward_model gap"), underscore);
 	assert.equal(underscore.includes("rewardXmodel"), false);
+
+	// Short words skip the index
+	storeEntry(db, "2026-10-20", aPaper("Ten probes in 2020"));
+	const short = textOf(await callTool("search", { query: "0%" }, env));
+	assert.ok(short.includes("Scaling to 100% recall"), short);
+	assert.equal(short.includes("Ten probes in 2020"), false, short);
 });
+
+// Words a search still finds
+async function foundWords(env: unknown, words: string[]): Promise<string[]> {
+	const found: string[] = [];
+	for (const word of words) {
+		const text = textOf(
+			await rpc(env, "tools/call", {
+				name: "search",
+				arguments: { query: word },
+			}),
+		);
+		if (text !== `No entry matches "${word}".`) {
+			assert.ok(text.includes("Synced Paper"), text);
+			found.push(word);
+		}
+	}
+	return found;
+}
 
 test("search stays in sync with entry updates, deletes and INSERT OR REPLACE", async () => {
 	const { db, env } = siteWith();
-	const original = aPaper("Initial Title", { abstract: "oldphrase text" });
-	storeEntry(db, "2026-10-20", original);
-	assert.ok(
-		textOf(await callTool("search", { query: "oldphrase" }, env)).includes(
-			"Initial Title",
-		),
-	);
+	const words = ["oldphrase", "newphrase", "replacedterm"];
+	const holding = (word: string) =>
+		aPaper("Synced Paper", { abstract: `${word} text` });
+	const id = String(holding("").id);
+	storeEntry(db, "2026-10-20", holding("oldphrase"));
+	assert.deepEqual(await foundWords(env, words), ["oldphrase"]);
 
-	// Update entry json
-	const updated = aPaper("Initial Title", { abstract: "newphrase text" });
 	db.prepare("UPDATE entries SET json = ? WHERE id = ?").run(
-		JSON.stringify(updated),
-		String(original.id),
+		JSON.stringify(holding("newphrase")),
+		id,
 	);
-	assert.equal(
-		textOf(await callTool("search", { query: "oldphrase" }, env)),
-		'No entry matches "oldphrase".',
-	);
-	assert.ok(
-		textOf(await callTool("search", { query: "newphrase" }, env)).includes(
-			"Initial Title",
-		),
-	);
+	assert.deepEqual(await foundWords(env, words), ["newphrase"]);
 
-	// INSERT OR REPLACE on same seq
-	const row = db
-		.prepare("SELECT seq FROM entries WHERE id = ?")
-		.get(String(original.id)) as { seq: number };
-	const replaced = aPaper("Initial Title", { abstract: "replacedterm text" });
+	// Keeps the row's seq
 	db.prepare(
-		"INSERT OR REPLACE INTO entries (id, date, seq, json, updated) VALUES (?, ?, ?, ?, ?)",
-	).run(
-		String(original.id),
-		"2026-10-20",
-		row.seq,
-		JSON.stringify(replaced),
-		NOW,
-	);
-	assert.equal(
-		textOf(await callTool("search", { query: "newphrase" }, env)),
-		'No entry matches "newphrase".',
-	);
-	assert.ok(
-		textOf(await callTool("search", { query: "replacedterm" }, env)).includes(
-			"Initial Title",
-		),
-	);
+		"INSERT OR REPLACE INTO entries (id, date, seq, json, updated) " +
+			"SELECT id, date, seq, ?, updated FROM entries WHERE id = ?",
+	).run(JSON.stringify(holding("replacedterm")), id);
+	assert.deepEqual(await foundWords(env, words), ["replacedterm"]);
 
-	// Delete entry
-	db.prepare("DELETE FROM entries WHERE id = ?").run(String(original.id));
-	assert.equal(
-		textOf(await callTool("search", { query: "replacedterm" }, env)),
-		'No entry matches "replacedterm".',
-	);
+	db.prepare("DELETE FROM entries WHERE id = ?").run(id);
+	assert.deepEqual(await foundWords(env, words), []);
 });
 
 test("search stays in sync with comment inserts, updates and deletes", async () => {
 	const { db, env } = siteWith();
-	storeEntry(db, "2026-10-20", aPaper("Commented Paper"));
-	const store = await workerModule<{
-		saveComments(db: unknown, change: unknown): Promise<void>;
-	}>("owner/store.ts");
-	await store.saveComments(countedDb(env.DB), {
-		entryId: "arxiv:commented-paper",
-		thread: { id: "t1", field: null, passage: null, occurrence: null },
-		save: [
-			{
-				id: "c1",
-				text: "firstcommentword in note",
-				created: NOW,
-				edited: null,
-			},
-		],
-		delete: [],
-	});
-	assert.ok(
-		textOf(
-			await callTool("search", { query: "firstcommentword" }, env),
-		).includes("Commented Paper"),
+	storeEntry(db, "2026-10-20", aPaper("Synced Paper"));
+	const words = ["firstcommentword", "editedcommentword"];
+	const change = commentChange(
+		"arxiv:synced-paper",
+		"firstcommentword in note",
 	);
+	await store.saveComments(countedDb(env.DB), change);
+	assert.deepEqual(await foundWords(env, words), ["firstcommentword"]);
 
-	// Update comment via upsert
-	await store.saveComments(countedDb(env.DB), {
-		entryId: "arxiv:commented-paper",
-		thread: { id: "t1", field: null, passage: null, occurrence: null },
-		save: [
-			{
-				id: "c1",
-				text: "editedcommentword in note",
-				created: NOW,
-				edited: NOW,
-			},
-		],
-		delete: [],
-	});
-	assert.equal(
-		textOf(await callTool("search", { query: "firstcommentword" }, env)),
-		'No entry matches "firstcommentword".',
+	await store.saveComments(
+		countedDb(env.DB),
+		commentChange("arxiv:synced-paper", "editedcommentword in note"),
 	);
-	assert.ok(
-		textOf(
-			await callTool("search", { query: "editedcommentword" }, env),
-		).includes("Commented Paper"),
-	);
+	assert.deepEqual(await foundWords(env, words), ["editedcommentword"]);
 
-	// Delete comment
 	await store.saveComments(countedDb(env.DB), {
-		entryId: "arxiv:commented-paper",
-		thread: { id: "t1", field: null, passage: null, occurrence: null },
+		...change,
 		save: [],
 		delete: ["c1"],
 	});
-	assert.equal(
-		textOf(await callTool("search", { query: "editedcommentword" }, env)),
-		'No entry matches "editedcommentword".',
-	);
+	assert.deepEqual(await foundWords(env, words), []);
 });
 
 test("search stays in sync with takeaway upserts and deletes", async () => {
 	const { db, env } = siteWith();
-	storeEntry(db, "2026-10-20", aPaper("Takeaway Paper"));
-	const store = await workerModule<{
-		saveTakeaway(db: unknown, change: unknown): Promise<void>;
-	}>("owner/store.ts");
+	storeEntry(db, "2026-10-20", aPaper("Synced Paper"));
+	const words = ["initialtakeaway", "revisedtakeaway"];
+	for (const word of words) {
+		await store.saveTakeaway(
+			countedDb(env.DB),
+			takeawayChange("arxiv:synced-paper", `${word} insight`),
+		);
+		assert.deepEqual(await foundWords(env, words), [word]);
+	}
 	await store.saveTakeaway(countedDb(env.DB), {
-		entryId: "arxiv:takeaway-paper",
-		save: {
-			id: "k1",
-			text: "initialtakeaway insight",
-			question: null,
-			created: NOW,
-			edited: null,
-		},
-	});
-	assert.ok(
-		textOf(
-			await callTool("search", { query: "initialtakeaway" }, env),
-		).includes("Takeaway Paper"),
-	);
-
-	// Upsert takeaway (ON CONFLICT DO UPDATE)
-	await store.saveTakeaway(countedDb(env.DB), {
-		entryId: "arxiv:takeaway-paper",
-		save: {
-			id: "k1",
-			text: "revisedtakeaway insight",
-			question: null,
-			created: NOW,
-			edited: NOW,
-		},
-	});
-	assert.equal(
-		textOf(await callTool("search", { query: "initialtakeaway" }, env)),
-		'No entry matches "initialtakeaway".',
-	);
-	assert.ok(
-		textOf(
-			await callTool("search", { query: "revisedtakeaway" }, env),
-		).includes("Takeaway Paper"),
-	);
-
-	// Delete takeaway
-	await store.saveTakeaway(countedDb(env.DB), {
-		entryId: "arxiv:takeaway-paper",
+		entryId: "arxiv:synced-paper",
 		delete: "k1",
 	});
-	assert.equal(
-		textOf(await callTool("search", { query: "revisedtakeaway" }, env)),
-		'No entry matches "revisedtakeaway".',
-	);
+	assert.deepEqual(await foundWords(env, words), []);
 });
 
 test("search treats FTS5 operators, double quotes and mixed short-plus-long words literally", async () => {

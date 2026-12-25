@@ -6,18 +6,11 @@ import {
 	startAccess,
 	workerEnv,
 } from "../fixtures/worker-in-node.ts";
+import type { RequestLog } from "../support/cloud.ts";
 import { countedDb } from "../support/counted-db.ts";
 import { workerModule } from "../support/owner-worker.ts";
+import { newLog } from "../support/request-log.ts";
 
-type Log = {
-	method: string;
-	path: string;
-	status: number;
-	reason?: string;
-	queries: number;
-	rowsRead: number;
-	rowsWritten: number;
-};
 type Run = { id: string; date: string; log: string };
 type LogsModule = {
 	logOf(body: unknown): Run;
@@ -27,7 +20,7 @@ type LogsModule = {
 		request: Request,
 		env: unknown,
 		ctx: unknown,
-		log: Log,
+		log: RequestLog,
 	): Promise<Response>;
 };
 
@@ -62,14 +55,7 @@ function site() {
 }
 
 async function post(env: unknown, body: unknown) {
-	const log: Log = {
-		method: "POST",
-		path: "/liminal-space/api/sync/logs",
-		status: 0,
-		queries: 0,
-		rowsRead: 0,
-		rowsWritten: 0,
-	};
+	const log = newLog("POST", "/liminal-space/api/sync/logs");
 	const answer = await logs.answerLogs(
 		new Request("https://ivan.wiryadi.com/liminal-space/api/sync/logs", {
 			method: "POST",

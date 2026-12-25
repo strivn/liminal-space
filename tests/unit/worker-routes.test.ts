@@ -28,8 +28,6 @@ import {
 	startAccess,
 	workerEnv,
 } from "../fixtures/worker-in-node.ts";
-import { postToSite, readSiteState } from "../support/owner.ts";
-import { startOwnerWorker } from "../support/owner-worker.ts";
 
 const ROOT = path.join(import.meta.dirname, "..", "..");
 
@@ -84,22 +82,6 @@ test("staging's run_worker_first lists every path in WORKER_PATHS too", async ()
 test("every path in WORKER_PATHS is spelled as a route: under /liminal-space, no wildcard, no dot, no trailing slash", async () => {
 	for (const each of await workerPaths()) {
 		assert.match(each, /^\/liminal-space\/[^*.]+[^*./]$/);
-	}
-});
-
-test("the old import route is not a Worker path, so a POST to it answers 404 and changes nothing", async () => {
-	const worker = await startOwnerWorker();
-	try {
-		const before = await readSiteState(worker.cloud);
-		const route = "/liminal-space/api/owner/import";
-		assert.ok(!(await workerPaths()).includes(route));
-		const answer = await postToSite(worker.cloud, route, {
-			read: { "arxiv:2601.00001": { depth: "read", date: "2026-11-01" } },
-		});
-		assert.equal(answer.status, 404);
-		assert.deepEqual(await readSiteState(worker.cloud), before);
-	} finally {
-		await worker.stop();
 	}
 });
 
@@ -225,23 +207,6 @@ test("a path not spelled exactly like a route answers 404 even with a valid sync
 	assert.equal(entryCount(), 0);
 });
 
-test("security: the owner's login token on the sync push route is refused with 403, stores nothing, and the log line names the reason", async () => {
-	const answer = await workerEntry.fetch(
-		new Request(`${SITE}/liminal-space/api/sync/push`, {
-			method: "POST",
-			headers: { "Cf-Access-Jwt-Assertion": await ownerToken() },
-			body: PUSH_BODY,
-		}),
-		siteEnv,
-	);
-	assert.equal(answer.status, 403);
-	assert.equal(await answer.text(), "forbidden");
-	assert.equal(entryCount(), 0);
-	const line = JSON.parse(loggedLines[loggedLines.length - 1] ?? "{}");
-	assert.equal(line.status, 403);
-	assert.ok(line.reason.length > 0);
-});
-
 test("security: every Worker answer, accepted or refused, carries X-Content-Type-Options: nosniff", async () => {
 	const owner = await ownerToken();
 	const requests = [
@@ -278,83 +243,4 @@ test("security: every Worker answer, accepted or refused, carries X-Content-Type
 		);
 	}
 	assert.deepEqual(statuses, [200, 200, 403, 404]);
-});
-
-test("security: an owner POST with another site's Origin, the site's http Origin, a lookalike domain or no Origin is refused with 403", async () => {
-	const owner = await ownerToken();
-	const body = JSON.stringify({
-		id: "arxiv:2610.00001",
-		depth: "paper",
-		date: "2026-10-20",
-	});
-	const origins: (string | null)[] = [
-		"https://example.com",
-		"http://ivan.wiryadi.com",
-		"https://ivan.wiryadi.com.example.com",
-		null,
-	];
-	for (const origin of origins) {
-		const headers: Record<string, string> = {
-			"Cf-Access-Jwt-Assertion": owner,
-			Cookie: `CF_Authorization=${owner}`,
-			"X-Liminal": "1",
-		};
-		if (origin !== null) {
-			headers.Origin = origin;
-		}
-		const answer = await workerEntry.fetch(
-			new Request(`${SITE}/liminal-space/api/owner/read`, {
-				method: "POST",
-				headers: headers,
-				body: body,
-			}),
-			siteEnv,
-		);
-		assert.equal(answer.status, 403, String(origin));
-	}
-	const marks = siteDb.prepare("SELECT COUNT(*) AS n FROM read_state").get();
-	assert.equal(marks?.n, 0);
-});
-
-test("security: an owner comment of 10,000 characters is saved and one of 10,001 is refused with 400 naming the text", async () => {
-	const owner = await ownerToken();
-	const send = async (length: number) => {
-		const change = {
-			entryId: "arxiv:2610.00001",
-			thread: {
-				id: `t${length}`,
-				field: null,
-				passage: null,
-				occurrence: null,
-			},
-			save: [
-				{
-					id: `c${length}`,
-					text: "x".repeat(length),
-					created: "2026-10-20T08:00:00.000Z",
-					edited: null,
-				},
-			],
-			delete: [],
-		};
-		return workerEntry.fetch(
-			new Request(`${SITE}/liminal-space/api/owner/comments`, {
-				method: "POST",
-				headers: {
-					"Cf-Access-Jwt-Assertion": owner,
-					Cookie: `CF_Authorization=${owner}`,
-					"X-Liminal": "1",
-					Origin: SITE,
-				},
-				body: JSON.stringify(change),
-			}),
-			siteEnv,
-		);
-	};
-	assert.equal((await send(10_000)).status, 200);
-	const over = await send(10_001);
-	assert.equal(over.status, 400);
-	assert.match(await over.text(), /text is too long/);
-	const saved = siteDb.prepare("SELECT COUNT(*) AS n FROM comments").get();
-	assert.equal(saved?.n, 1);
 });

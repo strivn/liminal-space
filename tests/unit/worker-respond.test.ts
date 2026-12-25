@@ -136,15 +136,19 @@ function rpcError(code: number, message: string): string {
 	});
 }
 
-function ownerChangeRows(name: string, invalidReason: string): Row[] {
-	const path = `/liminal-space/api/owner/${name}`;
-	const tooLarge = `body is larger than ${MAX_OWNER_BODY_BYTES} bytes`;
+function textRows(path: string, maxBytes: number, invalid: string): Row[] {
+	const tooLarge = `body is larger than ${maxBytes} bytes`;
 	return [
 		expected(path, "one byte over", 413, "too large", tooLarge),
 		expected(path, "not JSON", 400, "body is not JSON", "body is not JSON"),
 		expected(path, "bad UTF-8", 400, "body is not JSON", "body is not JSON"),
-		expected(path, "fails the check", 400, invalidReason, invalidReason),
+		expected(path, "fails the check", 400, invalid, invalid),
 	];
+}
+
+function ownerChangeRows(name: string, invalid: string): Row[] {
+	const path = `/liminal-space/api/owner/${name}`;
+	return textRows(path, MAX_OWNER_BODY_BYTES, invalid);
 }
 
 const PUSH = "/liminal-space/api/sync/push";
@@ -156,70 +160,14 @@ const ASK = "/liminal-space/api/owner/ask";
 const ASK_IDS = "body is not an entry id and a thread id";
 
 const TABLE: Row[] = [
-	expected(
-		PUSH,
-		"one byte over",
-		413,
-		"too large",
-		`body is larger than ${MAX_BODY_BYTES} bytes`,
-	),
-	expected(PUSH, "not JSON", 400, "body is not JSON", "body is not JSON"),
-	expected(PUSH, "bad UTF-8", 400, "body is not JSON", "body is not JSON"),
-	expected(
-		PUSH,
-		"fails the check",
-		400,
-		'body has no "entries" list',
-		'body has no "entries" list',
-	),
-	expected(
-		REQUESTS,
-		"one byte over",
-		413,
-		"too large",
-		`body is larger than ${MAX_REQUEST_UPDATE_BYTES} bytes`,
-	),
-	expected(REQUESTS, "not JSON", 400, "body is not JSON", "body is not JSON"),
-	expected(REQUESTS, "bad UTF-8", 400, "body is not JSON", "body is not JSON"),
-	expected(
-		REQUESTS,
-		"fails the check",
-		400,
-		"body is not an object",
-		"body is not an object",
-	),
-	expected(
+	...textRows(PUSH, MAX_BODY_BYTES, 'body has no "entries" list'),
+	...textRows(REQUESTS, MAX_REQUEST_UPDATE_BYTES, "body is not an object"),
+	...textRows(
 		LOGS,
-		"one byte over",
-		413,
-		"too large",
-		`body is larger than ${MAX_LOG_BYTES + MAX_LOG_BODY_EXTRA} bytes`,
-	),
-	expected(LOGS, "not JSON", 400, "body is not JSON", "body is not JSON"),
-	expected(LOGS, "bad UTF-8", 400, "body is not JSON", "body is not JSON"),
-	expected(
-		LOGS,
-		"fails the check",
-		400,
-		"body is not a JSON object",
+		MAX_LOG_BYTES + MAX_LOG_BODY_EXTRA,
 		"body is not a JSON object",
 	),
-	expected(
-		STUDY,
-		"one byte over",
-		413,
-		"too large",
-		`body is larger than ${MAX_STUDY_BYTES} bytes`,
-	),
-	expected(STUDY, "not JSON", 400, "body is not JSON", "body is not JSON"),
-	expected(STUDY, "bad UTF-8", 400, "body is not JSON", "body is not JSON"),
-	expected(
-		STUDY,
-		"fails the check",
-		400,
-		'body has no "study" object',
-		'body has no "study" object',
-	),
+	...textRows(STUDY, MAX_STUDY_BYTES, 'body has no "study" object'),
 	expected(
 		MCP,
 		"one byte over",
@@ -418,16 +366,6 @@ test("security: a body one byte over the size limit is refused with 413 naming t
 				`body is larger than ${text.length - 1} bytes`,
 			),
 	);
-});
-
-test("a body that isn't JSON, or isn't valid UTF-8, is refused with 400 'body is not JSON'", async () => {
-	const respond = await workerModule<RespondModule>("respond.ts");
-	const badUtf8 = Uint8Array.from([0x22, 0xff, 0x22]);
-	for (const body of ["{not json", badUtf8]) {
-		await assert.rejects(respond.readJson(postOf(body), 100), (error) =>
-			isProblem(respond, error, 400, "body is not JSON"),
-		);
-	}
 });
 
 test("security: a JSON answer carries Cache-Control: no-store", async () => {

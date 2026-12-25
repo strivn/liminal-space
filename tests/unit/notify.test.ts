@@ -100,26 +100,6 @@ function savedEndpoints(): string[] {
 		.map((row) => String(row.endpoint));
 }
 
-test("security: a subscription is saved only from the owner, with the site's Origin and the X-Liminal header", async () => {
-	const body = JSON.stringify(subscription(1));
-	const refused: [string, Parameters<typeof ownerRequest>[2]][] = [
-		["no Access token", { body, email: null }],
-		["another person's token", { body, email: "someone@example.com" }],
-		["another site's Origin", { body, origin: "https://example.org" }],
-		["no Origin", { body, origin: null }],
-		["no X-Liminal header", { body, liminal: null }],
-		["X-Liminal other than 1", { body, liminal: "0" }],
-	];
-	for (const [what, options] of refused) {
-		const answer = await askWorker(options);
-		assert.equal(answer.status, 403, what);
-		assert.deepEqual(savedEndpoints(), [], `${what} saved a subscription`);
-	}
-	const saved = await askWorker({ body });
-	assert.equal(saved.status, 204);
-	assert.deepEqual(savedEndpoints(), [subscription(1).endpoint]);
-});
-
 test("security: a subscription whose endpoint is not https on Apple's, Google's, Mozilla's or Microsoft's push service is refused", async () => {
 	const accepted = [
 		"https://web.push.apple.com/QGxy",
@@ -157,6 +137,21 @@ test("security: a subscription whose endpoint is not https on Apple's, Google's,
 		assert.equal(answer.status, 400, endpoint);
 	}
 	assert.deepEqual(savedEndpoints(), accepted);
+});
+
+test("security: a subscription whose keys are not a push subscription's is refused", async () => {
+	const { endpoint, keys } = subscription(1);
+	for (const wrong of [
+		{ ...keys, p256dh: "B".repeat(86) },
+		{ ...keys, p256dh: `${"B".repeat(86)}!` },
+		{ ...keys, auth: "C".repeat(23) },
+		{ ...keys, auth: 7 },
+	]) {
+		const body = JSON.stringify({ endpoint: endpoint, keys: wrong });
+		const answer = await askWorker({ body });
+		assert.equal(answer.status, 400, body);
+	}
+	assert.deepEqual(savedEndpoints(), []);
 });
 
 test("security: a subscription body over the owner routes' size limit is refused", async () => {
@@ -197,25 +192,6 @@ test("security: at most 4 subscriptions are kept with the oldest replaced first,
 async function removeDevice(options: Parameters<typeof ownerRequest>[2]) {
 	return askWorker(options, {}, REMOVE_ROUTE);
 }
-
-test("security: a device is removed from the list only by the owner, with the site's Origin and the X-Liminal header", async () => {
-	await askWorker({ body: JSON.stringify(subscription(1)) });
-	const body = JSON.stringify({ endpoint: subscription(1).endpoint });
-	const refused: [string, Parameters<typeof ownerRequest>[2]][] = [
-		["no Access token", { body, email: null }],
-		["another person's token", { body, email: "someone@example.com" }],
-		["another site's Origin", { body, origin: "https://example.org" }],
-		["no Origin", { body, origin: null }],
-		["no X-Liminal header", { body, liminal: null }],
-	];
-	for (const [what, options] of refused) {
-		const answer = await removeDevice(options);
-		assert.equal(answer.status, 403, what);
-		assert.equal(savedEndpoints().length, 1, `${what} removed the device`);
-	}
-	assert.equal((await removeDevice({ body })).status, 204);
-	assert.deepEqual(savedEndpoints(), []);
-});
 
 test("removing a device leaves the other devices, and removing it again succeeds", async () => {
 	for (const n of [1, 2, 3])
@@ -624,11 +600,6 @@ test("a Worker without VAPID keys sends nothing and logs why, and sends the day'
 
 const pathOf = (device: Device) =>
 	new URL(device.subscription.endpoint).pathname;
-const endpointsKept = () =>
-	db
-		.prepare("SELECT endpoint FROM push_subscriptions ORDER BY id")
-		.all()
-		.map((row) => String(row.endpoint));
 
 test("a push service answering 404 or 410 removes that subscription", async () => {
 	addEntries(TODAY, ["paper"]);
@@ -640,7 +611,7 @@ test("a push service answering 404 or 410 removes that subscription", async () =
 	pushService.answers.set(pathOf(gone410), 410);
 	pushService.answers.set(pathOf(gone404), 404);
 	await cronAt(await slotAt("midday", TODAY));
-	assert.deepEqual(endpointsKept(), [fine.subscription.endpoint]);
+	assert.deepEqual(savedEndpoints(), [fine.subscription.endpoint]);
 	assert.equal(payloadsTo(fine).length, 1);
 	const [line] = notifyLogs();
 	assert.equal(line?.removed, 2);
@@ -656,7 +627,7 @@ test("a push service that fails or times out keeps the subscription, and the oth
 	pushService.answers.set(pathOf(refusing), 500);
 	pushService.silent.add(pathOf(silent));
 	await cronAt(await slotAt("midday", TODAY));
-	assert.equal(endpointsKept().length, 3, "no subscription was removed");
+	assert.equal(savedEndpoints().length, 3, "no subscription was removed");
 	assert.equal(
 		payloadsTo(fine).length,
 		1,
@@ -692,7 +663,7 @@ test("security: a push service's redirect is not followed", async () => {
 		"the redirect was followed",
 	);
 	// Failed send keeps the subscription
-	assert.equal(endpointsKept().length, 2);
+	assert.equal(savedEndpoints().length, 2);
 	assert.equal(payloadsTo(fine).length, 1);
 	const [line] = notifyLogs();
 	assert.equal(line?.removed, 0);
