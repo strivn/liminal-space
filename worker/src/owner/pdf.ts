@@ -1,7 +1,7 @@
 import { MAX_ID_LENGTH } from "../../../shared/owner-protocol.ts";
 import { isRelayPdfUrl } from "../../../shared/pdf-relay.ts";
 import { isHttpUrl } from "../../../shared/text.ts";
-import { counter, countOne } from "../d1.ts";
+import { countedDb } from "../d1.ts";
 import type { Env, RequestLog } from "../env.ts";
 import { refuse, tryAgain } from "../respond.ts";
 
@@ -135,13 +135,9 @@ export async function answerOwnerPdf(
 	let stored: unknown;
 	let page: unknown;
 	try {
-		const answer = await countOne(
-			env.DB.prepare(
-				"SELECT json_extract(json, '$.camera_ready_pdf') AS pdf, json_extract(json, '$.camera_ready.url') AS page FROM entries WHERE id = ?",
-			)
-				.bind(id)
-				.all(),
-			counter(log),
+		const answer = await countedDb(env.DB, log).run(
+			"SELECT json_extract(json, '$.camera_ready_pdf') AS pdf, json_extract(json, '$.camera_ready.url') AS page FROM entries WHERE id = ?",
+			id,
 		);
 		stored = answer.results[0]?.pdf;
 		page = answer.results[0]?.page;

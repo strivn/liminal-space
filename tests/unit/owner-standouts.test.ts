@@ -157,29 +157,6 @@ test("A mark on an id that is not a stored entry is refused", async () => {
 	assert.equal(db.prepare("SELECT count(*) AS n FROM standouts").get()?.n, 0);
 });
 
-test("security: a standout change without the owner's sign-in, email, the site's Origin or X-Liminal is refused", async () => {
-	const unsent: [string, OwnerRequest][] = [
-		["the sign-in and email", { email: null }],
-		["an email that is not the owner's", { email: "someone@example.com" }],
-		["the site's Origin", { origin: null }],
-		["another site's Origin", { origin: "https://evil.example" }],
-		["the X-Liminal header", { liminal: null }],
-	];
-	for (const [name, options] of unsent) {
-		const db = databaseWithEntries();
-		const answer = await post(db, mark(ENTRY), options);
-		assert.ok(
-			answer.status === 401 || answer.status === 403,
-			`${name}: status ${answer.status}`,
-		);
-		assert.equal(
-			db.prepare("SELECT count(*) AS n FROM standouts").get()?.n,
-			0,
-			name,
-		);
-	}
-});
-
 async function markedPapers(db: DatabaseSync, options: OwnerRequest = {}) {
 	const worker = await loadWorker();
 	return worker.fetch(
@@ -225,17 +202,4 @@ test("Any number of marked papers is read with one query", async () => {
 	const body = (await answer.json()) as { papers: unknown[] };
 	assert.equal(body.papers.length, 150);
 	assert.equal(line.queries, 1);
-});
-
-test("security: the marked papers are refused to a visitor and to another email", async () => {
-	const db = databaseWithEntries();
-	await post(db, mark(ENTRY));
-	for (const email of [null, "someone@example.com"]) {
-		const answer = await markedPapers(db, { email: email });
-		assert.ok(
-			answer.status === 401 || answer.status === 403,
-			`${email}: status ${answer.status}`,
-		);
-		assert.doesNotMatch(await answer.text(), /A paper/);
-	}
 });

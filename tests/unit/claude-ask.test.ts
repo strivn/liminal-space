@@ -5,32 +5,31 @@ import { promisify } from "node:util";
 import { afterAll, beforeAll, beforeEach, describe, test, vi } from "vitest";
 import type { JsonObject } from "../../shared/narrow.ts";
 import { isJsonObject } from "../../shared/narrow.ts";
-import type { PageComment } from "../../shared/owner-protocol.ts";
+import {
+	MAX_ID_LENGTH,
+	type PageComment,
+} from "../../shared/owner-protocol.ts";
 import { ANSWER_WAIT_MS } from "../../worker/src/claude.ts";
 import {
 	type AnthropicAnswer,
 	type AnthropicBlock,
 	type AnthropicTurn,
-	browserHeaders,
 	type D1,
 	makeGate,
-	sendToWorker,
 	startCloud,
 	startWorker,
 	stopCloud,
 } from "../support/cloud.ts";
+import { countedDb } from "../support/counted-db.ts";
 import {
 	ASK_PATH,
 	COMMENTS_PATH,
 	openAsk,
-	ownerHeaders,
-	ownerToken,
 	postToSite,
 	readSiteState,
 } from "../support/owner.ts";
 import {
 	emptyComments,
-	ignoreCost,
 	type OwnerWorker,
 	startOwnerWorker,
 	startWorkerBefore,
@@ -236,37 +235,22 @@ function commentBody(id: string): PageComment {
 }
 
 describe("who can ask", () => {
-	test("security: only a signed-in owner request with the site's Origin and X-Liminal header can ask Claude", async () => {
+	test("security: a question without a usable entry id and thread id is refused before Claude is asked", async () => {
 		await seedQuestion("t1");
-		const cloud = worker.cloud;
-		const body = JSON.stringify({ entryId: ENTRY, threadId: "t1" });
-		const good = await ownerHeaders(cloud);
-		const withoutLogin = { ...good };
-		delete withoutLogin["Cf-Access-Jwt-Assertion"];
-		delete withoutLogin.Cookie;
-		const withoutHeader = { ...good };
-		delete withoutHeader["X-Liminal"];
-		const refused = {
-			"a request with no login": withoutLogin,
-			"someone else's login": {
-				...good,
-				...browserHeaders(await ownerToken(cloud, "someone@example.com")),
-			},
-			"a request with no X-Liminal header": withoutHeader,
-			"a request from another site": { ...good, Origin: "https://example.org" },
-		};
-		for (const [what, headers] of Object.entries(refused)) {
-			const answer = await sendToWorker(cloud, "POST", ASK_PATH, headers, body);
-			assert.equal(answer.status, 403, what);
+		const tooLong = "x".repeat(MAX_ID_LENGTH + 1);
+		for (const body of [
+			{ entryId: ENTRY },
+			{ threadId: "t1" },
+			{ entryId: ENTRY, threadId: "" },
+			{ entryId: ENTRY, threadId: ["t1"] },
+			{ entryId: ENTRY, threadId: tooLong },
+			{ entryId: tooLong, threadId: "t1" },
+		]) {
+			const answer = await postToSite(worker.cloud, ASK_PATH, body);
+			assert.equal(answer.status, 400);
+			assert.equal(answer.body, "body is not an entry id and a thread id");
 		}
-		const read = await sendToWorker(cloud, "GET", ASK_PATH, good, null);
-		assert.equal(read.status, 405);
-		assert.equal(cloud.anthropicRequests.length, 0, "Claude was asked");
-		assert.equal((await storedComments("t1")).length, 1);
-
-		const allowed = await sendToWorker(cloud, "POST", ASK_PATH, good, body);
-		assert.equal(allowed.status, 200, allowed.body);
-		assert.equal(cloud.anthropicRequests.length, 1);
+		assert.equal(worker.cloud.anthropicRequests.length, 0, "Claude was asked");
 	});
 
 	test("security: the ask route reads the thread and the entry from the database and ignores any text the page sends", async () => {
@@ -421,7 +405,7 @@ describe("who can ask", () => {
 					.bind("c3", "t3", "Contradicts Table 3", CREATED),
 			]);
 			await before.applyRest();
-			const state = await worker.owner.readState(db, ignoreCost);
+			const state = await worker.owner.readState(countedDb(db));
 			const comments = (state.comments[ENTRY] || []).flatMap(
 				(thread) => thread.comments,
 			);

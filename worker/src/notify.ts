@@ -11,8 +11,9 @@ import type {
 	PushRemoval,
 	PushSubscriptionChange,
 } from "../../shared/owner-protocol.ts";
-import { countOne, type QueryCost, runBatch } from "./d1.ts";
+import { countedDb, type Db, type Statement } from "./d1.ts";
 import type { Env } from "./env.ts";
+import { BodyProblem } from "./respond.ts";
 
 export const MIDDAY_LINES: string[] = [
 	"Hey, I thought you wanted to read Liminal Space every morning?",
@@ -82,13 +83,9 @@ function isPushEndpoint(endpoint: string): boolean {
 	) {
 		return false;
 	}
-	let url: URL;
-	try {
-		url = new URL(endpoint);
-	} catch {
-		return false;
-	}
+	const url = URL.parse(endpoint);
 	if (
+		url === null ||
 		url.protocol !== "https:" ||
 		url.username !== "" ||
 		url.password !== "" ||
@@ -121,7 +118,7 @@ function reminderLine(kind: ReminderKind, date: string): string {
 	return line;
 }
 
-export function answerPushKey(env: Env): Response {
+export function answerPushKey(_request: Request, env: Env): Response {
 	if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) {
 		return new Response("notifications are not set up", { status: 503 });
 	}
@@ -129,11 +126,7 @@ export function answerPushKey(env: Env): Response {
 	return Response.json(answer, { headers: { "Cache-Control": "no-store" } });
 }
 
-function refuseSubscription(reason: string): Response {
-	return new Response(reason, { status: 400 });
-}
-
-function subscriptionOf(body: unknown): PushSubscriptionChange | string {
+function subscriptionOf(body: unknown): PushSubscriptionChange {
 	if (
 		!isJsonObject(body) ||
 		typeof body.endpoint !== "string" ||
@@ -141,16 +134,16 @@ function subscriptionOf(body: unknown): PushSubscriptionChange | string {
 		typeof body.keys.p256dh !== "string" ||
 		typeof body.keys.auth !== "string"
 	) {
-		return "body is not a push subscription";
+		throw new BodyProblem("body is not a push subscription");
 	}
 	if (!isPushEndpoint(body.endpoint)) {
-		return "endpoint is not on a known push service";
+		throw new BodyProblem("endpoint is not on a known push service");
 	}
 	if (
 		!P256DH_PATTERN.test(body.keys.p256dh) ||
 		!AUTH_PATTERN.test(body.keys.auth)
 	) {
-		return "keys are not a push subscription's";
+		throw new BodyProblem("keys are not a push subscription's");
 	}
 	return {
 		endpoint: body.endpoint,
@@ -163,9 +156,6 @@ export async function savePushSubscription(
 	env: Env,
 ): Promise<Response> {
 	const subscription = subscriptionOf(body);
-	if (typeof subscription === "string") {
-		return refuseSubscription(subscription);
-	}
 	await env.DB.batch([
 		env.DB.prepare("DELETE FROM push_subscriptions WHERE endpoint = ?").bind(
 			subscription.endpoint,
@@ -184,9 +174,15 @@ export async function savePushSubscription(
 	return new Response(null, { status: 204 });
 }
 
-function removalOf(body: unknown): PushRemoval | null {
-	if (!isJsonObject(body) || typeof body.endpoint !== "string") return null;
-	return isPushEndpoint(body.endpoint) ? { endpoint: body.endpoint } : null;
+function removalOf(body: unknown): PushRemoval {
+	if (
+		!isJsonObject(body) ||
+		typeof body.endpoint !== "string" ||
+		!isPushEndpoint(body.endpoint)
+	) {
+		throw new BodyProblem("body names no push subscription");
+	}
+	return { endpoint: body.endpoint };
 }
 
 export async function removePushSubscription(
@@ -194,9 +190,6 @@ export async function removePushSubscription(
 	env: Env,
 ): Promise<Response> {
 	const removal = removalOf(body);
-	if (removal === null) {
-		return refuseSubscription("body names no push subscription");
-	}
 	await env.DB.prepare("DELETE FROM push_subscriptions WHERE endpoint = ?")
 		.bind(removal.endpoint)
 		.run();
@@ -211,6 +204,10 @@ const MAX_REPLY_TITLE_CHARS = 120;
 
 type Subscription = { endpoint: string; p256dh: string; auth: string };
 type Delivery = { host: string; status: number; reason: string; gone: boolean };
+
+const SUBSCRIPTIONS =
+	"SELECT endpoint, p256dh, auth FROM push_subscriptions ORDER BY id";
+const REMOVE_SUBSCRIPTION = "DELETE FROM push_subscriptions WHERE endpoint = ?";
 
 function numberIn(row: Record<string, unknown> | undefined, name: string) {
 	return Number(row?.[name] ?? 0);
@@ -241,13 +238,12 @@ async function sendTo(
 		return delivery;
 	}
 	delivery.host = new URL(subscription.endpoint).hostname;
-	const timer = new AbortController();
 	let timeoutMs = PUSH_TIMEOUT_MS;
 	const configured = Number(env.PUSH_TIMEOUT_MS);
 	if (Number.isFinite(configured) && configured > 0) {
 		timeoutMs = configured;
 	}
-	const timeout = setTimeout(() => timer.abort(), timeoutMs);
+	const signal = AbortSignal.timeout(timeoutMs);
 	try {
 		const request = await buildPushPayload(
 			{ data: payload, options: { ttl: PUSH_TTL_SECONDS } },
@@ -261,7 +257,7 @@ async function sendTo(
 		const response = await fetch(pushTarget(subscription.endpoint, env), {
 			...request,
 			redirect: "manual",
-			signal: timer.signal,
+			signal: signal,
 		});
 		delivery.status = response.status;
 		const text = (await response.text()).slice(0, MAX_REASON_CHARS);
@@ -280,10 +276,35 @@ async function sendTo(
 		if (error instanceof Error) {
 			delivery.reason += ` (${error.name})`;
 		}
-	} finally {
-		clearTimeout(timeout);
 	}
 	return delivery;
+}
+
+function vapidKeys(env: Env): VapidKeys | null {
+	if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) {
+		return null;
+	}
+	return {
+		subject: env.SITE_ORIGIN,
+		publicKey: env.VAPID_PUBLIC_KEY,
+		privateKey: env.VAPID_PRIVATE_KEY,
+	};
+}
+
+// Also names the gone endpoints
+async function sendToAll(
+	devices: Subscription[],
+	payload: NotifyPayload | ReplyPayload,
+	vapid: VapidKeys,
+	env: Env,
+): Promise<{ deliveries: Delivery[]; gone: string[] }> {
+	const deliveries = await Promise.all(
+		devices.map((device) => sendTo(device, payload, vapid, env)),
+	);
+	const gone = devices
+		.filter((_device, index) => deliveries[index]?.gone)
+		.map((device) => device.endpoint);
+	return { deliveries: deliveries, gone: gone };
 }
 
 type NotifyLog = {
@@ -340,13 +361,8 @@ export async function runNotifications(now: Date, env: Env): Promise<void> {
 		rowsRead: 0,
 		rowsWritten: 0,
 	};
-	const count = (cost: QueryCost) => {
-		log.queries += 1;
-		log.rowsRead += cost.rowsRead;
-		log.rowsWritten += cost.rowsWritten;
-	};
 	try {
-		await sendNotification(kind, date, env, log, count);
+		await sendNotification(kind, date, env, countedDb(env.DB, log), log);
 	} finally {
 		console.log(JSON.stringify(log));
 	}
@@ -356,31 +372,32 @@ async function sendNotification(
 	kind: ReminderKind,
 	date: string,
 	env: Env,
+	db: Db,
 	log: NotifyLog,
-	count: (cost: QueryCost) => void,
 ) {
-	if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) {
+	const vapid = vapidKeys(env);
+	if (vapid === null) {
 		log.reason = "no VAPID keys";
 		return;
 	}
-	const [sentAnswer, todayAnswer, readAnswer] = await runBatch(
-		env.DB,
+	const [sentAnswer, todayAnswer, readAnswer] = await db.batch([
 		[
-			env.DB.prepare(
-				"SELECT COUNT(*) AS sent FROM notification_sends WHERE kind = ? AND date = ?",
-			).bind(kind, date),
-			env.DB.prepare(
-				"SELECT COALESCE(SUM(json_extract(e.json, '$.type') = 'paper'), 0) AS papers, " +
-					"COALESCE(SUM(json_extract(e.json, '$.type') = 'paper' AND r.entry_id IS NULL), 0) AS unread " +
-					"FROM entries e LEFT JOIN read_state r ON r.entry_id = e.id WHERE e.date = ?",
-			).bind(date),
-			env.DB.prepare(
-				"SELECT COUNT(*) AS read FROM read_state r JOIN entries e ON e.id = r.entry_id " +
-					"WHERE r.date = ? AND json_extract(e.json, '$.type') = 'paper'",
-			).bind(date),
+			"SELECT COUNT(*) AS sent FROM notification_sends WHERE kind = ? AND date = ?",
+			kind,
+			date,
 		],
-		count,
-	);
+		[
+			"SELECT COALESCE(SUM(json_extract(e.json, '$.type') = 'paper'), 0) AS papers, " +
+				"COALESCE(SUM(json_extract(e.json, '$.type') = 'paper' AND r.entry_id IS NULL), 0) AS unread " +
+				"FROM entries e LEFT JOIN read_state r ON r.entry_id = e.id WHERE e.date = ?",
+			date,
+		],
+		[
+			"SELECT COUNT(*) AS read FROM read_state r JOIN entries e ON e.id = r.entry_id " +
+				"WHERE r.date = ? AND json_extract(e.json, '$.type') = 'paper'",
+			date,
+		],
+	]);
 	const unread = numberIn(todayAnswer?.results[0], "unread");
 	const skip = skipReason(
 		numberIn(sentAnswer?.results[0], "sent"),
@@ -392,30 +409,27 @@ async function sendNotification(
 		return;
 	}
 
-	const [claim, subscribed] = await runBatch<Subscription>(
-		env.DB,
+	const [claim, subscribed] = await db.batch<Subscription>([
 		[
-			env.DB.prepare(
-				"INSERT OR IGNORE INTO notification_sends (kind, date) VALUES (?, ?)",
-			).bind(kind, date),
-			env.DB.prepare(
-				"SELECT endpoint, p256dh, auth FROM push_subscriptions ORDER BY id",
-			),
+			"INSERT OR IGNORE INTO notification_sends (kind, date) VALUES (?, ?)",
+			kind,
+			date,
 		],
-		count,
-	);
+		[SUBSCRIPTIONS],
+	]);
 	if (claim?.meta.changes === 0) {
 		log.reason = "already sent today";
 		return;
 	}
-	const releaseClaim = () =>
-		env.DB.prepare(
-			"DELETE FROM notification_sends WHERE kind = ? AND date = ?",
-		).bind(kind, date);
+	const releaseClaim: Statement = [
+		"DELETE FROM notification_sends WHERE kind = ? AND date = ?",
+		kind,
+		date,
+	];
 	const devices = subscribed?.results ?? [];
 	log.devices = devices.length;
 	if (devices.length === 0) {
-		await countOne(releaseClaim().run(), count);
+		await db.run(...releaseClaim);
 		log.reason = "no devices";
 		return;
 	}
@@ -425,42 +439,24 @@ async function sendNotification(
 		line: reminderLine(kind, date),
 		badge: unread,
 	};
-	const vapid: VapidKeys = {
-		subject: env.SITE_ORIGIN,
-		publicKey: env.VAPID_PUBLIC_KEY,
-		privateKey: env.VAPID_PRIVATE_KEY,
-	};
-	const deliveries = await Promise.all(
-		devices.map((device) => sendTo(device, payload, vapid, env)),
-	);
+	const { deliveries, gone } = await sendToAll(devices, payload, vapid, env);
 	log.outcome = "sent";
-	const gone: D1PreparedStatement[] = [];
-	for (const [index, delivery] of deliveries.entries()) {
-		if (delivery.status >= 200 && delivery.status < 300) {
+	for (const { host, status, reason } of deliveries) {
+		if (status >= 200 && status < 300) {
 			log.delivered += 1;
-			continue;
-		}
-		log.failed.push({
-			host: delivery.host,
-			status: delivery.status,
-			reason: delivery.reason,
-		});
-		const device = devices[index];
-		if (delivery.gone && device !== undefined) {
-			gone.push(
-				env.DB.prepare(
-					"DELETE FROM push_subscriptions WHERE endpoint = ?",
-				).bind(device.endpoint),
-			);
+		} else {
+			log.failed.push({ host: host, status: status, reason: reason });
 		}
 	}
 	log.removed = gone.length;
-	const cleanup = [...gone];
+	const cleanup = gone.map(
+		(endpoint): Statement => [REMOVE_SUBSCRIPTION, endpoint],
+	);
 	if (log.delivered === 0) {
-		cleanup.push(releaseClaim());
+		cleanup.push(releaseClaim);
 	}
 	if (cleanup.length > 0) {
-		await runBatch(env.DB, cleanup, count);
+		await db.batch(cleanup);
 	}
 }
 
@@ -478,38 +474,19 @@ export async function notifyReply(
 	entry: { id: string; title: string },
 	outcome: ReplyOutcome,
 ): Promise<void> {
-	if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) {
+	const vapid = vapidKeys(env);
+	if (vapid === null) {
 		return;
 	}
-	const subscribed = await env.DB.prepare(
-		"SELECT endpoint, p256dh, auth FROM push_subscriptions ORDER BY id",
-	).all<Subscription>();
-	const devices = subscribed.results;
+	const subscribed = await env.DB.prepare(SUBSCRIPTIONS).all<Subscription>();
 	const payload: ReplyPayload = {
 		kind: "reply",
 		line: replyLine(entry.title, outcome),
 		entryId: entry.id,
 	};
-	const vapid: VapidKeys = {
-		subject: env.SITE_ORIGIN,
-		publicKey: env.VAPID_PUBLIC_KEY,
-		privateKey: env.VAPID_PRIVATE_KEY,
-	};
-	const deliveries = await Promise.all(
-		devices.map((device) => sendTo(device, payload, vapid, env)),
-	);
-	const gone: D1PreparedStatement[] = [];
-	for (const [index, delivery] of deliveries.entries()) {
-		const device = devices[index];
-		if (delivery.gone && device !== undefined) {
-			gone.push(
-				env.DB.prepare(
-					"DELETE FROM push_subscriptions WHERE endpoint = ?",
-				).bind(device.endpoint),
-			);
-		}
-	}
+	const { gone } = await sendToAll(subscribed.results, payload, vapid, env);
 	if (gone.length > 0) {
-		await env.DB.batch(gone);
+		const remove = env.DB.prepare(REMOVE_SUBSCRIPTION);
+		await env.DB.batch(gone.map((endpoint) => remove.bind(endpoint)));
 	}
 }
