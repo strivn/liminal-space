@@ -35,7 +35,6 @@ import {
 	targetElement,
 } from "./dom.ts";
 import { type EntryControls, renderEntry, type Typesetting } from "./entry.ts";
-import { createFeedFilter } from "./feed-filter.ts";
 import { createFeedbackBoard } from "./feedback-board.ts";
 import { drawHeatmap, drawHeatStrip, hideCaptionOnEscape } from "./heatmap.ts";
 import { iconSvg } from "./icons.ts";
@@ -80,7 +79,9 @@ import {
 	startSavingPlace,
 } from "./reading-place.ts";
 import { showScoutLogs } from "./scout-logs.ts";
-import { createSearch, notesOfThreads, type SearchDeps } from "./search.ts";
+import { createFeedFilter } from "./search/feed-filter.ts";
+import { createSearch, type SearchDeps } from "./search/search.ts";
+import { notesOfThreads } from "./search/sentence.ts";
 import {
 	type FeedView,
 	feedViewOf,
