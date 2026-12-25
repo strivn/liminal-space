@@ -1,5 +1,4 @@
 // Record each paper's Figure 1
-import { setTimeout as pause } from "node:timers/promises";
 import { decodeHTML, decodeHTMLAttribute } from "entities";
 import { isArxivId, normalizeId } from "../../../shared/arxiv-id.ts";
 import { FIELD_CAPS } from "../../../shared/entry-checks.ts";
@@ -9,17 +8,12 @@ import { openDigests, type PlacedEntry } from "../../digests/digests-file.ts";
 import { type Fail, failer } from "../../lib/cli.ts";
 import CONSTANTS from "../../lib/constants.json" with { type: "json" };
 import { attribute, type Tag, tagsNamed } from "../../lib/html.ts";
-import { request } from "../../lib/http.ts";
-import { readStoredPage, storePage } from "./html-store.ts";
+import { arxivHtml, HTML_BASE, isFound } from "./html-pages.ts";
 
 const fail: Fail = failer("figure.ts");
 
 const USAGE =
 	"usage: node scripts/scout/arxiv/figure.ts <digests file> <id> [<id> ...]";
-const HTML_BASE = (process.env.ARXIV_HTML_BASE || CONSTANTS.arxivHtml).replace(
-	/\/+$/,
-	"",
-);
 const DEFAULT_DELAY_MS = CONSTANTS.crawlDelayMs;
 const MAX_PAPERS = 10;
 
@@ -52,16 +46,6 @@ type Figure = {
 	width?: number;
 	height?: number;
 };
-
-type ArxivAnswer =
-	| {
-			url: string;
-			finalUrl: string;
-			status: number;
-			ok: boolean;
-			bytes: Buffer;
-	  }
-	| { url: string; problem: string };
 
 function textOf(html: string) {
 	let text = "";
@@ -315,73 +299,22 @@ function hasFigure(entry: JsonObject) {
 	);
 }
 
-let lastRequestEnded = 0;
-
-async function arxivGet(url: string, delayMs: number): Promise<ArxivAnswer> {
-	const waitMs = lastRequestEnded + delayMs - Date.now();
-	if (waitMs > 0) {
-		await pause(waitMs);
-	}
-	try {
-		const answer = await request(url);
-		if ("problem" in answer) {
-			return { url: url, problem: answer.problem };
-		}
-		return {
-			url: url,
-			finalUrl: answer.finalUrl,
-			status: answer.status,
-			ok: answer.ok,
-			bytes: answer.bytes,
-		};
-	} finally {
-		lastRequestEnded = Date.now();
-	}
-}
-
-function whatHappened(answer: ArxivAnswer) {
-	if ("problem" in answer) {
-		return `${answer.problem} (${answer.url})`;
-	}
-	return `answered HTTP ${answer.status} (${answer.url})`;
-}
-
-async function fetchPage(id: string, delayMs: number): Promise<ArxivAnswer> {
-	const url = `${HTML_BASE}/${id}`;
-	const stored = readStoredPage(id);
-	if (stored !== null) {
-		return {
-			url: url,
-			finalUrl: stored.finalUrl,
-			status: stored.status,
-			ok: stored.status >= 200 && stored.status < 300,
-			bytes: Buffer.from(stored.text, "utf8"),
-		};
-	}
-	const page = await arxivGet(url, delayMs);
-	if ("status" in page && (page.status === 200 || page.status === 404)) {
-		storePage(id, {
-			status: page.status,
-			finalUrl: page.finalUrl,
-			text: page.bytes.toString("utf8"),
-			storedAt: new Date().toISOString(),
-		});
-	}
-	return page;
-}
-
 async function fetchFigure(
 	id: string,
 	delayMs: number,
 ): Promise<{ reason: string } | { failure: string } | { figure: Figure }> {
-	const page = await fetchPage(id, delayMs);
-	if ("status" in page && page.status === 404) {
+	const url = `${HTML_BASE}/${id}`;
+	const page = await arxivHtml(id, delayMs);
+	if ("problem" in page) {
+		return { failure: `${page.problem} (${url})` };
+	}
+	if (page.status === 404) {
 		return { reason: `arXiv has no HTML version of ${id}` };
 	}
-	if ("problem" in page || !page.ok) {
-		return { failure: whatHappened(page) };
+	if (!isFound(page)) {
+		return { failure: `answered HTTP ${page.status} (${url})` };
 	}
-	const found = figureFromHtml(page.bytes.toString("utf8"), page.finalUrl);
+	const found = figureFromHtml(page.text, page.finalUrl);
 	if ("reason" in found) {
 		return { reason: found.reason };
 	}
@@ -476,7 +409,7 @@ async function fetchFigures(ids: string[], delayMs: number) {
 	let failed = false;
 	const figures = new Map<string, Figure>();
 	for (const id of ids) {
-		// biome-ignore lint/performance/noAwaitInLoops: arXiv's crawl delay: arxivGet spaces the requests 15 s apart
+		// biome-ignore lint/performance/noAwaitInLoops: arXiv's crawl delay: arxivHtml spaces the requests 15 s apart
 		const result = await fetchFigure(id, delayMs);
 		if ("failure" in result) {
 			report(id, result.failure);

@@ -13,14 +13,10 @@ import { errorCode } from "../../../shared/narrow.ts";
 import CONSTANTS from "../../lib/constants.json" with { type: "json" };
 import { contentsOf, stripTags, tagCursor, tagsNamed } from "../../lib/html.ts";
 import { request } from "../../lib/http.ts";
-import { readStoredPage, storePage } from "./html-store.ts";
+import { arxivHtml, isFound } from "./html-pages.ts";
 
 const USAGE =
 	"usage: node scripts/scout/arxiv/first-page.ts <arxiv-id> [<arxiv-id> ...]";
-const HTML_BASE = (process.env.ARXIV_HTML_BASE || CONSTANTS.arxivHtml).replace(
-	/\/+$/,
-	"",
-);
 const PDF_BASE = (process.env.ARXIV_PDF_BASE || CONSTANTS.arxivPdf).replace(
 	/\/+$/,
 	"",
@@ -40,7 +36,6 @@ const TITLE = '<h1 class="ltx_title ltx_title_document">';
 const LABEL = '<span class="ltx_contact_name">';
 const AFFILIATION = /class="[^"]*\bltx_role_affiliation\b[^"]*"/;
 
-let lastHtmlEnd = 0;
 let burstCount = 0;
 let burstEnd = 0;
 
@@ -99,7 +94,7 @@ function authorsBlock(html: string) {
 	return html.slice(open.end, close.start);
 }
 
-async function get(url: string, headers: Record<string, string> = {}) {
+async function get(url: string, headers: Record<string, string>) {
 	const answer = await request(url, { headers: headers });
 	if (!("problem" in answer)) {
 		return answer;
@@ -123,39 +118,11 @@ async function get(url: string, headers: Record<string, string> = {}) {
 }
 
 async function fromHtml(id: string) {
-	let html: string;
-	const stored = readStoredPage(id);
-	if (stored !== null) {
-		if (stored.status !== 200) {
-			return null;
-		}
-		html = stored.text;
-	} else {
-		const wait = lastHtmlEnd + HTML_DELAY_MS - Date.now();
-		if (lastHtmlEnd > 0 && wait > 0) {
-			await pause(wait);
-		}
-		try {
-			const response = await get(`${HTML_BASE}/${id}`);
-			html = response.text();
-			if (response.status === 200 || response.status === 404) {
-				storePage(id, {
-					status: response.status,
-					finalUrl: response.finalUrl,
-					text: html,
-					storedAt: new Date().toISOString(),
-				});
-			}
-			if (!response.ok) {
-				return null;
-			}
-		} catch {
-			return null;
-		} finally {
-			lastHtmlEnd = Date.now();
-		}
+	const page = await arxivHtml(id, HTML_DELAY_MS);
+	if ("problem" in page || !isFound(page)) {
+		return null;
 	}
-	return headingLines(html);
+	return headingLines(page.text);
 }
 
 // Title, authors and affiliations
