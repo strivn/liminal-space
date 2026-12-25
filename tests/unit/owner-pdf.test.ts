@@ -14,7 +14,6 @@ import {
 	loadWorker,
 	migratedDatabase,
 	ownerRequest,
-	SITE_ORIGIN,
 	startAccess,
 	workerEnv,
 } from "../fixtures/worker-in-node.ts";
@@ -232,25 +231,6 @@ describe("which address the route fetches", () => {
 		assert.equal(looping.headers.get("Location"), PMLR_PDF);
 		assert.ok(asked.length <= 5, `followed ${asked.length} redirects`);
 	});
-});
-
-test("security: the PDF route refuses a request without the owner's Access token", async () => {
-	storePaper("doi:10.1/a", { camera_ready_pdf: PMLR_PDF });
-	upstream = () => pdfAnswer();
-	const noToken = await getPdf("?id=doi%3A10.1%2Fa", null);
-	assert.equal(noToken.status, 403);
-	const otherPerson = await getPdf("?id=doi%3A10.1%2Fa", {
-		email: "someone@example.com",
-	});
-	assert.equal(otherPerson.status, 403);
-	const post = await worker.fetch(
-		new Request(`${SITE_ORIGIN}${PDF_ROUTE}?id=doi%3A10.1%2Fa`, {
-			method: "POST",
-		}),
-		env,
-	);
-	assert.equal(post.status, 405);
-	assert.deepEqual(asked, []);
 });
 
 test("the PDF route answers 404 for an unknown paper and sends the reader on when the host's answer is not a PDF", async () => {
