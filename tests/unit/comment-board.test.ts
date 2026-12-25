@@ -6,13 +6,18 @@ import {
 	createCommentBoard,
 } from "../../site/page/comment-board.ts";
 import { foldButton } from "../../site/page/comments/cards.ts";
+import { commentsOf } from "../../site/page/comments.ts";
 import { createSender, UNREACHABLE } from "../../site/page/owner.ts";
 import { PHONE_QUERY } from "../../site/page/phone.ts";
-import type { AllComments } from "../../site/page/types.ts";
+import type {
+	AllComments,
+	SavedComment,
+	Thread,
+} from "../../site/page/types.ts";
 
 const ENTRY_ID = "arxiv:2601.00001";
 
-const SAVED = {
+const SAVED: AllComments = {
 	[ENTRY_ID]: [
 		{
 			id: "t1",
@@ -132,25 +137,13 @@ type Page = {
 	moveTo: (screen: Screen) => void;
 };
 
-const comment = (
-	id: string,
-	text: string,
-): {
-	id: string;
-	text: string;
-	created: string;
-	edited: null;
-	author?: string;
-} => ({
+const comment = (id: string, text: string): SavedComment => ({
 	id: id,
 	text: text,
 	created: "2026-09-27T16:20:00.000Z",
 	edited: null,
 });
-const wholeThread = (
-	id: string,
-	...comments: ReturnType<typeof comment>[]
-) => ({
+const wholeThread = (id: string, ...comments: SavedComment[]): Thread => ({
 	id: id,
 	field: null,
 	passage: null,
@@ -161,15 +154,15 @@ const passageThread = (
 	id: string,
 	passage: string,
 	occurrence: number,
-	...comments: ReturnType<typeof comment>[]
-) => ({
+	...comments: SavedComment[]
+): Thread => ({
 	id: id,
 	field: "abstract",
 	passage: passage,
 	occurrence: occurrence,
 	comments: comments,
 });
-const highlightOn = (id: string, passage: string, occurrence = 1) => ({
+const highlightOn = (id: string, passage: string, occurrence = 1): Thread => ({
 	...passageThread(id, passage, occurrence),
 	highlight: true,
 });
@@ -368,7 +361,10 @@ describe("writing a comment", () => {
 	});
 
 	test("a comment added to a thread with a reply from Claude posts only the new comment, without an author", async () => {
-		const claudes = { ...comment("c2", "An answer"), author: "claude" };
+		const claudes = {
+			...comment("c2", "An answer"),
+			author: "claude" as const,
+		};
 		const page = openPage({
 			saved: {
 				[ENTRY_ID]: [
@@ -634,7 +630,10 @@ describe("replies, edits and deletes", () => {
 	});
 
 	test("editing a stored comment that carries an author posts the edit without the author, which the site would refuse", async () => {
-		const stored = { ...comment("c1", "Contradicts Table 3"), author: "owner" };
+		const stored = {
+			...comment("c1", "Contradicts Table 3"),
+			author: "owner" as const,
+		};
 		const page = openPage({
 			saved: { [ENTRY_ID]: [{ ...wholeThread("t1"), comments: [stored] }] },
 		});
@@ -745,7 +744,7 @@ describe("an answer the page isn't streaming", () => {
 	const question = comment("c1", "@Claude what is the loss?");
 	const claudes = {
 		...comment("c2", "The saved answer."),
-		author: "claude",
+		author: "claude" as const,
 	};
 	const asked = () => ({
 		[ENTRY_ID]: [wholeThread("t1", earlier, question)],
@@ -1004,10 +1003,10 @@ describe("a comment being written is not lost", () => {
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 		const page = openPage({
 			ids: [ENTRY_ID, OTHER_ID],
-			saved: {
+			saved: commentsOf({
 				[ENTRY_ID]: { id: "t1", comments: [] },
 				[OTHER_ID]: [wholeThread("t2", comment("c2", "Fine"))],
-			},
+			}),
 		});
 		expect(cardTexts(page.views[0] as CommentView)).toEqual([]);
 		expect(cardTexts(page.views[1] as CommentView)).toEqual(["Fine"]);

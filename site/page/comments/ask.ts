@@ -4,7 +4,6 @@ import { ASK_MESSAGES, openQuestion } from "../../../shared/owner-protocol.ts";
 import { actionButton } from "../buttons.ts";
 import { askClaude } from "../claude-ask.ts";
 import type { Ask, CommentStore } from "../comment-board.ts";
-import { usableThreads } from "../comments.ts";
 import { el, status } from "../dom.ts";
 import { loadOwnerState, reloadButton } from "../owner.ts";
 import type { AllComments, Thread } from "../types.ts";
@@ -15,7 +14,7 @@ const ANSWER_CHECK_MS = 3000;
 const MAX_FAILED_CHECKS = 50;
 
 function threadsIn(comments: AllComments): Thread[] {
-	return Object.values(comments).flatMap(usableThreads);
+	return Object.values(comments).flat();
 }
 
 type AsksNeeds = {

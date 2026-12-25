@@ -1,5 +1,6 @@
 import { isJsonObject } from "../../shared/narrow.ts";
 import { actionButton } from "./buttons.ts";
+import { commentsOf } from "./comments.ts";
 import { fetchJson } from "./data.ts";
 import { announce, hold, NOTICE_MS, release } from "./dom.ts";
 import {
@@ -9,7 +10,7 @@ import {
 	tagsOf,
 	takeawaysOf,
 } from "./state.ts";
-import type { AllComments, OwnerData } from "./types.ts";
+import type { OwnerData } from "./types.ts";
 
 export const OWNER_API = "../api/owner/";
 export const UNREACHABLE = "couldn't reach the site";
@@ -46,15 +47,10 @@ export async function loadOwnerState(): Promise<OwnerData | "refused" | null> {
 		!isJsonObject(json.takeaways)
 	)
 		return null;
-	// Prototype-free, so __proto__ is safe
-	const comments: AllComments = Object.create(null);
-	for (const entryId of Object.keys(json.comments)) {
-		comments[entryId] = json.comments[entryId];
-	}
 	return {
 		read: readStateOf(json.read),
 		tags: tagsOf(json.tags),
-		comments: comments,
+		comments: commentsOf(json.comments),
 		feedback: feedbackOf(json.feedback),
 		takeaways: takeawaysOf(json.takeaways),
 		standouts: standoutsOf(json.standouts),

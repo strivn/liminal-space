@@ -43,6 +43,24 @@ describe("reading the owner's state", () => {
 		expect(({} as Record<string, unknown>).id).toBeUndefined();
 	});
 
+	test("a saved thread the page can't show is left out as the state is read, with one warning for its entry", async () => {
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		const good = {
+			id: "t1",
+			field: null,
+			comments: [{ id: "c1", text: "Kept", created: "2026-11-17T01:00:00Z" }],
+		};
+		const noDate = { ...good, id: "t2", comments: [{ id: "c2", text: "?" }] };
+		vi.stubGlobal("fetch", async () =>
+			json(state({ "arxiv:1": [noDate, good, null], "arxiv:2": [good] })),
+		);
+		const loaded = await loadOwnerState();
+		expect(loaded).toMatchObject({
+			comments: { "arxiv:1": [good], "arxiv:2": [good] },
+		});
+		expect(warn).toHaveBeenCalledTimes(1);
+	});
+
 	test.each([
 		["no answer", () => Promise.reject(new Error("offline"))],
 		["a server error", async () => json({}, 500)],
