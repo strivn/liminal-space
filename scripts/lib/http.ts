@@ -5,7 +5,7 @@ import { fetchProblem } from "./fetch-problem.ts";
 import { FetchRefused, publicAddress } from "./public-address.ts";
 
 const MAX_REDIRECTS = 5;
-const SHARED_HEADERS = ["user-agent", "accept"];
+const SHARED_HEADERS = ["user-agent", "accept", "accept-encoding"];
 
 export type HttpAnswer = {
 	url: string;
@@ -17,7 +17,15 @@ export type HttpAnswer = {
 	text(): string;
 };
 
-type HttpFailure = { url: string; problem: string; error: unknown };
+export type HttpFailure = {
+	url: string;
+	finalUrl: string;
+	status: number | undefined; // set once an answer began
+	problem: string;
+	error: unknown;
+};
+
+export class BodyTooLarge extends Error {}
 
 type HttpOptions = {
 	method?: string;
@@ -143,6 +151,7 @@ export async function request(
 		init.body = options.body;
 	}
 	let address = url;
+	let status: number | undefined;
 	const agents: Agent[] = [];
 	try {
 		for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
@@ -162,18 +171,21 @@ export async function request(
 			const response = await fetch(address, hop);
 			const next = redirectTarget(response, address);
 			if (options.redirect === "manual" || next === null) {
+				status = response.status;
 				const bytes = await readBody(response, maxBytes);
 				if (bytes === null) {
 					return {
 						url: url,
+						finalUrl: address,
+						status: status,
 						problem: `sent more than ${maxBytes} bytes`,
-						error: new Error(`body over ${maxBytes} bytes`),
+						error: new BodyTooLarge(`body over ${maxBytes} bytes`),
 					};
 				}
 				return {
 					url: url,
 					finalUrl: address,
-					status: response.status,
+					status: status,
 					ok: response.ok,
 					headers: response.headers,
 					bytes: bytes,
@@ -203,6 +215,8 @@ export async function request(
 		}
 		return {
 			url: url,
+			finalUrl: address,
+			status: status,
 			problem: `was sent through more than ${MAX_REDIRECTS} redirects`,
 			error: new Error(`more than ${MAX_REDIRECTS} redirects`),
 		};
@@ -210,12 +224,16 @@ export async function request(
 		if (error instanceof FetchRefused) {
 			return {
 				url: url,
+				finalUrl: address,
+				status: status,
 				problem: `was refused: ${error.message}`,
 				error: error,
 			};
 		}
 		return {
 			url: url,
+			finalUrl: address,
+			status: status,
 			problem: fetchProblem(error, timeoutMs),
 			error: error,
 		};
