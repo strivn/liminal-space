@@ -1,6 +1,6 @@
 import type { IndexDay } from "../../shared/site-data-shape.ts";
 import type { MonthLoader } from "./data.ts";
-import { DAY_MONTH } from "./days.ts";
+import { addDays, DAY_MONTH, utcDay } from "./days.ts";
 import { el } from "./dom.ts";
 import type { PageModel } from "./page-model.ts";
 import type { Day, ReadState } from "./types.ts";
@@ -21,9 +21,7 @@ export function waitingPapers(
 	state: ReadState,
 	today: string,
 ): ShelfPaper[] {
-	const end = new Date(`${today}T00:00:00Z`);
-	end.setUTCDate(end.getUTCDate() - WAITING_DAYS);
-	const latest = end.toISOString().slice(0, 10);
+	const latest = addDays(today, -WAITING_DAYS);
 	const waiting = papers.filter(
 		(paper) => state[paper.id] === undefined && paper.date <= latest,
 	);
@@ -42,7 +40,7 @@ function shelfNode(
 		if (paper.title === null) continue;
 		const link = el("a", { href: `#${paper.id}` }, paper.title);
 		typeset(link);
-		const since = DAY_MONTH.format(new Date(`${paper.date}T00:00:00Z`));
+		const since = DAY_MONTH.format(utcDay(paper.date));
 		items.push(el("li", null, link, ` since ${since}`));
 	}
 	return el(

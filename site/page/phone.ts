@@ -509,7 +509,7 @@ function swipeUnder(entry: HTMLElement): HTMLElement {
 	const toggle = readToggleToPress(entry);
 	if (toggle === null) return under;
 	if (toggle.getAttribute("aria-pressed") === "true") {
-		label.append(iconSvg("unread"), "Unread");
+		label.append(iconSvg("mail"), "Unread");
 		return under;
 	}
 	const icon = toggle.querySelector("svg");

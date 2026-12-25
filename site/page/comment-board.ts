@@ -8,6 +8,7 @@ import {
 	openQuestion,
 	type ThreadPlace,
 } from "../../shared/owner-protocol.ts";
+import { railButton } from "./buttons.ts";
 import type { renderClaudeMarkdown } from "./claude-markdown.ts";
 import { createAsks } from "./comments/ask.ts";
 import { createCards } from "./comments/cards.ts";
@@ -31,7 +32,6 @@ import {
 	usableThreads,
 } from "./comments.ts";
 import { el, withdraw } from "./dom.ts";
-import { railButton } from "./icons.ts";
 import { type Sender, UNREACHABLE } from "./owner.ts";
 import { PHONE_QUERY } from "./phone.ts";
 import { createPanel } from "./sheet.ts";
@@ -557,7 +557,7 @@ export function createCommentBoard(
 			article: null,
 			draft: null,
 			cards: [],
-			addButton: railButton("comment-add", "comment", "Comment"),
+			addButton: railButton("comment-add", "message-square-plus", "Comment"),
 			countButton: el("button", {
 				type: "button",
 				class: "rail-button comment-count",

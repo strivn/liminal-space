@@ -1,6 +1,6 @@
 import type { SearchEntry } from "../../shared/site-data-shape.ts";
 import { venueOf } from "../../shared/venue.ts";
-import { entryWord } from "./days.ts";
+import { addDays, entryWord } from "./days.ts";
 import { el } from "./dom.ts";
 import { PHONE_QUERY } from "./phone.ts";
 import {
@@ -36,8 +36,6 @@ export type EntryMarks = {
 	tags: string[];
 	adHoc: boolean;
 } & EntryNotes;
-
-const DAY_MS = 86400000;
 
 export function startingSentence(today: string): Sentence {
 	return {
@@ -110,12 +108,8 @@ function matchesVenue(entry: SearchEntry, venue: string): boolean {
 
 function matchesTime(entry: SearchEntry, time: string, today: string): boolean {
 	if (time === "today") return entry.date === today;
-	if (time === "week") {
-		const first = new Date(Date.parse(`${today}T00:00:00Z`) - 6 * DAY_MS);
-		return (
-			entry.date >= first.toISOString().slice(0, 10) && entry.date <= today
-		);
-	}
+	if (time === "week")
+		return entry.date >= addDays(today, -6) && entry.date <= today;
 	if (time.startsWith("m:")) return entry.date.startsWith(time.slice(2));
 	return time === "any";
 }

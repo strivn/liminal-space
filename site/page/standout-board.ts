@@ -1,6 +1,6 @@
+import { railToggles } from "./buttons.ts";
 import { jakartaToday } from "./days.ts";
 import { withdraw } from "./dom.ts";
-import { railToggles } from "./icons.ts";
 import { type Sender, sendOrRollBack, UNREACHABLE } from "./owner.ts";
 import { SELECTED_TEXT } from "./selected.ts";
 import { takeSiteState } from "./state.ts";
@@ -134,7 +134,7 @@ export function createStandoutBoard(
 		const group = railToggles(
 			[
 				{
-					icon: "shaped",
+					icon: "compass",
 					name: SELECTED_TEXT.mark,
 					pressed: () => marks[entry.id]?.date != null,
 					press: () => press(entry.id),

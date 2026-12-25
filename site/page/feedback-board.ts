@@ -4,8 +4,9 @@ import type {
 	FeedbackChoice,
 	FeedbackMark,
 } from "../../shared/owner-protocol.ts";
+import { railToggles } from "./buttons.ts";
 import { jakartaToday } from "./days.ts";
-import { railToggles } from "./icons.ts";
+import type { IconName } from "./icons.ts";
 import { type Sender, sendOrRollBack } from "./owner.ts";
 import { takeSiteState } from "./state.ts";
 import type { Entry, FeedbackMarks } from "./types.ts";
@@ -15,9 +16,13 @@ export type FeedbackBoard = {
 	replace: (fresh: FeedbackMarks) => void;
 };
 
-const FEEDBACK_TOGGLES: { mark: FeedbackChoice; name: string }[] = [
-	{ mark: "like", name: "Like" },
-	{ mark: "dislike", name: "Dislike" },
+const FEEDBACK_TOGGLES: {
+	mark: FeedbackChoice;
+	icon: IconName;
+	name: string;
+}[] = [
+	{ mark: "like", icon: "heart", name: "Like" },
+	{ mark: "dislike", icon: "thumbs-down", name: "Dislike" },
 ];
 
 // Copies marks without a prototype
@@ -95,7 +100,7 @@ export function createFeedbackBoard(
 
 	function toggles(entry: Entry) {
 		const feedbackToggles = FEEDBACK_TOGGLES.map((toggle) => ({
-			icon: toggle.mark,
+			icon: toggle.icon,
 			name: toggle.name,
 			pressed: () => {
 				const current = marks[entry.id];

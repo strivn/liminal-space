@@ -1,8 +1,10 @@
 // Contents sidebar and its links
+
+import { withIcon } from "./buttons.ts";
 import { readingLine } from "./comments.ts";
 import { dayLabel, itemCount, shortDayLabel } from "./days.ts";
 import { byId, el, targetElement } from "./dom.ts";
-import { iconSvg, menuIcon, withIcon } from "./icons.ts";
+import { iconSvg } from "./icons.ts";
 import { hrefId, type OlderDay, olderDayEntries } from "./older-day.ts";
 import { type FeedView, feedViewOf, isEntryAddress } from "./selected.ts";
 import { contentsGroups } from "./text.ts";
@@ -30,7 +32,7 @@ function contentsItem(entry: Entry) {
 					"aria-label": "Ad hoc",
 					title: "Ad hoc",
 				},
-				iconSvg("adhoc"),
+				iconSvg("square-kanban-plus"),
 			),
 		);
 	return item;
@@ -148,7 +150,7 @@ export function renderContents(
 			"summary",
 			{ class: "contents__summary" },
 			// Phone shows only the icon
-			menuIcon("contents__icon"),
+			iconSvg("menu", "contents__icon"),
 			el("span", { class: "contents__name" }, "Contents"),
 			// Phones can hide the count
 			el("span", { class: "contents__count" }),

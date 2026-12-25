@@ -54,7 +54,7 @@ export function createSelection(needs: SelectionNeeds): {
 				"data-key": "C",
 				click: commentOnSelection,
 			},
-			iconSvg("comment"),
+			iconSvg("message-square-plus"),
 			"Comment",
 		),
 	);

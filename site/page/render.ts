@@ -9,6 +9,7 @@ import {
 	type SiteIndex,
 } from "../../shared/site-data-shape.ts";
 import { isDay } from "../../shared/text.ts";
+import { actionButton } from "./buttons.ts";
 import { checkDigests } from "./check.ts";
 import { createCommentBoard } from "./comment-board.ts";
 import { countDays, renderContents, trackCurrent } from "./contents.ts";
@@ -25,7 +26,6 @@ import {
 } from "./data.ts";
 import { dayLabel, headerDay, jakartaToday, mergeDays } from "./days.ts";
 import {
-	actionButton,
 	announce,
 	byId,
 	el,
@@ -38,7 +38,7 @@ import { type EntryControls, renderEntry, type Typesetting } from "./entry.ts";
 import { createFeedFilter } from "./feed-filter.ts";
 import { createFeedbackBoard } from "./feedback-board.ts";
 import { drawHeatmap, drawHeatStrip, hideCaptionOnEscape } from "./heatmap.ts";
-import { refreshIcon } from "./icons.ts";
+import { iconSvg } from "./icons.ts";
 import { createMonths, skippedWarning } from "./months.ts";
 import { holdNewDay, loadNewDayOnReturn, newestDayOf } from "./new-day.ts";
 import {
@@ -177,7 +177,7 @@ function startRefresh(): (action: () => void) => void {
 	const button = document.querySelector<HTMLElement>(".phone-bar__refresh");
 	if (button === null) throw new Error("index.html has no Refresh button");
 	let action = reloadPage;
-	button.append(refreshIcon());
+	button.append(iconSvg("refresh-cw"));
 	button.addEventListener("click", () => action());
 	return (next) => {
 		action = next;

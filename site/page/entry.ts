@@ -9,18 +9,13 @@ import SOURCE_ICONS from "../icons/index.json" with { type: "json" };
 import PREPRINT_ICONS from "../icons/preprint-servers.json" with {
 	type: "json",
 };
+import { railButton, railToggles, showRailIcon } from "./buttons.ts";
 import type { CommentBoard, CommentView } from "./comment-board.ts";
 import { isOwnerPage, siteFile } from "./data.ts";
-import { LONG_DATE } from "./days.ts";
+import { LONG_DATE, utcDay } from "./days.ts";
 import { announce, el } from "./dom.ts";
 import type { FeedbackBoard } from "./feedback-board.ts";
-import {
-	conferenceIcon,
-	type RailIcon,
-	railButton,
-	railToggles,
-	showRailIcon,
-} from "./icons.ts";
+import { type IconName, iconSvg } from "./icons.ts";
 import { openAlexLines } from "./openalex-lines.ts";
 import { OWNER_API } from "./owner.ts";
 import type { StandoutBoard } from "./standout-board.ts";
@@ -46,9 +41,9 @@ function readToggles(
 	views: (() => void)[],
 ) {
 	if (entry.type !== "paper") return null;
-	const choices: { depth: Depth; text: string; icon: RailIcon }[] = [
-		{ depth: "abstract", text: "Abstract", icon: "abstract" },
-		{ depth: "paper", text: "Paper", icon: "paper" },
+	const choices: { depth: Depth; text: string; icon: IconName }[] = [
+		{ depth: "abstract", text: "Abstract", icon: "letter-text" },
+		{ depth: "paper", text: "Paper", icon: "newspaper" },
 	];
 	const toggles = choices.map((choice) => ({
 		icon: choice.icon,
@@ -301,7 +296,7 @@ function titleLine(entry: Entry, links: ReturnType<typeof titleLinksOf>) {
 				"entry__conference",
 				publishedPage,
 				"Published version",
-				conferenceIcon(),
+				iconSvg("presentation"),
 			),
 		preprint !== null &&
 			preprint.page !== href &&
@@ -366,7 +361,7 @@ export function renderEntry(
 			el(
 				"p",
 				{ class: "entry__date" },
-				LONG_DATE.format(new Date(`${entry.published}T00:00:00Z`)),
+				LONG_DATE.format(utcDay(entry.published)),
 			),
 		publishedHeader === null && acceptedLine(entry),
 		entry.journal_ref
@@ -402,7 +397,7 @@ export function renderEntry(
 }
 
 // New tab, with noopener
-function chatLink(href: string, icon: RailIcon, name: string) {
+function chatLink(href: string, icon: IconName, name: string) {
 	const link = el("a", {
 		class: "rail-button discuss",
 		href: href,
@@ -425,7 +420,7 @@ function entryRail(
 		window.clearTimeout(copiedTimer);
 		navigator.clipboard.writeText(referenceText(entry)).then(
 			() => {
-				showRailIcon(copy, "copied", "Copied");
+				showRailIcon(copy, "check", "Copied");
 				announce("Copied", "quiet", COPIED_MS);
 				window.clearTimeout(copiedTimer);
 				copiedTimer = window.setTimeout(() => {
@@ -433,7 +428,7 @@ function entryRail(
 				}, COPIED_MS);
 			},
 			() => {
-				showRailIcon(copy, "copyFailed", "Copy failed");
+				showRailIcon(copy, "x", "Copy failed");
 				announce("Copy failed", "quiet", COPIED_MS);
 			},
 		);
@@ -469,8 +464,8 @@ function entryRail(
 			el(
 				"div",
 				{ class: "entry__rail-group" },
-				chatLink(discussLink(entry), "discuss", "Discuss"),
-				chatLink(talkLink(entry), "talk", "Talk about it"),
+				chatLink(discussLink(entry), "messages-square", "Discuss"),
+				chatLink(talkLink(entry), "audio-lines", "Talk about it"),
 				controls.takeawayBoard.button(entry),
 			),
 			controls.tagBoard.toggles(entry),
