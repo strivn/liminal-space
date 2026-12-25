@@ -1,16 +1,11 @@
 // Record each paper's Figure 1
-import { existsSync } from "node:fs";
 import { setTimeout as pause } from "node:timers/promises";
 import { decodeHTML, decodeHTMLAttribute } from "entities";
 import { isArxivId, normalizeId } from "../../../shared/arxiv-id.ts";
 import { FIELD_CAPS } from "../../../shared/entry-checks.ts";
-import { isJsonObject, type JsonObject } from "../../../shared/narrow.ts";
+import type { JsonObject } from "../../../shared/narrow.ts";
 import { cutAtWord } from "../../../shared/text.ts";
-import {
-	type ParsedLine,
-	readDigests,
-	writeChangedLines,
-} from "../../digests/digests-file.ts";
+import { openDigests, type PlacedEntry } from "../../digests/digests-file.ts";
 import { type Fail, failer } from "../../lib/cli.ts";
 import CONSTANTS from "../../lib/constants.json" with { type: "json" };
 import { attribute, type Tag, tagsNamed } from "../../lib/html.ts";
@@ -293,24 +288,17 @@ function report(id: string, message: string) {
 	console.error(`figure.ts: ${id}: ${message}`);
 }
 
-function paperEntries(digests: ParsedLine[], id: string) {
-	const matches: { index: number; entry: JsonObject }[] = [];
-	for (const item of digests) {
-		if (!isJsonObject(item.digest) || !Array.isArray(item.digest.entries)) {
-			continue;
-		}
-		const entries: unknown[] = item.digest.entries;
-		for (const entry of entries) {
-			if (
-				isJsonObject(entry) &&
-				entry.type === "paper" &&
-				entry.id === `arxiv:${id}`
-			) {
-				matches.push({ index: item.index, entry: entry });
-			}
-		}
-	}
-	return matches;
+function openForFigures(file: string) {
+	return openDigests(file, fail, {
+		unreadable: (line) => `line ${line} of ${file} doesn't load`,
+		notWritten: (path, code) => `couldn't write ${path}: ${code}`,
+	});
+}
+
+function paperEntries(entries: PlacedEntry[], id: string) {
+	return entries.filter(
+		({ entry }) => entry.type === "paper" && entry.id === `arxiv:${id}`,
+	);
 }
 
 const FIGURE_SITE = "https://arxiv.org/html/";
@@ -431,9 +419,6 @@ async function main(args: string[]) {
 		process.exit(1);
 	}
 	const delayMs = delayFromEnvironment();
-	if (!existsSync(file)) {
-		fail(`${file} doesn't exist`);
-	}
 
 	const ids: string[] = [];
 	for (const raw of args.slice(1)) {
@@ -467,16 +452,14 @@ async function main(args: string[]) {
 function papersToFetch(file: string, ids: string[]) {
 	let failed = false;
 	const wanted: string[] = [];
-	const before = readDigests(file, (line) =>
-		fail(`line ${line} of ${file} doesn't load`),
-	);
+	const before = openForFigures(file);
 	for (const id of ids) {
 		if (!isArxivId(id)) {
 			report(id || '""', "not an arXiv id");
 			failed = true;
 			continue;
 		}
-		const papers = paperEntries(before.digests, id);
+		const papers = paperEntries(before.entries, id);
 		if (papers.length === 0) {
 			report(id, `no paper entry for ${id}`);
 			failed = true;
@@ -511,13 +494,11 @@ async function fetchFigures(ids: string[], delayMs: number) {
 
 function addFigures(file: string, figures: Map<string, Figure>) {
 	// Reread: others may have appended
-	const current = readDigests(file, (line) =>
-		fail(`line ${line} of ${file} doesn't load`),
-	);
+	const current = openForFigures(file);
 	const changedLines = new Set<number>();
 	let added = 0;
 	for (const id of figures.keys()) {
-		for (const paper of paperEntries(current.digests, id)) {
+		for (const paper of paperEntries(current.entries, id)) {
 			if (!hasFigure(paper.entry)) {
 				paper.entry.figure = figures.get(id);
 				changedLines.add(paper.index);
@@ -527,11 +508,7 @@ function addFigures(file: string, figures: Map<string, Figure>) {
 	}
 
 	// Other lines keep exact bytes
-	if (changedLines.size > 0) {
-		writeChangedLines(file, current, changedLines, (real, code) =>
-			fail(`couldn't write ${real}: ${code}`),
-		);
-	}
+	current.save(changedLines);
 	return added;
 }
 

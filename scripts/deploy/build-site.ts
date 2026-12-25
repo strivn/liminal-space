@@ -12,7 +12,7 @@ import {
 } from "node:fs";
 import { basename, dirname, join, posix, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { readLines, UnloadedLine } from "../../shared/digest-lines.ts";
+import { UnloadedLine } from "../../shared/digest-lines.ts";
 import { FIELD_CAPS } from "../../shared/entry-checks.ts";
 import { digestMarkdown } from "../../shared/entry-markdown.ts";
 import { LAB_FIGURE_ADDRESSES } from "../../shared/lab-figures.ts";
@@ -47,6 +47,7 @@ import {
 	STUDY_FOLDER,
 } from "../../shared/site-data-shape.ts";
 import { hasText, isDay } from "../../shared/text.ts";
+import { loadedLines } from "../digests/digests-file.ts";
 import { standoutsPath } from "../lib/standouts.ts";
 
 const SITE_FOLDER =
@@ -239,25 +240,10 @@ export function siteData(text: string): {
 } {
 	const monthLines = new Map<string, MonthLine[]>();
 	const days = new Map<string, IndexDay>();
-	for (const line of readLines(text)) {
-		if (line.problem !== undefined) {
-			throw new UnloadedLine(line.number, line.problem);
+	for (const { number, date, entries } of loadedLines(text)) {
+		if (!isDay(date)) {
+			throw new UnloadedLine(number, "doesn't load (date must be YYYY-MM-DD)");
 		}
-		const digest = line.digest;
-		if (!isJsonObject(digest) || !Array.isArray(digest.entries)) {
-			throw new UnloadedLine(
-				line.number,
-				"doesn't load (entries must be a list)",
-			);
-		}
-		if (!isDay(digest.date)) {
-			throw new UnloadedLine(
-				line.number,
-				"doesn't load (date must be YYYY-MM-DD)",
-			);
-		}
-		const date = digest.date;
-		const entries: unknown[] = digest.entries;
 		const month = date.slice(0, 7);
 		let lines = monthLines.get(month);
 		if (lines === undefined) {

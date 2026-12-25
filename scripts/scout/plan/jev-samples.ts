@@ -1,6 +1,6 @@
 import { normalizeId } from "../../../shared/arxiv-id.ts";
 import { readLines } from "../../../shared/digest-lines.ts";
-import { isJsonObject } from "../../../shared/narrow.ts";
+import { entriesIn } from "../../digests/digests-file.ts";
 import { daysBefore } from "../../lib/run-date.ts";
 import type { Pool, PoolRecord } from "./pool.ts";
 import { topicWeights } from "./pool.ts";
@@ -124,23 +124,14 @@ export function samplesPart(
 
 export function todaysPicks(digests: string, today: string): Set<string> {
 	const picked = new Set<string>();
-	for (const line of readLines(digests)) {
-		const digest = line.digest;
-		if (!isJsonObject(digest) || digest.date !== today) {
+	for (const { date, entry } of entriesIn(readLines(digests))) {
+		if (date !== today || typeof entry.id !== "string") {
 			continue;
 		}
-		if (!Array.isArray(digest.entries)) {
-			continue;
-		}
-		for (const entry of digest.entries) {
-			if (!isJsonObject(entry) || typeof entry.id !== "string") {
-				continue;
-			}
-			if (entry.id.startsWith("doi:") || entry.id.startsWith("url:")) {
-				picked.add(entry.id);
-			} else {
-				picked.add(normalizeId(entry.id));
-			}
+		if (entry.id.startsWith("doi:") || entry.id.startsWith("url:")) {
+			picked.add(entry.id);
+		} else {
+			picked.add(normalizeId(entry.id));
 		}
 	}
 	return picked;

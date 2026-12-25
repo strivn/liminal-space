@@ -6,9 +6,9 @@ import {
 	isLabFigure,
 	LAB_FIGURE_ADDRESSES,
 } from "../../../shared/lab-figures.ts";
-import { isJsonObject, type JsonObject } from "../../../shared/narrow.ts";
+import type { JsonObject } from "../../../shared/narrow.ts";
 import { cutAtWord } from "../../../shared/text.ts";
-import { readDigests, writeChangedLines } from "../../digests/digests-file.ts";
+import { openDigests } from "../../digests/digests-file.ts";
 import { type Fail, failer } from "../../lib/cli.ts";
 import { attribute, htmlToText, type Tag, tagsNamed } from "../../lib/html.ts";
 import { request } from "../../lib/http.ts";
@@ -167,22 +167,14 @@ export function listImages(html: string, pageUrl: string): FigureCandidate[] {
 }
 
 function findPost(file: string, url: string) {
-	const read = readDigests(file, (line, problem) =>
-		fail(`line ${line} of ${file} ${problem}`),
+	const digests = openDigests(file, fail);
+	const found = digests.entries.find(
+		({ entry }) => entry.url === url && POST_TYPES.includes(entry.type),
 	);
-	for (const { index, digest } of read.digests) {
-		if (!isJsonObject(digest) || !Array.isArray(digest.entries)) continue;
-		for (const entry of digest.entries) {
-			if (
-				isJsonObject(entry) &&
-				entry.url === url &&
-				POST_TYPES.includes(entry.type)
-			) {
-				return { read: read, index: index, entry: entry };
-			}
-		}
+	if (found === undefined) {
+		fail(`${file} has no news, article or report with the url ${url}`);
 	}
-	return fail(`${file} has no news, article or report with the url ${url}`);
+	return { digests: digests, index: found.index, entry: found.entry };
 }
 
 function fetchAddress(url: string) {
@@ -219,7 +211,6 @@ function printCandidates(candidates: FigureCandidate[]) {
 }
 
 function writeFigure(
-	file: string,
 	found: ReturnType<typeof findPost>,
 	candidate: FigureCandidate,
 ) {
@@ -229,9 +220,7 @@ function writeFigure(
 		figure.caption = cutAtWord(candidate.caption, FIELD_CAPS.caption);
 	}
 	found.entry.figure = figure;
-	writeChangedLines(file, found.read, new Set([found.index]), (path, code) =>
-		fail(`${path} not written: ${code ?? "unknown error"}`),
-	);
+	found.digests.save(new Set([found.index]));
 }
 
 async function main(args: string[]) {
@@ -271,7 +260,7 @@ async function main(args: string[]) {
 			`image ${pick} (${candidate.src}) is not from the lab's image addresses; the line is left as it was`,
 		);
 	}
-	writeFigure(file, found, candidate);
+	writeFigure(found, candidate);
 	console.log(`figure ${pick} written for ${url}`);
 }
 
