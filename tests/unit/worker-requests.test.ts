@@ -7,40 +7,30 @@ import {
 	startAccess,
 	workerEnv,
 } from "../fixtures/worker-in-node.ts";
+import type { RequestLog } from "../support/cloud.ts";
+import { countedDb } from "../support/counted-db.ts";
 import { workerModule } from "../support/owner-worker.ts";
+import { newLog } from "../support/request-log.ts";
 
-type Log = {
-	method: string;
-	path: string;
-	status: number;
-	reason?: string;
-	queries: number;
-	rowsRead: number;
-	rowsWritten: number;
-};
 type RequestsModule = {
 	enqueue(
 		db: unknown,
 		kind: "papers",
 		payload: { papers: string[] },
-		count: () => void,
 	): Promise<{ id: string }>;
-	queued(
-		db: unknown,
-		count: () => void,
-	): Promise<{ requests: { id: string }[] }>;
+	queued(db: unknown): Promise<{ requests: { id: string }[] }>;
 	retryAdds(cron: string, env: unknown): Promise<void>;
 	answerQueued(
 		request: Request,
 		env: unknown,
 		ctx: unknown,
-		log: Log,
+		log: RequestLog,
 	): Promise<Response>;
 	answerRequestUpdate(
 		request: Request,
 		env: unknown,
 		ctx: unknown,
-		log: Log,
+		log: RequestLog,
 	): Promise<Response>;
 };
 
@@ -61,17 +51,6 @@ function site() {
 	return { sqlite: sqlite, env: workerEnv(access, sqlite) };
 }
 
-function emptyLog(): Log {
-	return {
-		method: "GET",
-		path: "/liminal-space/api/sync/requests",
-		status: 0,
-		queries: 0,
-		rowsRead: 0,
-		rowsWritten: 0,
-	};
-}
-
 function insert(
 	sqlite: DatabaseSync,
 	id: string,
@@ -86,7 +65,7 @@ function insert(
 }
 
 async function report(env: unknown, body: unknown) {
-	const log = emptyLog();
+	const log = newLog("GET", "/liminal-space/api/sync/requests");
 	const answer = await requests.answerRequestUpdate(
 		new Request("https://ivan.wiryadi.com/liminal-space/api/sync/requests", {
 			method: "POST",
@@ -110,7 +89,7 @@ test("the list add.yml reads holds the queued and running requests, oldest first
 		new Request("https://ivan.wiryadi.com/liminal-space/api/sync/requests"),
 		env,
 		{},
-		emptyLog(),
+		newLog("GET", "/liminal-space/api/sync/requests"),
 	);
 	const listed: { requests: { id: string }[] } = await answer.json();
 	assert.deepEqual(
@@ -203,7 +182,7 @@ test("the queued-requests and request-update routes answer with Cache-Control: n
 		new Request("https://ivan.wiryadi.com/liminal-space/api/sync/requests"),
 		env,
 		{},
-		emptyLog(),
+		newLog("GET", "/liminal-space/api/sync/requests"),
 	);
 	assert.equal(queuedAnswer.headers.get("Cache-Control"), "no-store");
 
@@ -214,7 +193,7 @@ test("the queued-requests and request-update routes answer with Cache-Control: n
 		}),
 		env,
 		{},
-		emptyLog(),
+		newLog("GET", "/liminal-space/api/sync/requests"),
 	);
 	assert.equal(updateAnswer.headers.get("Cache-Control"), "no-store");
 });
@@ -227,7 +206,7 @@ test("a finished add request stays finished when it is marked running again", as
 	assert.equal(answer.status, 404);
 	const row = sqlite.prepare("SELECT status FROM add_requests").get();
 	assert.equal(row?.status, "done");
-	const listed = await requests.queued(env.DB, () => {});
+	const listed = await requests.queued(countedDb(env.DB));
 	assert.deepEqual(listed.requests, []);
 });
 
@@ -244,12 +223,9 @@ test("finished add requests older than 30 days are deleted when a new one is que
 	finish("old-failed", "failed", 40);
 	finish("recent-done", "done", 29);
 	insert(sqlite, "old-queued", "queued", "2026-01-01T00:00:00.000Z");
-	const added = await requests.enqueue(
-		env.DB,
-		"papers",
-		{ papers: ["2507.11473"] },
-		() => {},
-	);
+	const added = await requests.enqueue(countedDb(env.DB), "papers", {
+		papers: ["2507.11473"],
+	});
 	const ids = sqlite
 		.prepare("SELECT id FROM add_requests ORDER BY id")
 		.all()

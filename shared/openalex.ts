@@ -1,4 +1,5 @@
 import { isJsonObject } from "./narrow.ts";
+import { type Check, problemsIn } from "./problems.ts";
 
 export type EntryOpenAlex = {
 	topics: OpenAlexTopic[];
@@ -16,58 +17,48 @@ function isText(value: unknown) {
 	);
 }
 
-function topicProblems(topic: unknown) {
+function topicCheck(topic: unknown): Check {
 	if (!isJsonObject(topic)) {
-		return ["openalex.topics must hold a name, a field and a score"];
+		return "openalex.topics must hold a name, a field and a score";
 	}
-	const problems = [];
-	for (const key of ["name", "field"]) {
-		if (!isText(topic[key])) {
-			problems.push(
+	const { score } = topic;
+	return [
+		["name", "field"].map(
+			(key) =>
+				!isText(topic[key]) &&
 				`openalex.topics ${key} must be text of up to ${OPENALEX_CAPS.text} characters`,
-			);
-		}
+		),
+		!(typeof score === "number" && score >= 0 && score <= 1) &&
+			"openalex.topics score must be a number from 0 to 1",
+	];
+}
+
+function topicsCheck(topics: unknown): Check {
+	const { topics: cap } = OPENALEX_CAPS;
+	if (!Array.isArray(topics) || topics.length === 0 || topics.length > cap) {
+		return `openalex.topics must hold 1 to ${cap} topics`;
 	}
-	if (
-		typeof topic.score !== "number" ||
-		!(topic.score >= 0 && topic.score <= 1)
-	) {
-		problems.push("openalex.topics score must be a number from 0 to 1");
+	return topics.map(topicCheck);
+}
+
+function keywordsCheck(keywords: unknown): Check {
+	const { keywords: cap, text } = OPENALEX_CAPS;
+	if (!Array.isArray(keywords) || keywords.length > cap) {
+		return `openalex.keywords must be a list of up to ${cap} keywords`;
 	}
-	return problems;
+	return (
+		!keywords.every(isText) &&
+		`openalex.keywords must be text of up to ${text} characters`
+	);
 }
 
 export function openalexProblems(value: unknown): string[] {
 	if (!isJsonObject(value)) {
 		return ["openalex must hold topics and keywords"];
 	}
-	const problems = [];
-	if (
-		!Array.isArray(value.topics) ||
-		value.topics.length === 0 ||
-		value.topics.length > OPENALEX_CAPS.topics
-	) {
-		problems.push(
-			`openalex.topics must hold 1 to ${OPENALEX_CAPS.topics} topics`,
-		);
-	} else {
-		for (const topic of value.topics) {
-			for (const problem of topicProblems(topic)) {
-				problems.push(problem);
-			}
-		}
-	}
-	if (
-		!Array.isArray(value.keywords) ||
-		value.keywords.length > OPENALEX_CAPS.keywords
-	) {
-		problems.push(
-			`openalex.keywords must be a list of up to ${OPENALEX_CAPS.keywords} keywords`,
-		);
-	} else if (!value.keywords.every(isText)) {
-		problems.push(
-			`openalex.keywords must be text of up to ${OPENALEX_CAPS.text} characters`,
-		);
-	}
+	const problems = problemsIn([
+		topicsCheck(value.topics),
+		keywordsCheck(value.keywords),
+	]);
 	return [...new Set(problems)];
 }

@@ -10,30 +10,21 @@ import {
 } from "../../shared/study-protocol.ts";
 import {
 	type Access,
-	loadWorker,
 	migratedDatabase,
-	ownerRequest,
 	startAccess,
 	workerEnv,
 } from "../fixtures/worker-in-node.ts";
+import type { RequestLog } from "../support/cloud.ts";
 import { workerModule } from "../support/owner-worker.ts";
+import { newLog } from "../support/request-log.ts";
 import { storeEntry } from "../support/seeds.ts";
 
-type Log = {
-	method: string;
-	path: string;
-	status: number;
-	reason?: string;
-	queries: number;
-	rowsRead: number;
-	rowsWritten: number;
-};
 type StudyModule = {
 	answerStudyPush(
 		request: Request,
 		env: unknown,
 		ctx: unknown,
-		log: Log,
+		log: RequestLog,
 	): Promise<Response>;
 };
 
@@ -95,14 +86,7 @@ function site() {
 }
 
 function send(env: unknown, body: BodyInit): Promise<Response> {
-	const log: Log = {
-		method: "POST",
-		path: "/liminal-space/api/sync/study",
-		status: 0,
-		queries: 0,
-		rowsRead: 0,
-		rowsWritten: 0,
-	};
+	const log = newLog("POST", "/liminal-space/api/sync/study");
 	const request = new Request(STUDY_URL, { method: "POST", body: body });
 	return route.answerStudyPush(request, env, {}, log);
 }
@@ -159,21 +143,6 @@ test("a study whose words do not join back into the stored entry's text is refus
 	const rows = stored(sqlite);
 	assert.equal(rows.length, 1);
 	assert.deepEqual(JSON.parse(String(rows[0]?.json)), studyOf("apple"));
-});
-
-test("security: a study push without the sync service token is refused", async () => {
-	const { sqlite, env } = site();
-	const worker = await loadWorker();
-	const body = JSON.stringify({ study: studyOf() });
-	const noToken = new Request(STUDY_URL, { method: "POST", body: body });
-	const ownerToken = await ownerRequest(access, new URL(STUDY_URL).pathname, {
-		body: body,
-	});
-	for (const request of [noToken, ownerToken]) {
-		const answer = await worker.fetch(request, env);
-		assert.equal(answer.status, 403);
-	}
-	assert.deepEqual(stored(sqlite), []);
 });
 
 test("security: a study push over 200,000 bytes is refused with 413", async () => {

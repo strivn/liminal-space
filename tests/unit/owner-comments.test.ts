@@ -7,11 +7,11 @@ import type {
 } from "../../shared/owner-protocol.ts";
 import { usableThreads } from "../../site/page/comments.ts";
 import { requestLogs } from "../support/cloud.ts";
+import { countedDb } from "../support/counted-db.ts";
 import { COMMENTS_PATH, postToSite } from "../support/owner.ts";
 import {
 	type BodyProblem,
 	emptyComments,
-	ignoreCost,
 	type OwnerWorker,
 	startOwnerWorker,
 	startWorkerBefore,
@@ -63,11 +63,11 @@ async function save(body: {
 		delete: body.delete || [],
 		highlight: body.highlight,
 	});
-	await worker.owner.saveComments(worker.db, change, ignoreCost);
+	await worker.owner.saveComments(countedDb(worker.db), change);
 }
 
 async function threadsOf(entryId: string): Promise<SiteThread[]> {
-	const state = await worker.owner.readState(worker.db, ignoreCost);
+	const state = await worker.owner.readState(countedDb(worker.db));
 	return state.comments[entryId] || [];
 }
 
@@ -94,7 +94,7 @@ describe("highlights", () => {
 
 	test("a highlighted thread with no comments reads the same on the owner's page and through the connector", async () => {
 		await save({ thread: passageThread("t1"), highlight: true });
-		const notes = await worker.owner.notesFor(worker.db, [ENTRY], ignoreCost);
+		const notes = await worker.owner.notesFor(countedDb(worker.db), [ENTRY]);
 		assert.deepEqual(notes.get(ENTRY)?.threads, await threadsOf(ENTRY));
 		assert.deepEqual(notes.get(ENTRY)?.threads, [
 			{ ...passageThread("t1"), highlight: true, comments: [] },
@@ -166,7 +166,7 @@ describe("highlights", () => {
 					.bind("t3-comment-1", "t3", "Contradicts Table 3", CREATED),
 			]);
 			await before.applyRest();
-			const state = await worker.owner.readState(db, ignoreCost);
+			const state = await worker.owner.readState(countedDb(db));
 			const threads = state.comments[ENTRY] || [];
 			assert.equal(threads.length, 1);
 			assert.equal(threads[0]?.id, "t3");
@@ -266,27 +266,26 @@ describe("threads", () => {
 			saveTags(
 				db: unknown,
 				change: { id: string; tag: string; on: boolean },
-				count: typeof ignoreCost,
 			): Promise<void>;
 		}>("owner/store.ts");
-		await store.saveTags(
-			worker.db,
-			{ id: ENTRY, tag: "learnFirst", on: true },
-			ignoreCost,
-		);
-		await store.saveTags(
-			worker.db,
-			{ id: ENTRY, tag: "toRead", on: true },
-			ignoreCost,
-		);
-		const state = await worker.owner.readState(worker.db, ignoreCost);
+		await store.saveTags(countedDb(worker.db), {
+			id: ENTRY,
+			tag: "learnFirst",
+			on: true,
+		});
+		await store.saveTags(countedDb(worker.db), {
+			id: ENTRY,
+			tag: "toRead",
+			on: true,
+		});
+		const state = await worker.owner.readState(countedDb(worker.db));
 		assert.deepEqual(state.tags[ENTRY], { toRead: true, learnFirst: true });
-		await store.saveTags(
-			worker.db,
-			{ id: ENTRY, tag: "toRead", on: false },
-			ignoreCost,
-		);
-		const after = await worker.owner.readState(worker.db, ignoreCost);
+		await store.saveTags(countedDb(worker.db), {
+			id: ENTRY,
+			tag: "toRead",
+			on: false,
+		});
+		const after = await worker.owner.readState(countedDb(worker.db));
 		assert.deepEqual(after.tags[ENTRY], { learnFirst: true });
 	});
 
@@ -295,21 +294,20 @@ describe("threads", () => {
 			saveRead(
 				db: unknown,
 				change: { id: string; depth: string; date: string },
-				count: typeof ignoreCost,
 			): Promise<void>;
 		}>("owner/store.ts");
 		try {
-			await store.saveRead(
-				worker.db,
-				{ id: ENTRY, depth: "abstract", date: "2026-11-05" },
-				ignoreCost,
-			);
-			await store.saveRead(
-				worker.db,
-				{ id: ENTRY, depth: "paper", date: "2026-11-06" },
-				ignoreCost,
-			);
-			const state = await worker.owner.readState(worker.db, ignoreCost);
+			await store.saveRead(countedDb(worker.db), {
+				id: ENTRY,
+				depth: "abstract",
+				date: "2026-11-05",
+			});
+			await store.saveRead(countedDb(worker.db), {
+				id: ENTRY,
+				depth: "paper",
+				date: "2026-11-06",
+			});
+			const state = await worker.owner.readState(countedDb(worker.db));
 			assert.deepEqual(state.read[ENTRY], {
 				depth: "paper",
 				date: "2026-11-06",

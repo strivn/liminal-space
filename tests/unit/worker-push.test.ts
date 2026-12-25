@@ -9,7 +9,10 @@ import {
 	startAccess,
 	workerEnv,
 } from "../fixtures/worker-in-node.ts";
+import type { RequestLog } from "../support/cloud.ts";
+import { countedDb, noCost } from "../support/counted-db.ts";
 import { workerModule } from "../support/owner-worker.ts";
+import { newLog } from "../support/request-log.ts";
 import { storeEntry } from "../support/seeds.ts";
 
 type Result =
@@ -17,27 +20,16 @@ type Result =
 	| { id: string; outcome: "filled"; fields: string[] }
 	| { id: string | null; outcome: "refused"; problems: string[] };
 type Item = { date: string; entry: JsonObject };
-type Cost = { rowsRead: number; rowsWritten: number };
-type Log = {
-	method: string;
-	path: string;
-	status: number;
-	reason?: string;
-	queries: number;
-	rowsRead: number;
-	rowsWritten: number;
-};
 type PushModule = {
 	push(
 		db: unknown,
 		items: Item[],
-		count: (cost: Cost) => void,
 	): Promise<{ results: Result[]; fillsLeftOut: number }>;
 	answerPush(
 		request: Request,
 		env: unknown,
 		ctx: unknown,
-		log: Log,
+		log: RequestLog,
 	): Promise<Response>;
 };
 
@@ -74,19 +66,14 @@ function item(entry: JsonObject, date = "2026-10-20"): Item {
 function site() {
 	const sqlite = migratedDatabase();
 	const env = workerEnv(access, sqlite);
-	let written = 0;
-	let statements = 0;
+	const cost = noCost();
 	return {
 		sqlite: sqlite,
 		db: env.DB,
 		env: env,
-		push: (items: Item[]) =>
-			pushing.push(env.DB, items, (cost) => {
-				statements += 1;
-				written += cost.rowsWritten;
-			}),
-		written: () => written,
-		statements: () => statements,
+		push: (items: Item[]) => pushing.push(countedDb(env.DB, cost), items),
+		written: () => cost.rowsWritten,
+		statements: () => cost.queries,
 	};
 }
 
@@ -259,14 +246,7 @@ test("a push of 24 new entries runs within 50 database statements", async () => 
 });
 
 async function posted(env: unknown, body: BodyInit, chunked = false) {
-	const log: Log = {
-		method: "POST",
-		path: "/liminal-space/api/sync/push",
-		status: 0,
-		queries: 0,
-		rowsRead: 0,
-		rowsWritten: 0,
-	};
+	const log = newLog("POST", "/liminal-space/api/sync/push");
 	const init: RequestInit & { duplex?: "half" } = {
 		method: "POST",
 		body: body,

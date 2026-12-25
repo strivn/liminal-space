@@ -9,15 +9,15 @@ import {
 	type RequestUpdate,
 } from "../../shared/connector-protocol.ts";
 import { isJsonObject } from "../../shared/narrow.ts";
-import { counter, countOne, type QueryCost, runBatch } from "./d1.ts";
-import type { Env, RequestLog } from "./env.ts";
+import { countedDb, type Db } from "./d1.ts";
+import type { Env } from "./env.ts";
 import {
 	BodyProblem,
+	changeRoute,
 	json,
-	readJson,
+	readRoute,
 	refuse,
-	refuseBody,
-	tryAgain,
+	withMessage,
 } from "./respond.ts";
 import { dispatchWorkflow } from "./schedule.ts";
 
@@ -106,10 +106,9 @@ function parsedColumn(value: unknown): unknown {
 }
 
 export async function enqueue(
-	db: D1Database,
+	db: Db,
 	kind: AddKind,
 	payload: AddPayload,
-	count: (cost: QueryCost) => void,
 ): Promise<AddRequest> {
 	const request: AddRequest = {
 		id: crypto.randomUUID(),
@@ -121,53 +120,36 @@ export async function enqueue(
 		result: null,
 	};
 	const keptSince = new Date(Date.now() - KEEP_FINISHED_MS).toISOString();
-	const [saved] = await runBatch(
-		db,
+	const [saved] = await db.batch([
 		[
-			db
-				.prepare(INSERT_IF_ROOM)
-				.bind(
-					request.id,
-					kind,
-					JSON.stringify(payload),
-					request.created,
-					MAX_QUEUED_REQUESTS,
-				),
-			db.prepare(DELETE_OLD_FINISHED).bind(keptSince),
+			INSERT_IF_ROOM,
+			request.id,
+			kind,
+			JSON.stringify(payload),
+			request.created,
+			MAX_QUEUED_REQUESTS,
 		],
-		count,
-	);
+		[DELETE_OLD_FINISHED, keptSince],
+	]);
 	if (saved?.meta.changes === 0) {
 		throw new QueueFull(`${MAX_QUEUED_REQUESTS} requests are already waiting`);
 	}
 	return request;
 }
 
-export async function queued(
-	db: D1Database,
-	count: (cost: QueryCost) => void,
-): Promise<QueuedAnswer> {
-	const answer = await countOne(db.prepare(SELECT_QUEUED).all(), count);
-	const list: QueuedAnswer["requests"] = [];
-	for (const row of answer.results) {
-		list.push({
+export async function queued(db: Db): Promise<QueuedAnswer> {
+	const answer = await db.run(SELECT_QUEUED);
+	return {
+		requests: answer.results.map((row) => ({
 			id: String(row.id),
 			kind: row.kind as AddKind,
 			payload: parsedColumn(row.payload) as AddPayload,
-		});
-	}
-	return { requests: list };
+		})),
+	};
 }
 
-export async function recent(
-	db: D1Database,
-	limit: number,
-	count: (cost: QueryCost) => void,
-): Promise<AddRequest[]> {
-	const answer = await countOne(
-		db.prepare(SELECT_RECENT).bind(limit).all(),
-		count,
-	);
+export async function recent(db: Db, limit: number): Promise<AddRequest[]> {
+	const answer = await db.run(SELECT_RECENT, limit);
 	return answer.results.map((row) => ({
 		id: String(row.id),
 		kind: row.kind as AddKind,
@@ -179,37 +161,26 @@ export async function recent(
 	}));
 }
 
-async function anyWaiting(
-	db: D1Database,
-	count: (cost: QueryCost) => void,
-): Promise<boolean> {
+async function anyWaiting(db: Db): Promise<boolean> {
 	const startedBefore = new Date(Date.now() - STUCK_AFTER_MS).toISOString();
-	const waiting = await countOne(
-		db.prepare(SELECT_ANY_WAITING).bind(startedBefore).all(),
-		count,
-	);
+	const waiting = await db.run(SELECT_ANY_WAITING, startedBefore);
 	return waiting.results.length > 0;
 }
 
-export async function update(
-	db: D1Database,
-	change: RequestUpdate,
-	count: (cost: QueryCost) => void,
-): Promise<boolean> {
-	let statement: D1PreparedStatement;
-	if (change.status === "running") {
-		statement = db.prepare(MARK_RUNNING).bind(change.id, change.status);
-	} else {
-		let result: string | null = null;
-		if (change.result !== undefined) {
-			result = JSON.stringify(change.result);
-		}
-		statement = db
-			.prepare(MARK_FINISHED)
-			.bind(change.id, change.status, new Date().toISOString(), result);
+export async function update(db: Db, change: RequestUpdate): Promise<boolean> {
+	const { id, status, result } = change;
+	if (status === "running") {
+		const marked = await db.run(MARK_RUNNING, id, status);
+		return marked.meta.changes > 0;
 	}
-	const answer = await countOne(statement.all(), count);
-	return answer.meta.changes > 0;
+	const finished = await db.run(
+		MARK_FINISHED,
+		id,
+		status,
+		new Date().toISOString(),
+		result === undefined ? null : JSON.stringify(result),
+	);
+	return finished.meta.changes > 0;
 }
 
 type RetryLog = {
@@ -229,17 +200,13 @@ export async function retryAdds(cron: string, env: Env): Promise<void> {
 		queries: 0,
 		rowsRead: 0,
 	};
-	const count = (cost: QueryCost) => {
-		log.queries += 1;
-		log.rowsRead += cost.rowsRead;
-	};
+	const cost = { queries: 0, rowsRead: 0, rowsWritten: 0 };
 	try {
-		log.queued = await anyWaiting(env.DB, count);
+		log.queued = await anyWaiting(countedDb(env.DB, cost));
+		log.queries = cost.queries;
+		log.rowsRead = cost.rowsRead;
 	} catch (error) {
-		log.reason = "the queue couldn't be read";
-		if (error instanceof Error) {
-			log.reason += `: ${error.message}`;
-		}
+		log.reason = withMessage("the queue couldn't be read", error);
 	}
 	if (log.queued) {
 		const dispatch = await dispatchWorkflow(env, "add.yml", "add.yml");
@@ -251,44 +218,15 @@ export async function retryAdds(cron: string, env: Env): Promise<void> {
 	console.log(JSON.stringify(log));
 }
 
-export async function answerQueued(
-	_request: Request,
-	env: Env,
-	_ctx: ExecutionContext,
-	log: RequestLog,
-): Promise<Response> {
-	try {
-		return json(await queued(env.DB, counter(log)));
-	} catch (error) {
-		return tryAgain(log, "queue read failed", error);
-	}
-}
+export const answerQueued = readRoute("queue read failed", queued);
 
-export async function answerRequestUpdate(
-	request: Request,
-	env: Env,
-	_ctx: ExecutionContext,
-	log: RequestLog,
-): Promise<Response> {
-	let body: unknown;
-	try {
-		body = await readJson(request, MAX_REQUEST_UPDATE_BYTES);
-	} catch (error) {
-		if (!(error instanceof BodyProblem)) {
-			throw error;
-		}
-		return refuseBody(log, error);
-	}
-	try {
-		const found = await update(env.DB, requestUpdateOf(body), counter(log));
-		if (!found) {
+export const answerRequestUpdate = changeRoute(
+	MAX_REQUEST_UPDATE_BYTES,
+	"request update failed",
+	async ({ body, db, log }) => {
+		if (!(await update(db, requestUpdateOf(body)))) {
 			return refuse(log, 404, "no such request", "no such request");
 		}
 		return json({});
-	} catch (error) {
-		if (error instanceof BodyProblem) {
-			return refuseBody(log, error);
-		}
-		return tryAgain(log, "request update failed", error);
-	}
-}
+	},
+);
