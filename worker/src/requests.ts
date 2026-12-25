@@ -17,6 +17,7 @@ import {
 	json,
 	readRoute,
 	refuse,
+	withMessage,
 } from "./respond.ts";
 import { dispatchWorkflow } from "./schedule.ts";
 
@@ -205,10 +206,7 @@ export async function retryAdds(cron: string, env: Env): Promise<void> {
 		log.queries = cost.queries;
 		log.rowsRead = cost.rowsRead;
 	} catch (error) {
-		log.reason = "the queue couldn't be read";
-		if (error instanceof Error) {
-			log.reason += `: ${error.message}`;
-		}
+		log.reason = withMessage("the queue couldn't be read", error);
 	}
 	if (log.queued) {
 		const dispatch = await dispatchWorkflow(env, "add.yml", "add.yml");

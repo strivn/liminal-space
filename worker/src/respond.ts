@@ -42,11 +42,12 @@ export function refuseToken(
 	status: 403 | 503,
 	reason: string,
 ): Response {
-	let body = "forbidden";
-	if (status === 503) {
-		body = "try again";
-	}
-	return refuse(log, status, body, reason);
+	return refuse(
+		log,
+		status,
+		status === 503 ? "try again" : "forbidden",
+		reason,
+	);
 }
 
 export function refuseBody(log: RequestLog, problem: BodyProblem): Response {
@@ -56,16 +57,16 @@ export function refuseBody(log: RequestLog, problem: BodyProblem): Response {
 	return refuse(log, 400, problem.message, problem.message);
 }
 
+export function withMessage(what: string, error: unknown): string {
+	return error instanceof Error ? `${what}: ${error.message}` : what;
+}
+
 export function tryAgain(
 	log: RequestLog,
 	what: string,
 	error: unknown,
 ): Response {
-	let reason = what;
-	if (error instanceof Error) {
-		reason = `${what}: ${error.message}`;
-	}
-	return refuse(log, 503, "try again", reason);
+	return refuse(log, 503, "try again", withMessage(what, error));
 }
 
 export function json(value: unknown, status = 200): Response {
