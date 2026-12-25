@@ -44,7 +44,7 @@ type TestHandler = (
 type TestRoute = {
 	path: string;
 	auth: "sync" | "owner" | "connector";
-	methods: Partial<Record<"GET" | "POST", { handler: TestHandler }>>;
+	methods: Partial<Record<"GET" | "POST", TestHandler>>;
 };
 type RoutesModule = {
 	dispatch(
@@ -67,18 +67,18 @@ const record: TestHandler = (request, _env, _ctx, log) => {
 };
 
 const TEST_ROUTES: TestRoute[] = [
-	{ path: SYNC_ROUTE, auth: "sync", methods: { POST: { handler: record } } },
+	{ path: SYNC_ROUTE, auth: "sync", methods: { POST: record } },
 	{
 		path: CONNECTOR_ROUTE,
 		auth: "connector",
-		methods: { POST: { handler: record } },
+		methods: { POST: record },
 	},
 	{
 		path: OWNER_ROUTE,
 		auth: "owner",
 		methods: {
-			GET: { handler: record },
-			POST: { handler: record },
+			GET: record,
+			POST: record,
 		},
 	},
 ];

@@ -2,12 +2,11 @@ import { answerAsk } from "./ask.ts";
 import type { Env, RequestLog } from "./env.ts";
 import { answerLogs } from "./logs.ts";
 import { answerMcpMessage } from "./mcp.ts";
-import { runNotifications } from "./notify.ts";
+import { answerPushKey, runNotifications } from "./notify.ts";
 import {
 	answerComments,
 	answerFeedback,
 	answerOwnerLogs,
-	answerOwnerPushKey,
 	answerOwnerSelected,
 	answerOwnerState,
 	answerPushRemoval,
@@ -33,104 +32,50 @@ function withNosniff(response: Response): Response {
 
 const ADD_RETRY_CRON = "*/15 * * * *";
 
+const API = "/liminal-space/api";
+
 const ROUTES: Route[] = [
+	{ path: `${API}/sync/push`, auth: "sync", methods: { POST: answerPush } },
 	{
-		path: "/liminal-space/api/sync/push",
+		path: `${API}/sync/requests`,
 		auth: "sync",
-		methods: { POST: { handler: answerPush } },
+		methods: { GET: answerQueued, POST: answerRequestUpdate },
 	},
+	{ path: `${API}/sync/logs`, auth: "sync", methods: { POST: answerLogs } },
 	{
-		path: "/liminal-space/api/sync/requests",
+		path: `${API}/sync/study`,
 		auth: "sync",
-		methods: {
-			GET: { handler: answerQueued },
-			POST: { handler: answerRequestUpdate },
-		},
-	},
-	{
-		path: "/liminal-space/api/sync/logs",
-		auth: "sync",
-		methods: { POST: { handler: answerLogs } },
-	},
-	{
-		path: "/liminal-space/api/sync/study",
-		auth: "sync",
-		methods: { POST: { handler: answerStudyPush } },
+		methods: { POST: answerStudyPush },
 	},
 	{
 		path: "/liminal-space/mcp",
 		auth: "connector",
-		methods: { POST: { handler: answerMcpMessage } },
+		methods: { POST: answerMcpMessage },
 	},
-	{
-		path: "/liminal-space/api/owner/state",
-		auth: "owner",
-		methods: { GET: { handler: answerOwnerState } },
-	},
-	{
-		path: "/liminal-space/api/owner/selected",
-		auth: "owner",
-		methods: { GET: { handler: answerOwnerSelected } },
-	},
-	{
-		path: "/liminal-space/api/owner/logs",
-		auth: "owner",
-		methods: { GET: { handler: answerOwnerLogs } },
-	},
-	{
-		path: "/liminal-space/api/owner/pdf",
-		auth: "owner",
-		methods: { GET: { handler: answerOwnerPdf } },
-	},
-	{
-		path: "/liminal-space/api/owner/takeaways",
-		auth: "owner",
-		methods: { POST: { handler: answerTakeaway } },
-	},
-	{
-		path: "/liminal-space/api/owner/read",
-		auth: "owner",
-		methods: { POST: { handler: answerRead } },
-	},
-	{
-		path: "/liminal-space/api/owner/tags",
-		auth: "owner",
-		methods: { POST: { handler: answerTags } },
-	},
-	{
-		path: "/liminal-space/api/owner/feedback",
-		auth: "owner",
-		methods: { POST: { handler: answerFeedback } },
-	},
-	{
-		path: "/liminal-space/api/owner/standouts",
-		auth: "owner",
-		methods: { POST: { handler: answerStandout } },
-	},
-	{
-		path: "/liminal-space/api/owner/comments",
-		auth: "owner",
-		methods: { POST: { handler: answerComments } },
-	},
-	{
-		path: "/liminal-space/api/owner/ask",
-		auth: "owner",
-		methods: { POST: { handler: answerAsk } },
-	},
-	{
-		path: "/liminal-space/api/owner/push",
-		auth: "owner",
-		methods: {
-			GET: { handler: answerOwnerPushKey },
-			POST: { handler: answerPushSubscription },
-		},
-	},
-	{
-		path: "/liminal-space/api/owner/push/off",
-		auth: "owner",
-		methods: { POST: { handler: answerPushRemoval } },
-	},
+	...ownerRoutes({
+		state: { GET: answerOwnerState },
+		selected: { GET: answerOwnerSelected },
+		logs: { GET: answerOwnerLogs },
+		pdf: { GET: answerOwnerPdf },
+		takeaways: { POST: answerTakeaway },
+		read: { POST: answerRead },
+		tags: { POST: answerTags },
+		feedback: { POST: answerFeedback },
+		standouts: { POST: answerStandout },
+		comments: { POST: answerComments },
+		ask: { POST: answerAsk },
+		push: { GET: answerPushKey, POST: answerPushSubscription },
+		"push/off": { POST: answerPushRemoval },
+	}),
 ];
+
+function ownerRoutes(routes: Record<string, Route["methods"]>): Route[] {
+	return Object.entries(routes).map(([name, methods]) => ({
+		path: `${API}/owner/${name}`,
+		auth: "owner",
+		methods: methods,
+	}));
+}
 
 export const WORKER_PATHS = ROUTES.map((route) => route.path);
 

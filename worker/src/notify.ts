@@ -13,6 +13,7 @@ import type {
 } from "../../shared/owner-protocol.ts";
 import { countedDb, type Db, type Statement } from "./d1.ts";
 import type { Env } from "./env.ts";
+import { BodyProblem } from "./respond.ts";
 
 export const MIDDAY_LINES: string[] = [
 	"Hey, I thought you wanted to read Liminal Space every morning?",
@@ -121,7 +122,7 @@ function reminderLine(kind: ReminderKind, date: string): string {
 	return line;
 }
 
-export function answerPushKey(env: Env): Response {
+export function answerPushKey(_request: Request, env: Env): Response {
 	if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) {
 		return new Response("notifications are not set up", { status: 503 });
 	}
@@ -129,11 +130,7 @@ export function answerPushKey(env: Env): Response {
 	return Response.json(answer, { headers: { "Cache-Control": "no-store" } });
 }
 
-function refuseSubscription(reason: string): Response {
-	return new Response(reason, { status: 400 });
-}
-
-function subscriptionOf(body: unknown): PushSubscriptionChange | string {
+function subscriptionOf(body: unknown): PushSubscriptionChange {
 	if (
 		!isJsonObject(body) ||
 		typeof body.endpoint !== "string" ||
@@ -141,16 +138,16 @@ function subscriptionOf(body: unknown): PushSubscriptionChange | string {
 		typeof body.keys.p256dh !== "string" ||
 		typeof body.keys.auth !== "string"
 	) {
-		return "body is not a push subscription";
+		throw new BodyProblem("body is not a push subscription");
 	}
 	if (!isPushEndpoint(body.endpoint)) {
-		return "endpoint is not on a known push service";
+		throw new BodyProblem("endpoint is not on a known push service");
 	}
 	if (
 		!P256DH_PATTERN.test(body.keys.p256dh) ||
 		!AUTH_PATTERN.test(body.keys.auth)
 	) {
-		return "keys are not a push subscription's";
+		throw new BodyProblem("keys are not a push subscription's");
 	}
 	return {
 		endpoint: body.endpoint,
@@ -163,9 +160,6 @@ export async function savePushSubscription(
 	env: Env,
 ): Promise<Response> {
 	const subscription = subscriptionOf(body);
-	if (typeof subscription === "string") {
-		return refuseSubscription(subscription);
-	}
 	await env.DB.batch([
 		env.DB.prepare("DELETE FROM push_subscriptions WHERE endpoint = ?").bind(
 			subscription.endpoint,
@@ -184,9 +178,15 @@ export async function savePushSubscription(
 	return new Response(null, { status: 204 });
 }
 
-function removalOf(body: unknown): PushRemoval | null {
-	if (!isJsonObject(body) || typeof body.endpoint !== "string") return null;
-	return isPushEndpoint(body.endpoint) ? { endpoint: body.endpoint } : null;
+function removalOf(body: unknown): PushRemoval {
+	if (
+		!isJsonObject(body) ||
+		typeof body.endpoint !== "string" ||
+		!isPushEndpoint(body.endpoint)
+	) {
+		throw new BodyProblem("body names no push subscription");
+	}
+	return { endpoint: body.endpoint };
 }
 
 export async function removePushSubscription(
@@ -194,9 +194,6 @@ export async function removePushSubscription(
 	env: Env,
 ): Promise<Response> {
 	const removal = removalOf(body);
-	if (removal === null) {
-		return refuseSubscription("body names no push subscription");
-	}
 	await env.DB.prepare("DELETE FROM push_subscriptions WHERE endpoint = ?")
 		.bind(removal.endpoint)
 		.run();

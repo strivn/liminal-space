@@ -10,14 +10,13 @@ import {
 } from "../../shared/connector-protocol.ts";
 import { isJsonObject } from "../../shared/narrow.ts";
 import { countedDb, type Db } from "./d1.ts";
-import type { Env, RequestLog } from "./env.ts";
+import type { Env } from "./env.ts";
 import {
 	BodyProblem,
+	changeRoute,
 	json,
-	readJson,
+	readRoute,
 	refuse,
-	refuseBody,
-	tryAgain,
 } from "./respond.ts";
 import { dispatchWorkflow } from "./schedule.ts";
 
@@ -221,44 +220,15 @@ export async function retryAdds(cron: string, env: Env): Promise<void> {
 	console.log(JSON.stringify(log));
 }
 
-export async function answerQueued(
-	_request: Request,
-	env: Env,
-	_ctx: ExecutionContext,
-	log: RequestLog,
-): Promise<Response> {
-	try {
-		return json(await queued(countedDb(env.DB, log)));
-	} catch (error) {
-		return tryAgain(log, "queue read failed", error);
-	}
-}
+export const answerQueued = readRoute("queue read failed", queued);
 
-export async function answerRequestUpdate(
-	request: Request,
-	env: Env,
-	_ctx: ExecutionContext,
-	log: RequestLog,
-): Promise<Response> {
-	let body: unknown;
-	try {
-		body = await readJson(request, MAX_REQUEST_UPDATE_BYTES);
-	} catch (error) {
-		if (!(error instanceof BodyProblem)) {
-			throw error;
-		}
-		return refuseBody(log, error);
-	}
-	try {
-		const found = await update(countedDb(env.DB, log), requestUpdateOf(body));
-		if (!found) {
+export const answerRequestUpdate = changeRoute(
+	MAX_REQUEST_UPDATE_BYTES,
+	"request update failed",
+	async ({ body, db, log }) => {
+		if (!(await update(db, requestUpdateOf(body)))) {
 			return refuse(log, 404, "no such request", "no such request");
 		}
 		return json({});
-	} catch (error) {
-		if (error instanceof BodyProblem) {
-			return refuseBody(log, error);
-		}
-		return tryAgain(log, "request update failed", error);
-	}
-}
+	},
+);

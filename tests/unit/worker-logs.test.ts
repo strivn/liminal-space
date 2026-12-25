@@ -104,7 +104,7 @@ test("security: a log of 65,536 bytes is stored and one of 65,537 bytes is refus
 	assert.equal(atLimit.status, 200);
 	const over = await post(env, { ...RUN, id: "2", log: "x".repeat(65_537) });
 	assert.equal(over.status, 413);
-	assert.match(over.text, /larger than 65536 bytes/);
+	assert.match(over.log.reason ?? "", /larger than 65536 bytes/);
 	const count = sqlite.prepare("SELECT COUNT(*) AS n FROM scout_logs").get();
 	assert.equal(count?.n, 1);
 });
