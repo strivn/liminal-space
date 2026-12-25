@@ -1,6 +1,6 @@
 import { isJsonObject } from "../../shared/narrow.ts";
 import { fetchJson } from "./data.ts";
-import { announce, el, hold, NOTICE_MS, release } from "./dom.ts";
+import { actionButton, announce, hold, NOTICE_MS, release } from "./dom.ts";
 import {
 	feedbackOf,
 	readStateOf,
@@ -211,13 +211,7 @@ export function reloadPage(): void {
 }
 
 export function reloadButton(): HTMLButtonElement {
-	const button = el(
-		"button",
-		{ type: "button", class: "comment-action" },
-		"Reload",
-	);
-	button.addEventListener("click", reloadPage);
-	return button;
+	return actionButton("Reload", reloadPage);
 }
 
 export function refreshOnReturn(refreshState: () => Promise<boolean>): void {

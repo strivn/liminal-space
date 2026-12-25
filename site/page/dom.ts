@@ -1,18 +1,30 @@
+type Listener = (event: Event) => void;
+type Attribute = string | null | undefined | Listener;
+type Child = Node | string | null | undefined | false;
+
+// A function is a listener
 export function el<Tag extends keyof HTMLElementTagNameMap>(
 	tag: Tag,
-	attrs?: Record<string, string> | null,
-	...children: (Node | string | null | undefined)[]
+	attrs?: Record<string, Attribute> | null,
+	...children: Child[]
 ) {
 	const node = document.createElement(tag);
-	for (const [key, value] of Object.entries(attrs || {}))
-		node.setAttribute(key, value);
-	const kept: (Node | string)[] = [];
-	for (const child of children) {
-		if (child === null || child === undefined || child === "") continue;
-		kept.push(child);
+	for (const [key, value] of Object.entries(attrs ?? {})) {
+		if (typeof value === "function") node.addEventListener(key, value);
+		else if (typeof value === "string") node.setAttribute(key, value);
 	}
-	node.append(...kept);
+	for (const child of children) if (child) node.append(child);
 	return node;
+}
+
+export function byId(id: string): HTMLElement {
+	const node = document.getElementById(id);
+	if (node === null) throw new Error(`index.html has no #${id}`);
+	return node;
+}
+
+export function actionButton(text: string, click: () => void) {
+	return el("button", { type: "button", class: "comment-action", click }, text);
 }
 
 export function pageSelection() {
@@ -62,11 +74,15 @@ const ICONS: Record<"warning" | "danger", { name: string; paths: string }> = {
 			'<circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/>',
 	},
 };
-export function status(kind: "warning" | "danger", text: string) {
+export function status(
+	kind: "warning" | "danger",
+	text: string,
+	extraClass = "",
+) {
 	const icon = ICONS[kind];
 	return el(
 		"p",
-		{ class: `status status--${kind}` },
+		{ class: `status status--${kind} ${extraClass}`.trimEnd() },
 		svgIcon(icon.name, icon.paths),
 		el("span", null, text),
 	);

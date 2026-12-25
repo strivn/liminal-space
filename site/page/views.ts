@@ -1,5 +1,5 @@
 import { hashIds } from "./contents.ts";
-import { el } from "./dom.ts";
+import { byId, el } from "./dom.ts";
 import {
 	type FeedView,
 	isFeedView,
@@ -38,9 +38,7 @@ export function createViews(owner: boolean): {
 		throw new Error("index.html has no #page or #views");
 	const boxes = new Map<string, HTMLElement>();
 	for (const view of views) {
-		const box = document.getElementById(BOXES[view]);
-		if (box === null) throw new Error(`index.html has no #${BOXES[view]}`);
-		boxes.set(BOXES[view], box);
+		boxes.set(BOXES[view], byId(BOXES[view]));
 	}
 	const links = new Map<View, HTMLAnchorElement>();
 	for (const view of views) {

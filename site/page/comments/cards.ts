@@ -9,8 +9,8 @@ import type {
 } from "../comment-board.ts";
 import { commentTime, replyCountText, showsFolded } from "../comments.ts";
 import { siteFile } from "../data.ts";
-import { el, status } from "../dom.ts";
-import { type ActionName, actionIcon, withIcon } from "../icons.ts";
+import { actionButton, el, status } from "../dom.ts";
+import { actionIcon, iconAction } from "../icons.ts";
 import { colourMentions } from "../mention.ts";
 import { needsSignIn, reloadButton } from "../owner.ts";
 import type { SavedComment, Thread } from "../types.ts";
@@ -47,11 +47,12 @@ export function foldButton(
 	text: HTMLElement,
 	key: string,
 ): HTMLButtonElement {
-	const button = el(
-		"button",
-		{ type: "button", class: "comment-action" },
-		"Show more",
-	);
+	const button = actionButton("Show more", () => {
+		open = !open;
+		if (open) unfolded.add(key);
+		else unfolded.delete(key);
+		show(open);
+	});
 	const show = (open: boolean) => {
 		text.classList.toggle("comment__text--folded", !open);
 		button.textContent = open ? "Show less" : "Show more";
@@ -67,12 +68,6 @@ export function foldButton(
 		}
 		button.hidden = text.scrollHeight <= text.clientHeight;
 	}).observe(text);
-	button.addEventListener("click", () => {
-		open = !open;
-		if (open) unfolded.add(key);
-		else unfolded.delete(key);
-		show(open);
-	});
 	return button;
 }
 
@@ -96,15 +91,6 @@ export function createCards(needs: CardsNeeds): {
 	const replyBox = needs.replyBox;
 	const retrySave = needs.retrySave;
 
-	function actionButton(text: ActionName, onClick: () => void) {
-		const button = withIcon(
-			el("button", { type: "button", class: "comment-action" }),
-			text,
-		);
-		button.addEventListener("click", onClick);
-		return button;
-	}
-
 	function commentNode(
 		view: CommentView,
 		thread: Thread,
@@ -114,22 +100,24 @@ export function createCards(needs: CardsNeeds): {
 		const author = AUTHOR_NAMES[comment.author || "owner"];
 		let when = ` · ${commentTime(comment.created, new Date())}`;
 		if (comment.edited) when += " · edited";
-		const meta = el("p", { class: "comment__meta" });
 		// Claude's name in orange
-		if (comment.author === "claude") {
-			meta.append(
-				el(
-					"span",
-					{ class: "comment__tile" },
-					el("img", { src: siteFile("claude-sonnet.svg"), alt: "" }),
-				),
-				el("span", { class: "comment__claude" }, author),
-				when,
-			);
-		} else {
-			meta.append(author + when);
-		}
-		const node = el("div", { class: "comment" }, meta);
+		const byline =
+			comment.author === "claude"
+				? [
+						el(
+							"span",
+							{ class: "comment__tile" },
+							el("img", { src: siteFile("claude-sonnet.svg"), alt: "" }),
+						),
+						el("span", { class: "comment__claude" }, author),
+						when,
+					]
+				: [author + when];
+		const node = el(
+			"div",
+			{ class: "comment" },
+			el("p", { class: "comment__meta" }, ...byline),
+		);
 		const draft = view.draft;
 		if (
 			draft &&
@@ -150,47 +138,33 @@ export function createCards(needs: CardsNeeds): {
 		// Colour only the owner's mentions
 		if (comment.author !== "claude") colourMentions(text);
 		node.append(text);
-		const commentWarning = store.warnings.get(comment.id);
-		if (commentWarning !== undefined) {
-			const warning = status("warning", commentWarning.text);
-			warning.classList.add("comment__warning");
-			node.append(warning);
-		}
-		const actions = el("div", { class: "comment__actions" });
+		const warning = store.warnings.get(comment.id)?.text;
+		if (warning !== undefined)
+			node.append(status("warning", warning, "comment__warning"));
 		const isLast = index === thread.comments.length - 1;
 		// Streamed reply stays open
 		if (comment.author === "claude" && isLast && store.unfolded.has(thread.id))
 			store.unfolded.add(comment.id);
-		if (commentWarning?.text.startsWith("Not saved")) {
-			const retry = el(
-				"button",
-				{ type: "button", class: "comment-action" },
-				"Retry",
-			);
-			retry.addEventListener("click", () =>
-				retrySave(view.entry.id, thread.id, comment.id),
-			);
-			actions.append(retry);
-		}
-		if (commentWarning !== undefined && needsSignIn(commentWarning.text))
-			actions.append(reloadButton());
-		actions.append(foldButton(store.unfolded, text, comment.id));
-		// Claude's replies can't be edited
-		if (comment.author !== "claude")
-			actions.append(
-				actionButton("Edit", () =>
-					openDraft(view, {
-						kind: "edit",
-						threadId: thread.id,
-						commentId: comment.id,
-						text: comment.text,
-					}),
-				),
-			);
-		actions.append(
-			actionButton("Delete", () => deleteComment(view, thread, index)),
+		const retry = () => retrySave(view.entry.id, thread.id, comment.id);
+		const edit = () =>
+			openDraft(view, {
+				kind: "edit",
+				threadId: thread.id,
+				commentId: comment.id,
+				text: comment.text,
+			});
+		node.append(
+			el(
+				"div",
+				{ class: "comment__actions" },
+				warning?.startsWith("Not saved") && actionButton("Retry", retry),
+				warning !== undefined && needsSignIn(warning) && reloadButton(),
+				foldButton(store.unfolded, text, comment.id),
+				// Claude's replies can't be edited
+				comment.author !== "claude" && iconAction("Edit", edit),
+				iconAction("Delete", () => deleteComment(view, thread, index)),
+			),
 		);
-		node.append(actions);
 		return node;
 	}
 
@@ -200,19 +174,8 @@ export function createCards(needs: CardsNeeds): {
 		text: string | null,
 		open: boolean,
 	) {
-		const button = el("button", {
-			type: "button",
-			class: "comment-action comment-thread__toggle",
-			"aria-expanded": String(open),
-		});
-		if (text === null) {
-			button.setAttribute("aria-label", "Fold thread");
-			button.setAttribute("title", "Fold thread");
-			button.append(actionIcon("Collapse all"));
-		} else {
-			button.append(text);
-		}
-		button.addEventListener("click", () => {
+		const name = text === null ? "Fold thread" : null;
+		const click = () => {
 			if (open) store.openThreads.delete(thread.id);
 			else store.openThreads.add(thread.id);
 			drawView(view);
@@ -221,8 +184,19 @@ export function createCards(needs: CardsNeeds): {
 					`.comment-thread[data-thread="${CSS.escape(thread.id)}"] .comment-thread__toggle`,
 				)
 				?.focus();
-		});
-		return button;
+		};
+		return el(
+			"button",
+			{
+				type: "button",
+				class: "comment-action comment-thread__toggle",
+				"aria-expanded": String(open),
+				"aria-label": name,
+				title: name,
+				click,
+			},
+			text ?? actionIcon("Collapse all"),
+		);
 	}
 
 	function setActive(view: CommentView, threadId: string, active: boolean) {
@@ -239,10 +213,16 @@ export function createCards(needs: CardsNeeds): {
 		missing: boolean,
 		inPanel: boolean,
 	) {
+		const mark = () => setActive(view, thread.id, true);
+		const unmark = () => setActive(view, thread.id, false);
 		const card = el("section", {
 			class: "comment-thread",
 			"data-thread": thread.id,
 			tabindex: "-1",
+			mouseenter: mark,
+			mouseleave: unmark,
+			focusin: mark,
+			focusout: unmark,
 		});
 		if (missing)
 			card.append(
@@ -289,17 +269,11 @@ export function createCards(needs: CardsNeeds): {
 				el(
 					"div",
 					{ class: "comment__actions comment-thread__reply" },
-					actionButton("Reply", () =>
+					iconAction("Reply", () =>
 						openDraft(view, { kind: "reply", threadId: thread.id, text: "" }),
 					),
 				),
 			);
-		card.addEventListener("mouseenter", () => setActive(view, thread.id, true));
-		card.addEventListener("mouseleave", () =>
-			setActive(view, thread.id, false),
-		);
-		card.addEventListener("focusin", () => setActive(view, thread.id, true));
-		card.addEventListener("focusout", () => setActive(view, thread.id, false));
 		return card;
 	}
 
