@@ -25,7 +25,9 @@ import {
 } from "./data.ts";
 import { dayLabel, headerDay, jakartaToday, mergeDays } from "./days.ts";
 import {
+	actionButton,
 	announce,
+	byId,
 	el,
 	NOTICE_MS,
 	startStatusRegion,
@@ -102,9 +104,7 @@ import type { Day, OwnerData, ReadState, Skipped } from "./types.ts";
 import { createViews } from "./views.ts";
 
 function narrowPage() {
-	const page = document.getElementById("page");
-	if (page === null) throw new Error("index.html has no #page");
-	page.classList.remove("page--with-contents");
+	byId("page").classList.remove("page--with-contents");
 }
 
 function wordsFilesOf(index: SiteIndex): Map<string, string> {
@@ -141,17 +141,11 @@ type Drawn = { allDrawn: Promise<void> };
 const ALL_DRAWN: Drawn = { allDrawn: Promise.resolve() };
 
 export async function start(): Promise<Drawn> {
-	const main = document.getElementById("digests");
-	if (main === null) throw new Error("index.html has no #digests");
+	const main = byId("digests");
 	const failed = () => {
 		removeLoading(main);
 		narrowPage();
-		const retry = el(
-			"button",
-			{ type: "button", class: "comment-action" },
-			"Try again",
-		);
-		retry.addEventListener("click", reloadPage);
+		const retry = actionButton("Try again", reloadPage);
 		main.append(
 			status("danger", "Couldn't load digests"),
 			el("div", { class: "comment__actions" }, retry),
@@ -271,8 +265,7 @@ type Started = {
 async function startSelected(
 	views: ReturnType<typeof createViews>,
 ): Promise<Started | null> {
-	const root = document.getElementById("selected-view");
-	if (root === null) throw new Error("index.html has no #selected-view");
+	const root = byId("selected-view");
 	const ownerPage = isOwnerPage();
 	const opens = openingView(location.hash, ownerPage) === "selected";
 	const address = ownerPage ? `${OWNER_API}selected` : siteFile(SELECTED_PATH);
@@ -327,9 +320,7 @@ function logsReader(): () => void {
 	return () => {
 		if (drawn) return;
 		drawn = true;
-		const root = document.getElementById("logs-view");
-		if (root === null) throw new Error("index.html has no #logs-view");
-		showScoutLogs(root)
+		showScoutLogs(byId("logs-view"))
 			.then((read) => {
 				drawn = read;
 			})
@@ -386,8 +377,7 @@ function startSearch(
 	onFilter: () => void,
 	deps: Omit<SearchDeps, "onChange">,
 ) {
-	const root = document.getElementById("search");
-	if (root === null) throw new Error("index.html has no #search");
+	const root = byId("search");
 	searchInBarMenu(root, contents);
 	let shownNow: ReadonlySet<string> = new Set();
 	let subjectsNow: readonly string[] = [];
@@ -485,8 +475,7 @@ function render(
 	loadSearch: () => Promise<SearchEntry[] | null>,
 	setRefresh: SetRefresh,
 ): Drawn {
-	const header = document.getElementById("freshness");
-	if (header === null) throw new Error("index.html has no #freshness");
+	const header = byId("freshness");
 	const heatmap = document.getElementById("heatmap");
 	if (owner === null && heatmap !== null) heatmap.remove();
 
@@ -645,14 +634,15 @@ function render(
 	};
 	if (owner !== null && !state.missing) startComments();
 
-	const page = document.getElementById("page");
-	if (page === null) throw new Error("index.html has no #page");
+	const page = byId("page");
 	const unread = status("warning", STATE_FAILED);
-	const retry = el(
-		"button",
-		{ type: "button", class: "comment-action" },
-		"Try again",
-	);
+	const retry = actionButton("Try again", () => {
+		refreshState()
+			.then((read) => {
+				if (!read) announce(STATE_FAILED, "quiet", NOTICE_MS);
+			})
+			.catch((error) => console.error("The state not shown:", error));
+	});
 	const retrying = el("div", { class: "comment__actions" }, retry);
 	if (state.missing || (owner === null && isOwnerPage())) {
 		header.append(unread);
@@ -662,13 +652,6 @@ function render(
 	if (state.missing) {
 		page.classList.add("page--stateless");
 		header.append(retrying);
-		retry.addEventListener("click", () => {
-			refreshState()
-				.then((read) => {
-					if (!read) announce(STATE_FAILED, "quiet", NOTICE_MS);
-				})
-				.catch((error) => console.error("The state not shown:", error));
-		});
 	}
 
 	function showState(fresh: OwnerData) {
@@ -687,7 +670,7 @@ function render(
 		}
 		holdingPlace(main, barBottom(), () => {
 			state.missing = false;
-			page?.classList.remove("page--stateless");
+			page.classList.remove("page--stateless");
 			unread.remove();
 			retrying.remove();
 			startComments();

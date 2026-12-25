@@ -5,8 +5,8 @@ import type {
 	TakeawaySource,
 } from "../../shared/owner-protocol.ts";
 import { commentTime } from "./comments.ts";
-import { el, status, withdraw } from "./dom.ts";
-import { railButton, showRailIcon, withIcon } from "./icons.ts";
+import { actionButton, el, status, withdraw } from "./dom.ts";
+import { iconAction, railButton, showRailIcon, withIcon } from "./icons.ts";
 import {
 	needsSignIn,
 	reloadButton,
@@ -187,31 +187,13 @@ export function createTakeawayBoard(
 		if (takeaway.edited !== null) meta += " · edited";
 		node.append(el("p", { class: "takeaway-card__meta" }, meta));
 		const warning = warnings.get(takeaway.id);
-		if (warning !== undefined) {
-			const shownWarning = status("warning", warning);
-			shownWarning.classList.add("takeaway-card__warning");
-			node.append(shownWarning);
-		}
-		const actions = el("div", { class: "comment__actions" });
-		if (warning?.startsWith("Not saved")) {
-			const retry = el(
-				"button",
-				{ type: "button", class: "comment-action" },
-				"Retry",
-			);
-			retry.addEventListener("click", () => {
-				save(entry, takeaway);
-				draw();
-			});
-			actions.append(retry);
-		}
-		if (warning !== undefined && needsSignIn(warning))
-			actions.append(reloadButton());
-		const edit = withIcon(
-			el("button", { type: "button", class: "comment-action" }),
-			"Edit",
-		);
-		edit.addEventListener("click", () => {
+		if (warning !== undefined)
+			node.append(status("warning", warning, "takeaway-card__warning"));
+		const retry = () => {
+			save(entry, takeaway);
+			draw();
+		};
+		const edit = () => {
 			drafts.set(entry.id, {
 				id: takeaway.id,
 				text: takeaway.text,
@@ -219,14 +201,17 @@ export function createTakeawayBoard(
 			});
 			draw();
 			focusBox(TEXT_ID);
-		});
-		const remove = withIcon(
-			el("button", { type: "button", class: "comment-action" }),
-			"Delete",
+		};
+		node.append(
+			el(
+				"div",
+				{ class: "comment__actions" },
+				warning?.startsWith("Not saved") && actionButton("Retry", retry),
+				warning !== undefined && needsSignIn(warning) && reloadButton(),
+				iconAction("Edit", edit),
+				iconAction("Delete", () => deleteTakeaway(entry, takeaway)),
+			),
 		);
-		remove.addEventListener("click", () => deleteTakeaway(entry, takeaway));
-		actions.append(edit, remove);
-		node.append(actions);
 		return node;
 	}
 

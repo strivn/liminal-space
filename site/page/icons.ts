@@ -1,4 +1,4 @@
-import { el, svgIcon } from "./dom.ts";
+import { actionButton, el, svgIcon } from "./dom.ts";
 
 // Lucide 1.64.0 crown, ISC licence
 export function crownIcon(className?: string): SVGSVGElement {
@@ -181,7 +181,7 @@ type RailToggle = {
 export function railToggles(toggles: RailToggle[], views: (() => void)[]) {
 	const items = toggles.map((toggle) => {
 		const button = railButton("toggle", toggle.icon, toggle.name);
-		button.addEventListener("click", () => toggle.press());
+		button.addEventListener("click", toggle.press);
 		return { toggle: toggle, button: button };
 	});
 	function showPressed() {
@@ -239,4 +239,8 @@ export function withIcon(button: HTMLButtonElement, text: ActionName) {
 		el("span", null, text),
 	);
 	return button;
+}
+
+export function iconAction(text: ActionName, click: () => void) {
+	return withIcon(actionButton(text, click), text);
 }

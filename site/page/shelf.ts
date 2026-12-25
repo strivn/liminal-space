@@ -37,30 +37,35 @@ function shelfNode(
 	open: boolean,
 	onToggle: () => void,
 ): HTMLElement {
-	const toggle = el(
-		"button",
-		{ type: "button", class: "shelf__title", "aria-expanded": String(open) },
-		`Unread for 10 days or more · ${papers.length}`,
-	);
-	toggle.addEventListener("click", onToggle);
-	const body = el("div", { class: "shelf__body" });
-	body.hidden = !open;
-	if (papers.length === 0) {
-		body.append(
-			el("p", { class: "shelf__empty" }, "Nothing has waited that long."),
-		);
-	} else {
-		const items: HTMLElement[] = [];
-		for (const paper of papers) {
-			if (paper.title === null) continue;
-			const link = el("a", { href: `#${paper.id}` }, paper.title);
-			typeset(link);
-			const since = DAY_MONTH.format(new Date(`${paper.date}T00:00:00Z`));
-			items.push(el("li", null, link, ` since ${since}`));
-		}
-		body.append(el("ul", null, ...items));
+	const items: HTMLElement[] = [];
+	for (const paper of papers) {
+		if (paper.title === null) continue;
+		const link = el("a", { href: `#${paper.id}` }, paper.title);
+		typeset(link);
+		const since = DAY_MONTH.format(new Date(`${paper.date}T00:00:00Z`));
+		items.push(el("li", null, link, ` since ${since}`));
 	}
-	return el("aside", { class: "shelf" }, toggle, body);
+	return el(
+		"aside",
+		{ class: "shelf" },
+		el(
+			"button",
+			{
+				type: "button",
+				class: "shelf__title",
+				"aria-expanded": String(open),
+				click: onToggle,
+			},
+			`Unread for 10 days or more · ${papers.length}`,
+		),
+		el(
+			"div",
+			{ class: "shelf__body", hidden: open ? null : "" },
+			papers.length === 0
+				? el("p", { class: "shelf__empty" }, "Nothing has waited that long.")
+				: el("ul", null, ...items),
+		),
+	);
 }
 
 type ShelfDeps = {

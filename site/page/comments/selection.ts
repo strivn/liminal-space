@@ -32,26 +32,31 @@ export function createSelection(needs: SelectionNeeds): {
 	const openDraft = needs.openDraft;
 	const showThread = needs.showThread;
 
-	const highlightButton = el(
-		"button",
-		{ type: "button", class: "highlight-float" },
-		"Highlight",
-	);
-	const floatButton = el(
-		"button",
-		{ type: "button", class: "comment-float" },
-		"Comment",
-	);
-	// Icons before the words
-	highlightButton.prepend(iconSvg("highlighter"));
-	floatButton.prepend(iconSvg("comment"));
-	highlightButton.dataset.key = "H";
-	floatButton.dataset.key = "C";
 	const selectionButtons = el(
 		"div",
 		{ class: "selection-float", hidden: "" },
-		highlightButton,
-		floatButton,
+		el(
+			"button",
+			{
+				type: "button",
+				class: "highlight-float",
+				"data-key": "H",
+				click: highlightSelection,
+			},
+			iconSvg("highlighter"),
+			"Highlight",
+		),
+		el(
+			"button",
+			{
+				type: "button",
+				class: "comment-float",
+				"data-key": "C",
+				click: commentOnSelection,
+			},
+			iconSvg("comment"),
+			"Comment",
+		),
 	);
 	let offered: SelectedPassage | null = null;
 	// Finger press keeps the passage
@@ -101,8 +106,6 @@ export function createSelection(needs: SelectionNeeds): {
 		});
 		return true;
 	}
-	highlightButton.addEventListener("click", highlightSelection);
-	floatButton.addEventListener("click", commentOnSelection);
 
 	// Plain buttons, not ARIA menu
 	const menuComment = el("button", { type: "button" }, "Comment");
