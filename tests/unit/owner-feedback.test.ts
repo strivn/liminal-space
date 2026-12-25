@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
 import { afterAll, beforeAll, beforeEach, test } from "vitest";
-import type { D1 } from "../support/cloud.ts";
+import { type CountedDb, countedDb } from "../support/counted-db.ts";
 import {
 	type BodyProblem,
-	ignoreCost,
 	type OwnerWorker,
 	startOwnerWorker,
 	workerModule,
@@ -15,14 +14,12 @@ const NEXT_DAY = "2026-12-02";
 
 type Store = {
 	saveRead(
-		db: D1,
+		db: CountedDb,
 		change: { id: string; depth: string | null; date: string },
-		count: typeof ignoreCost,
 	): Promise<void>;
 	saveFeedback(
-		db: D1,
+		db: CountedDb,
 		change: { id: string; mark: string | null; date: string },
-		count: typeof ignoreCost,
 	): Promise<void>;
 };
 type Checks = {
@@ -70,19 +67,19 @@ async function isRead(id: string): Promise<boolean> {
 }
 
 function read(depth: string | null, date = DAY): Promise<void> {
-	return store.saveRead(
-		worker.db,
-		{ id: ENTRY, depth: depth, date: date },
-		ignoreCost,
-	);
+	return store.saveRead(countedDb(worker.db), {
+		id: ENTRY,
+		depth: depth,
+		date: date,
+	});
 }
 
 function feedback(mark: string | null, date = DAY): Promise<void> {
-	return store.saveFeedback(
-		worker.db,
-		{ id: ENTRY, mark: mark, date: date },
-		ignoreCost,
-	);
+	return store.saveFeedback(countedDb(worker.db), {
+		id: ENTRY,
+		mark: mark,
+		date: date,
+	});
 }
 
 test("Saving a read mark on a paper with no like or dislike stores OK", async () => {

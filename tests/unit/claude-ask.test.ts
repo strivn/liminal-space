@@ -19,6 +19,7 @@ import {
 	startWorker,
 	stopCloud,
 } from "../support/cloud.ts";
+import { countedDb } from "../support/counted-db.ts";
 import {
 	ASK_PATH,
 	COMMENTS_PATH,
@@ -30,7 +31,6 @@ import {
 } from "../support/owner.ts";
 import {
 	emptyComments,
-	ignoreCost,
 	type OwnerWorker,
 	startOwnerWorker,
 	startWorkerBefore,
@@ -421,7 +421,7 @@ describe("who can ask", () => {
 					.bind("c3", "t3", "Contradicts Table 3", CREATED),
 			]);
 			await before.applyRest();
-			const state = await worker.owner.readState(db, ignoreCost);
+			const state = await worker.owner.readState(countedDb(db));
 			const comments = (state.comments[ENTRY] || []).flatMap(
 				(thread) => thread.comments,
 			);

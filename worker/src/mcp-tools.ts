@@ -25,7 +25,7 @@ import {
 	paperClaimOf,
 } from "../../shared/paper-claim.ts";
 import { isDay, linkLabel, normalizeUrl } from "../../shared/text.ts";
-import { countOne, type QueryCost, runBatch } from "./d1.ts";
+import type { Db } from "./d1.ts";
 import type { Env, RequestLog } from "./env.ts";
 import { daysBefore, jakartaToday } from "./logs.ts";
 import { notesFor } from "./owner/notes.ts";
@@ -37,8 +37,8 @@ export type ToolAnswer = { text: string; isError: boolean };
 
 type ToolContext = {
 	env: Env;
+	db: Db;
 	log: RequestLog;
-	count: (cost: QueryCost) => void;
 };
 
 type Tool = {
@@ -102,9 +102,9 @@ async function queueAndStart(
 	kind: AddKind,
 	payload: AddPayload,
 ): Promise<ToolAnswer> {
-	const { env, log, count } = context;
+	const { env, db, log } = context;
 	try {
-		await enqueue(env.DB, kind, payload, count);
+		await enqueue(db, kind, payload);
 	} catch (error) {
 		if (error instanceof QueueFull) {
 			return {
@@ -507,7 +507,7 @@ async function search(
 	args: JsonObject,
 	context: ToolContext,
 ): Promise<ToolAnswer> {
-	const { env, count } = context;
+	const { db } = context;
 	const query = args.query;
 	if (typeof query !== "string") {
 		throw new BadParams("query must be text");
@@ -584,20 +584,14 @@ async function search(
 	const sql =
 		`SELECT id, date, json FROM entries WHERE ${clauses.join(" AND ")} ` +
 		`ORDER BY seq DESC LIMIT ${SEARCH_SHOWN + 1}`;
-	const answer = await countOne(
-		env.DB.prepare(sql)
-			.bind(...bindings)
-			.all<EntryRow>(),
-		count,
-	);
+	const answer = await db.run<EntryRow>(sql, ...bindings);
 	if (answer.results.length === 0) {
 		return { text: `No entry matches "${query}".`, isError: false };
 	}
 	const rows = answer.results.slice(0, SEARCH_SHOWN);
 	const notes = await notesFor(
-		env.DB,
+		db,
 		rows.map((row) => row.id),
-		count,
 	);
 	let head = `# Search: "${query}"\n\n`;
 	if (answer.results.length > SEARCH_SHOWN) {
@@ -651,41 +645,13 @@ const searchTool: Tool = {
 	run: search,
 };
 
-async function nearestDays(
-	env: Env,
-	date: string,
-	count: (cost: QueryCost) => void,
-): Promise<string> {
-	const answers = await runBatch<{ date: string | null }>(
-		env.DB,
-		[
-			env.DB.prepare(
-				"SELECT MAX(date) AS date FROM entries WHERE date < ?1",
-			).bind(date),
-			env.DB.prepare(
-				"SELECT MIN(date) AS date FROM entries WHERE date > ?1",
-			).bind(date),
-		],
-		count,
-	);
-	let before = "none before it";
-	let after = "none after it";
-	const earlier = answers[0];
-	const later = answers[1];
-	if (
-		earlier !== undefined &&
-		earlier.results[0] !== undefined &&
-		earlier.results[0].date !== null
-	) {
-		before = `${earlier.results[0].date} before it`;
-	}
-	if (
-		later !== undefined &&
-		later.results[0] !== undefined &&
-		later.results[0].date !== null
-	) {
-		after = `${later.results[0].date} after it`;
-	}
+async function nearestDays(db: Db, date: string): Promise<string> {
+	const [earlier, later] = await db.batch<{ date: string | null }>([
+		["SELECT MAX(date) AS date FROM entries WHERE date < ?1", date],
+		["SELECT MIN(date) AS date FROM entries WHERE date > ?1", date],
+	]);
+	const before = `${earlier?.results[0]?.date ?? "none"} before it`;
+	const after = `${later?.results[0]?.date ?? "none"} after it`;
 	return `There is no digest on ${date}. The nearest: ${before}, ${after}.`;
 }
 
@@ -693,7 +659,7 @@ async function getDigest(
 	args: JsonObject,
 	context: ToolContext,
 ): Promise<ToolAnswer> {
-	const { env, count } = context;
+	const { db } = context;
 	const asked = args.date;
 	if (asked !== undefined && typeof asked !== "string") {
 		throw new BadParams("date must be text");
@@ -708,13 +674,9 @@ async function getDigest(
 	if (typeof asked === "string") {
 		date = asked;
 	}
-	const answer = await countOne(
-		env.DB.prepare(
-			"SELECT id, date, json FROM entries WHERE date = COALESCE(?1, (SELECT MAX(date) FROM entries)) ORDER BY seq",
-		)
-			.bind(date)
-			.all<EntryRow>(),
-		count,
+	const answer = await db.run<EntryRow>(
+		"SELECT id, date, json FROM entries WHERE date = COALESCE(?1, (SELECT MAX(date) FROM entries)) ORDER BY seq",
+		date,
 	);
 	const rows = answer.results;
 	const first = rows[0];
@@ -722,12 +684,11 @@ async function getDigest(
 		if (date === null) {
 			return { text: "There are no digests yet.", isError: false };
 		}
-		return { text: await nearestDays(env, date, count), isError: true };
+		return { text: await nearestDays(db, date), isError: true };
 	}
 	const notes = await notesFor(
-		env.DB,
+		db,
 		rows.map((row) => row.id),
-		count,
 	);
 	const text = digestMarkdown(
 		first.date,
@@ -765,7 +726,7 @@ async function getReadingDays(
 	args: JsonObject,
 	context: ToolContext,
 ): Promise<ToolAnswer> {
-	const { env, count } = context;
+	const { db } = context;
 	const days = args.days === undefined ? DEFAULT_READING_DAYS : args.days;
 	if (
 		typeof days !== "number" ||
@@ -778,21 +739,19 @@ async function getReadingDays(
 		);
 	}
 	const today = jakartaToday();
-	const [counted, newest] = await runBatch(
-		env.DB,
+	const [counted, newest] = await db.batch([
 		[
-			env.DB.prepare(
-				"SELECT e.date, COUNT(*) AS papers, " +
-					"COALESCE(SUM(r.depth IN ('abstract', 'paper')), 0) AS read, " +
-					"COALESCE(SUM(r.depth = 'paper'), 0) AS full " +
-					"FROM entries e LEFT JOIN read_state r ON r.entry_id = e.id " +
-					"WHERE e.date BETWEEN ?1 AND ?2 AND json_extract(e.json, '$.type') = 'paper' " +
-					"GROUP BY e.date ORDER BY e.date",
-			).bind(daysBefore(today, days - 1), today),
-			env.DB.prepare("SELECT MAX(date) AS latest FROM entries"),
+			"SELECT e.date, COUNT(*) AS papers, " +
+				"COALESCE(SUM(r.depth IN ('abstract', 'paper')), 0) AS read, " +
+				"COALESCE(SUM(r.depth = 'paper'), 0) AS full " +
+				"FROM entries e LEFT JOIN read_state r ON r.entry_id = e.id " +
+				"WHERE e.date BETWEEN ?1 AND ?2 AND json_extract(e.json, '$.type') = 'paper' " +
+				"GROUP BY e.date ORDER BY e.date",
+			daysBefore(today, days - 1),
+			today,
 		],
-		count,
-	);
+		["SELECT MAX(date) AS latest FROM entries"],
+	]);
 	return {
 		text: JSON.stringify({
 			today: today,
@@ -878,8 +837,8 @@ async function getAddResults(
 	_args: JsonObject,
 	context: ToolContext,
 ): Promise<ToolAnswer> {
-	const { env, count } = context;
-	const requests = await recent(env.DB, RESULTS_SHOWN, count);
+	const { db } = context;
+	const requests = await recent(db, RESULTS_SHOWN);
 	if (requests.length === 0) {
 		return { text: "There are no add requests.", isError: false };
 	}
@@ -911,7 +870,7 @@ async function proposeTakeaway(
 	args: JsonObject,
 	context: ToolContext,
 ): Promise<ToolAnswer> {
-	const { env, count } = context;
+	const { db } = context;
 	const id = args.id;
 	const takeaway = args.takeaway;
 	const question = args.question;
@@ -944,14 +903,7 @@ async function proposeTakeaway(
 			`the recall question is too long: at most ${OWNER_TEXT_CHARS} characters`,
 		);
 	}
-	const title = await saveProposedTakeaway(
-		env.DB,
-		id,
-		takeaway,
-		question,
-		app,
-		count,
-	);
+	const title = await saveProposedTakeaway(db, id, takeaway, question, app);
 	if (title === null) {
 		return {
 			text: `No entry in the digests has the id "${id}". Give the id as search or get_digest shows it. Nothing was saved.`,

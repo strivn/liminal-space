@@ -9,11 +9,12 @@ import {
 } from "../../shared/push-protocol.ts";
 import { hasText, isDay } from "../../shared/text.ts";
 import {
-	counter,
+	chunksOf,
+	countedDb,
+	type Db,
 	MAX_BOUND_VALUES,
 	MAX_STATEMENTS,
-	type QueryCost,
-	runBatch,
+	type Statement,
 } from "./d1.ts";
 import type { Env, RequestLog } from "./env.ts";
 import {
@@ -118,30 +119,31 @@ function judge(group: IdGroup, storedJson: string | null): Judgement {
 }
 
 export async function push(
-	db: D1Database,
+	db: Db,
 	items: PushItem[],
-	count: (cost: QueryCost) => void,
 ): Promise<PushAnswer & { fillsLeftOut: number }> {
 	const leftOutById = new Map<string, number>();
 	let used = 0;
-	const runWithinLimit = (statements: D1PreparedStatement[]) => {
+	const runWithinLimit = (statements: Statement[]) => {
 		if (used + statements.length > MAX_STATEMENTS) {
 			throw new Error(
 				`the push would run more than ${MAX_STATEMENTS} database statements`,
 			);
 		}
 		used += statements.length;
-		return runBatch<{ id: string; json: string }>(db, statements, count);
+		return db.batch<{ id: string; json: string }>(statements);
 	};
 
 	const lookUp = async (ids: string[]) => {
-		const statements: D1PreparedStatement[] = [];
-		for (let start = 0; start < ids.length; start += MAX_BOUND_VALUES) {
-			const chunk = ids.slice(start, start + MAX_BOUND_VALUES);
-			const marks = chunk.map(() => "?").join(", ");
-			const sql = `SELECT id, json FROM entries WHERE id IN (${marks})`;
-			statements.push(db.prepare(sql).bind(...chunk));
-		}
+		const statements = chunksOf(ids, MAX_BOUND_VALUES).map(
+			(chunk): Statement => {
+				const marks = chunk.map(() => "?").join(", ");
+				return [
+					`SELECT id, json FROM entries WHERE id IN (${marks})`,
+					...chunk,
+				];
+			},
+		);
 		const found = new Map<string, string>();
 		if (statements.length === 0) {
 			return found;
@@ -202,7 +204,7 @@ export async function push(
 	let stored = await lookUp(Array.from(groups.keys()));
 	while (pending.length > 0) {
 		const now = new Date().toISOString();
-		const writes: D1PreparedStatement[] = [];
+		const writes: Statement[] = [];
 		const writers: IdGroup[] = [];
 		for (const group of pending) {
 			const storedJson = stored.get(group.id) || null;
@@ -216,18 +218,10 @@ export async function push(
 				}
 			}
 			if (judgement.write === "insert") {
-				writes.push(
-					db
-						.prepare(INSERT_SQL)
-						.bind(group.id, group.date, judgement.json, now),
-				);
+				writes.push([INSERT_SQL, group.id, group.date, judgement.json, now]);
 				writers.push(group);
 			} else if (judgement.write === "update") {
-				writes.push(
-					db
-						.prepare(UPDATE_SQL)
-						.bind(judgement.json, now, group.id, storedJson),
-				);
+				writes.push([UPDATE_SQL, judgement.json, now, group.id, storedJson]);
 				writers.push(group);
 			}
 		}
@@ -236,16 +230,7 @@ export async function push(
 		}
 		// biome-ignore lint/performance/noAwaitInLoops: a round runs only for the writes the round before lost
 		const answers = await runWithinLimit(writes);
-		const lost: IdGroup[] = [];
-		for (let i = 0; i < writers.length; i++) {
-			const answer = answers[i];
-			const writer = writers[i];
-			if (answer !== undefined && writer !== undefined) {
-				if (answer.meta.changes === 0) {
-					lost.push(writer);
-				}
-			}
-		}
+		const lost = writers.filter((_, i) => answers[i]?.meta.changes === 0);
 		if (lost.length > 0) {
 			stored = await lookUp(lost.map((group) => group.id));
 		}
@@ -285,7 +270,7 @@ export async function answerPush(
 	const items = body.entries as PushItem[];
 
 	try {
-		const answer = await push(env.DB, items, counter(log));
+		const answer = await push(countedDb(env.DB, log), items);
 		if (answer.fillsLeftOut > 0) {
 			log.reason = `${answer.fillsLeftOut} fills left out`;
 		}

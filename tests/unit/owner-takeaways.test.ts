@@ -13,6 +13,7 @@ import {
 	startAccess,
 	workerEnv,
 } from "../fixtures/worker-in-node.ts";
+import { countedDb, noCost } from "../support/counted-db.ts";
 import {
 	type BodyProblem,
 	type OwnerWorker,
@@ -27,24 +28,18 @@ const CREATED = "2026-09-27T15:00:00.000Z";
 const PAGE_CREATED = "2026-09-27T16:20:00.000Z";
 const PAGE_EDITED = "2026-09-27T16:25:00.000Z";
 
-type Cost = { rowsRead: number; rowsWritten: number };
 type Change =
 	| { entryId: string; save: Record<string, unknown> }
 	| { entryId: string; delete: string };
 type Checks = { takeawayChangeOf(body: unknown): Change };
 type Store = {
-	saveTakeaway(
-		db: unknown,
-		change: Change,
-		count: (cost: Cost) => void,
-	): Promise<void>;
+	saveTakeaway(db: unknown, change: Change): Promise<void>;
 	proposeTakeaway(
 		db: unknown,
 		entryId: string,
 		text: string,
 		question: string,
 		source: "claude.ai" | "ChatGPT",
-		count: (cost: Cost) => void,
 	): Promise<string | null>;
 };
 type Respond = { BodyProblem: new (message: string) => BodyProblem };
@@ -125,18 +120,15 @@ function refusalOf(body: unknown): BodyProblem {
 	throw new Error("the check took the body");
 }
 
-const ignore = () => {};
-
 describe("an edit changes the words, never where the takeaway came from", () => {
 	test("an edit keeps the takeaway's entry, time and source, and sets its edited time", async () => {
 		await storeTakeaway("k1", ENTRY, "Monitorability is fragile");
 		await store.saveTakeaway(
-			worker.db,
+			countedDb(worker.db),
 			checks.takeawayChangeOf({
 				entryId: ENTRY,
 				save: pageSave("k1", "Monitorability is fragile under training"),
 			}),
-			ignore,
 		);
 		assert.deepEqual(await rowsOf(ENTRY), [
 			{
@@ -155,12 +147,11 @@ describe("an edit changes the words, never where the takeaway came from", () => 
 		await storeTakeaway("k1", ENTRY, "Monitorability is fragile");
 		await assert.rejects(
 			store.saveTakeaway(
-				worker.db,
+				countedDb(worker.db),
 				checks.takeawayChangeOf({
 					entryId: OTHER,
 					save: pageSave("k1", "Overwritten from another entry"),
 				}),
-				ignore,
 			),
 			(error: unknown) => {
 				assert.ok(error instanceof respond.BodyProblem);
@@ -177,12 +168,11 @@ describe("an edit changes the words, never where the takeaway came from", () => 
 
 	test('a new takeaway from the page is stored with "page" as its source and the time the page gave', async () => {
 		await store.saveTakeaway(
-			worker.db,
+			countedDb(worker.db),
 			checks.takeawayChangeOf({
 				entryId: ENTRY,
 				save: pageSave("k2", "Mine", { edited: null }),
 			}),
-			ignore,
 		);
 		const [row] = await rowsOf(ENTRY);
 		assert.equal(row?.source, "page");
@@ -194,9 +184,8 @@ describe("a delete reaches only its own entry's takeaway", () => {
 	test("a delete naming another entry deletes nothing", async () => {
 		await storeTakeaway("k1", ENTRY, "Monitorability is fragile");
 		await store.saveTakeaway(
-			worker.db,
+			countedDb(worker.db),
 			checks.takeawayChangeOf({ entryId: OTHER, delete: "k1" }),
-			ignore,
 		);
 		assert.equal((await rowsOf(ENTRY)).length, 1);
 	});
@@ -204,9 +193,8 @@ describe("a delete reaches only its own entry's takeaway", () => {
 	test("a delete naming its own entry removes the takeaway", async () => {
 		await storeTakeaway("k1", ENTRY, "Monitorability is fragile");
 		await store.saveTakeaway(
-			worker.db,
+			countedDb(worker.db),
 			checks.takeawayChangeOf({ entryId: ENTRY, delete: "k1" }),
-			ignore,
 		);
 		assert.deepEqual(await rowsOf(ENTRY), []);
 	});
@@ -248,18 +236,13 @@ describe("a takeaway change reads only the rows it touches", () => {
 	for (const [name, build] of changes) {
 		test(`a page that ${name} reads at most 5 database rows among 2,000 takeaways, in one query`, async () => {
 			await fillTakeaways();
-			let rowsRead = 0;
-			let queries = 0;
+			const cost = noCost();
 			await store.saveTakeaway(
-				worker.db,
+				countedDb(worker.db, cost),
 				checks.takeawayChangeOf(build()),
-				(cost) => {
-					rowsRead += cost.rowsRead;
-					queries += 1;
-				},
 			);
-			assert.ok(rowsRead <= 5, `read ${rowsRead} rows`);
-			assert.equal(queries, 1);
+			assert.ok(cost.rowsRead <= 5, `read ${cost.rowsRead} rows`);
+			assert.equal(cost.queries, 1);
 		});
 	}
 
@@ -274,32 +257,26 @@ describe("a takeaway change reads only the rows it touches", () => {
 			)
 			.bind(CREATED)
 			.run();
-		let rowsRead = 0;
-		let queries = 0;
+		const cost = noCost();
 		const title = await store.proposeTakeaway(
-			worker.db,
+			countedDb(worker.db, cost),
 			"arxiv:2610.00150",
 			"Monitorability is fragile",
 			"Why?",
 			"claude.ai",
-			(cost) => {
-				rowsRead += cost.rowsRead;
-				queries += 1;
-			},
 		);
 		assert.equal(title, "Title 150");
-		assert.ok(rowsRead <= 5, `read ${rowsRead} rows`);
-		assert.ok(queries <= 2, `ran ${queries} queries`);
+		assert.ok(cost.rowsRead <= 5, `read ${cost.rowsRead} rows`);
+		assert.ok(cost.queries <= 2, `ran ${cost.queries} queries`);
 	});
 
 	test("propose_takeaway for an id that no digest holds saves nothing and finds no entry", async () => {
 		const title = await store.proposeTakeaway(
-			worker.db,
+			countedDb(worker.db),
 			"arxiv:2601.99999",
 			"A takeaway",
 			"A question",
 			"claude.ai",
-			ignore,
 		);
 		assert.equal(title, null);
 		assert.deepEqual(await rowsOf("arxiv:2601.99999"), []);
@@ -445,11 +422,11 @@ describe("propose_takeaway saves from a chat, and caps its text as the owner's r
 	// One tools/call over SQLite D1
 	async function propose(args: Record<string, unknown>) {
 		const mcp = await workerModule<{
-			answerMcp(
+			answerMcpMessage(
 				request: Request,
 				env: unknown,
+				ctx: unknown,
 				log: Record<string, unknown>,
-				count: () => void,
 			): Promise<Response>;
 		}>("mcp.ts");
 		const db = migratedDatabase();
@@ -475,11 +452,11 @@ describe("propose_takeaway saves from a chat, and caps its text as the owner's r
 				},
 			}),
 		});
-		const answer = await mcp.answerMcp(
+		const answer = await mcp.answerMcpMessage(
 			request,
 			workerEnv(access, db),
+			{},
 			log,
-			ignore,
 		);
 		const body: {
 			result?: { isError?: boolean; content?: { text: string }[] };

@@ -9,6 +9,7 @@ import {
 	startAccess,
 	workerEnv,
 } from "../fixtures/worker-in-node.ts";
+import { countedDb, noCost } from "../support/counted-db.ts";
 import { workerModule } from "../support/owner-worker.ts";
 import { storeEntry } from "../support/seeds.ts";
 
@@ -17,7 +18,6 @@ type Result =
 	| { id: string; outcome: "filled"; fields: string[] }
 	| { id: string | null; outcome: "refused"; problems: string[] };
 type Item = { date: string; entry: JsonObject };
-type Cost = { rowsRead: number; rowsWritten: number };
 type Log = {
 	method: string;
 	path: string;
@@ -31,7 +31,6 @@ type PushModule = {
 	push(
 		db: unknown,
 		items: Item[],
-		count: (cost: Cost) => void,
 	): Promise<{ results: Result[]; fillsLeftOut: number }>;
 	answerPush(
 		request: Request,
@@ -74,19 +73,14 @@ function item(entry: JsonObject, date = "2026-10-20"): Item {
 function site() {
 	const sqlite = migratedDatabase();
 	const env = workerEnv(access, sqlite);
-	let written = 0;
-	let statements = 0;
+	const cost = noCost();
 	return {
 		sqlite: sqlite,
 		db: env.DB,
 		env: env,
-		push: (items: Item[]) =>
-			pushing.push(env.DB, items, (cost) => {
-				statements += 1;
-				written += cost.rowsWritten;
-			}),
-		written: () => written,
-		statements: () => statements,
+		push: (items: Item[]) => pushing.push(countedDb(env.DB, cost), items),
+		written: () => cost.rowsWritten,
+		statements: () => cost.queries,
 	};
 }
 
