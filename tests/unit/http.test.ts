@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, expect, test, vi } from "vitest";
 import CONSTANTS from "../../scripts/lib/constants.json" with { type: "json" };
-import { request } from "../../scripts/lib/http.ts";
+import { request, requestJson } from "../../scripts/lib/http.ts";
 import { closeServers, serve, serveUnlisted } from "../support/local-server.ts";
 
 afterEach(closeServers);
@@ -293,4 +293,27 @@ test("a body that declares a length over the cap is refused without being read",
 	expect(result.problem).toBe("sent more than 4999 bytes");
 	const atCap = answerOf(await request(base, { maxBytes: 5000 }));
 	expect(atCap.bytes.length).toBe(5000);
+});
+
+test("A JSON request gives the parsed body, or the problem with the HTTP status when there is one", async () => {
+	const base = await serve((incoming, out) => {
+		if (incoming.url === "/busy") {
+			out.writeHead(429);
+			out.end('{"wait":true}');
+			return;
+		}
+		out.end(incoming.url === "/data" ? '{"a":[1]}' : "<html>");
+	});
+	expect(await requestJson(`${base}/data`)).toEqual({ json: { a: [1] } });
+	expect(await requestJson(`${base}/busy`)).toEqual({
+		problem: "answered HTTP 429",
+		status: 429,
+	});
+	expect(await requestJson(`${base}/page`)).toEqual({
+		problem: "answered with something that isn't JSON",
+	});
+	const { problem } = (await requestJson(`${base}/data`, {
+		maxBytes: 3,
+	})) as { problem: string };
+	expect(problem).toBe("sent more than 3 bytes");
 });
