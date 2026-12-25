@@ -19,11 +19,8 @@ import CONSTANTS from "../../lib/constants.json" with { type: "json" };
 import { htmlToText } from "../../lib/html.ts";
 import { request } from "../../lib/http.ts";
 import { FetchRefused, publicAddress } from "../../lib/public-address.ts";
-import {
-	jakartaToday,
-	runDateProblem,
-	takeDateOption,
-} from "../../lib/run-date.ts";
+import { runDay, takeDateOption } from "../../lib/run-date.ts";
+import { MARK_OPTIONS, readMarks } from "../marks.ts";
 import { normaliseTitle } from "../plan/title-match.ts";
 import {
 	type CrossrefAnswer,
@@ -266,11 +263,7 @@ function readOptions(args: string[]) {
 	try {
 		return parseArgs({
 			args: args,
-			options: {
-				pick: { type: "string" },
-				"pick-source": { type: "string" },
-				"ad-hoc": { type: "boolean" },
-			},
+			options: MARK_OPTIONS,
 			allowPositionals: true,
 			strict: true,
 		});
@@ -295,26 +288,8 @@ async function main(args: string[]): Promise<void> {
 	) {
 		fail(USAGE);
 	}
-	const pick = options.values.pick;
-	const pickSource = options.values["pick-source"];
-	if (pick !== undefined && pick !== "surprise") {
-		fail('--pick accepts only "surprise"');
-	}
-	if (pickSource !== undefined && pick === undefined) {
-		fail("--pick-source needs --pick surprise");
-	}
-	if (pickSource !== undefined && !/^https?:\/\/[^\s/]+/.test(pickSource)) {
-		fail(`--pick-source must be an http or https URL, got "${pickSource}"`);
-	}
-	const today = jakartaToday();
-	let day = today;
-	if (parsed.date !== null) {
-		const problem = runDateProblem(parsed.date, today);
-		if (problem !== null) {
-			fail(problem);
-		}
-		day = parsed.date;
-	}
+	const marks = readMarks(options.values, fail);
+	const day = runDay(parsed.date, fail);
 
 	let text: string;
 	try {
@@ -383,15 +358,7 @@ async function main(args: string[]): Promise<void> {
 			console.log(`left out ${pdf}: the published page doesn't name it`);
 		}
 	}
-	if (pick !== undefined) {
-		entry.pick = pick;
-	}
-	if (pickSource !== undefined) {
-		entry.pick_source = pickSource;
-	}
-	if (options.values["ad-hoc"] === true) {
-		entry.ad_hoc = true;
-	}
+	Object.assign(entry, marks);
 	const entryIssues = entryProblems(entry, "check");
 	if (entryIssues.length > 0) {
 		fail(`refused ${id}: ${entryIssues.join("; ")}`);

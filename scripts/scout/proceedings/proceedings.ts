@@ -5,11 +5,8 @@ import { parseArgs } from "node:util";
 import { errorCode, isJsonObject } from "../../../shared/narrow.ts";
 import { appendDigestLine, idsInText } from "../../digests/digests-file.ts";
 import { cacheFolder, type Fail, failer } from "../../lib/cli.ts";
-import {
-	jakartaToday,
-	runDateProblem,
-	takeDateOption,
-} from "../../lib/run-date.ts";
+import { runDay, takeDateOption } from "../../lib/run-date.ts";
+import { MARK_OPTIONS, readMarks } from "../marks.ts";
 import {
 	crossrefPaper,
 	type ProceedingsPaper,
@@ -55,9 +52,7 @@ function readOptions(args: string[]) {
 			args: args,
 			options: {
 				crossref: { type: "boolean" },
-				pick: { type: "string" },
-				"pick-source": { type: "string" },
-				"ad-hoc": { type: "boolean" },
+				...MARK_OPTIONS,
 			},
 			allowPositionals: true,
 			strict: true,
@@ -127,17 +122,7 @@ function readRequest(args: string[]) {
 		fail(USAGE);
 	}
 	const crossref = options.values.crossref === true;
-	const pick = options.values.pick;
-	const pickSource = options.values["pick-source"];
-	if (pick !== undefined && pick !== "surprise") {
-		fail('--pick accepts only "surprise"');
-	}
-	if (pickSource !== undefined && pick === undefined) {
-		fail("--pick-source needs --pick surprise");
-	}
-	if (pickSource !== undefined && !/^https?:\/\/[^\s/]+/.test(pickSource)) {
-		fail(`--pick-source must be an http or https URL, got "${pickSource}"`);
-	}
+	const marks = readMarks(options.values, fail);
 	// DOIs are case-insensitive
 	let ids = [...new Set(options.positionals)];
 	if (crossref) {
@@ -150,22 +135,11 @@ function readRequest(args: string[]) {
 	if (ids.length === 0) {
 		fail(USAGE);
 	}
-	const today = jakartaToday();
-	let day = today;
-	if (parsed.date !== null) {
-		const problem = runDateProblem(parsed.date, today);
-		if (problem !== null) {
-			fail(problem);
-		}
-		day = parsed.date;
-	}
 	return {
 		file: file,
-		day: day,
+		day: runDay(parsed.date, fail),
 		crossref: crossref,
-		pick: pick,
-		pickSource: pickSource,
-		adHoc: options.values["ad-hoc"] === true,
+		marks: marks,
 		ids: ids,
 	};
 }
@@ -207,18 +181,10 @@ async function entriesToAppend(request: Request) {
 }
 
 function appendEntries(request: Request, entries: Record<string, unknown>[]) {
-	const { file, day, pick, pickSource, adHoc } = request;
+	const { file, day, marks } = request;
 	// Marks follow the paper's fields
 	for (const entry of entries) {
-		if (pick !== undefined) {
-			entry.pick = pick;
-		}
-		if (pickSource !== undefined) {
-			entry.pick_source = pickSource;
-		}
-		if (adHoc) {
-			entry.ad_hoc = true;
-		}
+		Object.assign(entry, marks);
 	}
 
 	try {

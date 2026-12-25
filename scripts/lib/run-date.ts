@@ -1,3 +1,5 @@
+import { isDay } from "../../shared/text.ts";
+import type { Fail } from "./cli.ts";
 import CONSTANTS from "./constants.json" with { type: "json" };
 
 export const MAX_DAYS_BACK = 7;
@@ -8,8 +10,12 @@ const JAKARTA_DATE = new Intl.DateTimeFormat("en-CA", {
 	timeZone: CONSTANTS.timeZone,
 });
 
+export function jakartaDay(time: Date): string {
+	return JAKARTA_DATE.format(time);
+}
+
 export function jakartaToday(): string {
-	return process.env.LIMINAL_TODAY || JAKARTA_DATE.format(new Date());
+	return process.env.LIMINAL_TODAY || jakartaDay(new Date());
 }
 
 export function daysBefore(day: string, count: number): string {
@@ -17,20 +23,8 @@ export function daysBefore(day: string, count: number): string {
 	return new Date(time).toISOString().slice(0, 10);
 }
 
-// Round trip catches rollover
-function isRealDay(text: string) {
-	if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) {
-		return false;
-	}
-	const date = new Date(`${text}T00:00:00Z`);
-	if (Number.isNaN(date.getTime())) {
-		return false;
-	}
-	return date.toISOString().slice(0, 10) === text;
-}
-
 export function runDateProblem(value: string, today: string): string | null {
-	if (!isRealDay(value)) {
+	if (!isDay(value)) {
 		return "--date must be YYYY-MM-DD";
 	}
 	// ISO dates sort as text
@@ -41,6 +35,19 @@ export function runDateProblem(value: string, today: string): string | null {
 		return `--date is more than ${MAX_DAYS_BACK} days before today`;
 	}
 	return null;
+}
+
+// Today unless --date is given
+export function runDay(date: string | null, fail: Fail): string {
+	const today = jakartaToday();
+	if (date === null) {
+		return today;
+	}
+	const problem = runDateProblem(date, today);
+	if (problem !== null) {
+		fail(problem);
+	}
+	return date;
 }
 
 export function takeDateOption(

@@ -11,12 +11,7 @@ import { type Fail, failer } from "../../lib/cli.ts";
 import CONSTANTS from "../../lib/constants.json" with { type: "json" };
 import { attribute, stripTags, tagsNamed } from "../../lib/html.ts";
 import { request } from "../../lib/http.ts";
-import {
-	daysBefore,
-	jakartaToday,
-	runDateProblem,
-	takeDateOption,
-} from "../../lib/run-date.ts";
+import { daysBefore, runDay, takeDateOption } from "../../lib/run-date.ts";
 import {
 	arxivRequest,
 	OAI,
@@ -207,15 +202,7 @@ async function main(args: string[]) {
 	if (parsed === null || file === undefined || parsed.rest.length !== 1) {
 		fail(USAGE);
 	}
-	const today = jakartaToday();
-	let day = today;
-	if (parsed.date !== null) {
-		const problem = runDateProblem(parsed.date, today);
-		if (problem !== null) {
-			fail(problem);
-		}
-		day = parsed.date;
-	}
+	const day = runDay(parsed.date, fail);
 	const first = daysBefore(day, ABSTRACT_DAYS - 1);
 
 	const digests = openDigests(file, fail, {

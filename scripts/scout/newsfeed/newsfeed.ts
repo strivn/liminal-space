@@ -10,7 +10,7 @@ import {
 import { cutAtWord, normalizeUrl } from "../../../shared/text.ts";
 import { entriesIn } from "../../digests/digests-file.ts";
 import { type Fail, failer } from "../../lib/cli.ts";
-import CONSTANTS from "../../lib/constants.json" with { type: "json" };
+import { jakartaDay } from "../../lib/run-date.ts";
 import { feedItems } from "./feed.ts";
 import {
 	download,
@@ -30,9 +30,6 @@ const USAGE =
 // Tags arrive days after posting
 const LATE_TAG_WINDOW_MS = 7 * 24 * 3600 * 1000;
 const DESCRIPTION_MAX = 300;
-const JAKARTA_DATE = new Intl.DateTimeFormat("en-CA", {
-	timeZone: CONSTANTS.timeZone,
-});
 
 function isTextList(value: unknown): value is string[] {
 	return Array.isArray(value) && value.every((v) => typeof v === "string");
@@ -234,7 +231,7 @@ function entryOf(item: Item, source: Source): JsonObject {
 	const entry: JsonObject = {
 		type: source.type,
 		title: item.title,
-		published: JAKARTA_DATE.format(item.at),
+		published: jakartaDay(item.at),
 		source: source.name,
 		url: item.url,
 	};

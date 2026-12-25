@@ -20,7 +20,8 @@ import {
 } from "../../digests/digests-file.ts";
 import { type Fail, failer } from "../../lib/cli.ts";
 import CONSTANTS from "../../lib/constants.json" with { type: "json" };
-import { jakartaToday, runDateProblem } from "../../lib/run-date.ts";
+import { jakartaToday, runDay } from "../../lib/run-date.ts";
+import { checkPick, MARK_OPTIONS } from "../marks.ts";
 import {
 	ARXIV_PAUSE_MS,
 	type ArxivResponse,
@@ -46,11 +47,9 @@ const USAGE =
 const OPTIONS = {
 	append: { type: "string" },
 	date: { type: "string" },
-	pick: { type: "string" },
 	venue: { type: "string" },
 	"venue-source": { type: "string" },
-	"pick-source": { type: "string" },
-	"ad-hoc": { type: "boolean" },
+	...MARK_OPTIONS,
 } satisfies ParseArgsOptionsConfig;
 
 type OaiFailure = { id: string; url: string; what: string; lasting: boolean };
@@ -155,18 +154,10 @@ function readOptions(args: string[]) {
 		if (values.date === "") {
 			fail(`--date needs a date. ${USAGE}`);
 		}
-		const problem = runDateProblem(values.date, jakartaToday());
-		if (problem !== null) {
-			fail(problem);
-		}
-		options.date = values.date;
+		options.date = runDay(values.date, fail);
 	}
-	if (values.pick !== undefined) {
-		if (values.pick !== "surprise") {
-			fail('--pick accepts only "surprise"');
-		}
-		options.pick = values.pick;
-	}
+	checkPick(values.pick, fail);
+	options.pick = values.pick ?? null;
 
 	const venue = values.venue;
 	const venueSource = values["venue-source"];
