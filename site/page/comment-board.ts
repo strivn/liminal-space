@@ -1,12 +1,10 @@
 // Draws comments and highlights
 
-import { isJsonObject } from "../../shared/narrow.ts";
 import {
 	type AskRefusal,
 	type CommentsChange,
 	mentionsClaude,
 	openQuestion,
-	type ThreadPlace,
 } from "../../shared/owner-protocol.ts";
 import { railButton } from "./buttons.ts";
 import type { renderClaudeMarkdown } from "./claude-markdown.ts";
@@ -29,7 +27,6 @@ import {
 	removeComment,
 	threadList,
 	threadPlace,
-	usableThreads,
 } from "./comments.ts";
 import { el, withdraw } from "./dom.ts";
 import { type Sender, UNREACHABLE } from "./owner.ts";
@@ -236,10 +233,8 @@ export function createCommentBoard(
 		if (draft === null || draft.text.trim() === "") return false;
 		if (draft.kind !== "edit") return true;
 		const thread = findThread(store.memory, view.entry.id, draft.threadId);
-		const edited = thread?.comments.find(
-			(each) => isJsonObject(each) && each.id === draft.commentId,
-		);
-		return !isJsonObject(edited) || edited.text !== draft.text;
+		const edited = thread?.comments.find((each) => each.id === draft.commentId);
+		return edited?.text !== draft.text;
 	}
 
 	function holdsUnsaved() {
@@ -268,10 +263,7 @@ export function createCommentBoard(
 		if (thread === null) return;
 
 		// A mention asks Claude
-		const shown = usableThreads(store.memory[entryId]).find(
-			(each) => each.id === threadId,
-		);
-		const question = shown === undefined ? null : openQuestion(shown.comments);
+		const question = openQuestion(thread.comments);
 		const asking = question?.id === commentId;
 		const earlier = store.asks.get(threadId);
 		if (asking) {
@@ -281,16 +273,11 @@ export function createCommentBoard(
 		}
 
 		// The site sets authors
-		const save: unknown[] = [];
-		const savedIds: string[] = [];
-		for (const comment of thread.comments) {
-			if (!isJsonObject(comment) || typeof comment.id !== "string") continue;
-			if (comment.id === commentId || unsaved(comment.id)) {
-				const { author: _author, ...withoutAuthor } = comment;
-				save.push(withoutAuthor);
-				savedIds.push(comment.id);
-			}
-		}
+		const unsent = thread.comments.filter(
+			(comment) => comment.id === commentId || unsaved(comment.id),
+		);
+		const save = unsent.map(({ author: _author, ...comment }) => comment);
+		const savedIds = unsent.map((comment) => comment.id);
 		const body = {
 			entryId: entryId,
 			thread: threadPlace(thread),
@@ -339,7 +326,7 @@ export function createCommentBoard(
 		const commentId = comment.id;
 		// Remember places to restore
 		const position = threadList(store.memory, entryId).findIndex(
-			(stored) => isJsonObject(stored) && stored.id === thread.id,
+			(stored) => stored.id === thread.id,
 		);
 		const taken: TakenComment[] = [];
 		if (index === 0) {
@@ -349,7 +336,6 @@ export function createCommentBoard(
 		} else {
 			taken.push({ comment: comment, index: index });
 		}
-		const place = threadPlace(thread);
 		const threads = removeComment(
 			threadList(store.memory, entryId),
 			thread.id,
@@ -361,7 +347,7 @@ export function createCommentBoard(
 
 		const body: CommentsChange = {
 			entryId: entryId,
-			thread: place,
+			thread: threadPlace(thread),
 			save: [],
 			delete: taken.map((item) => item.comment.id),
 		};
@@ -378,7 +364,7 @@ export function createCommentBoard(
 					for (const item of taken) store.warnings.delete(item.comment.id);
 					return;
 				}
-				putBack(entryId, place, position, taken);
+				putBack(entryId, thread, position, taken);
 				store.warnings.set(commentId, {
 					text: `Not deleted: ${failure}`,
 					entryId: entryId,
@@ -390,53 +376,33 @@ export function createCommentBoard(
 
 	function putBack(
 		entryId: string,
-		place: ThreadPlace,
+		thread: Thread,
 		position: number,
 		taken: TakenComment[],
 	) {
+		const current = findThread(store.memory, entryId, thread.id);
+		const comments = current?.comments ?? [];
+		for (const { comment, index } of taken) {
+			if (!comments.some((each) => each.id === comment.id))
+				comments.splice(index, 0, comment);
+		}
+		if (current !== null) return;
+		const {
+			answering: _answering,
+			highlight: _highlight,
+			...restored
+		} = thread;
 		const threads = threadList(store.memory, entryId).slice();
-		let at = threads.findIndex(
-			(stored) => isJsonObject(stored) && stored.id === place.id,
-		);
-		// Copy the thread's fields
-		const restored: Record<string, unknown> = {
-			id: place.id,
-			field: place.field,
-			passage: place.passage,
-			occurrence: place.occurrence,
-		};
-		let comments: unknown[] = [];
-		const current = threads[at];
-		if (isJsonObject(current) && Array.isArray(current.comments)) {
-			for (const key of Object.keys(current)) {
-				restored[key] = current[key];
-			}
-			comments = current.comments.slice();
-		} else {
-			at = threads.length;
-			if (position >= 0 && position < threads.length) at = position;
-			threads.splice(at, 0, restored);
-		}
-		for (const item of taken) {
-			const back = comments.some(
-				(each) => isJsonObject(each) && each.id === item.comment.id,
-			);
-			if (!back) {
-				comments.splice(Math.min(item.index, comments.length), 0, item.comment);
-			}
-		}
-		restored.comments = comments;
-		threads[at] = restored;
+		const at = position === -1 ? threads.length : position;
+		threads.splice(at, 0, { ...restored, comments: comments });
 		store.memory[entryId] = threads;
 	}
 
 	function addHighlight(view: CommentView, anchor: PassageAnchor) {
 		const entryId = view.entry.id;
-		const thread = {
+		const thread: Thread = {
 			id: newId(),
-			field: anchor.field,
-			passage: anchor.passage,
-			occurrence: anchor.occurrence,
+			...anchor,
 			highlight: true,
 			comments: [],
 		};
@@ -499,12 +465,8 @@ export function createCommentBoard(
 
 	function takeThread(entryId: string, threadId: string) {
 		const threads = threadList(store.memory, entryId);
-		const position = threads.findIndex(
-			(stored) => isJsonObject(stored) && stored.id === threadId,
-		);
-		const kept = threads.filter(
-			(stored) => !isJsonObject(stored) || stored.id !== threadId,
-		);
+		const position = threads.findIndex((stored) => stored.id === threadId);
+		const kept = threads.filter((stored) => stored.id !== threadId);
 		if (kept.length) store.memory[entryId] = kept;
 		else delete store.memory[entryId];
 		return position;
@@ -665,13 +627,8 @@ export function createCommentBoard(
 		const now = new Date().toISOString();
 		if (draft.kind === "new") {
 			const comment = { id: newId(), text: text, created: now, edited: null };
-			const thread = {
-				id: newId(),
-				field: draft.field,
-				passage: draft.passage,
-				occurrence: draft.occurrence,
-				comments: [comment],
-			};
+			const { kind: _kind, text: _text, focus: _focus, ...anchor } = draft;
+			const thread: Thread = { id: newId(), ...anchor, comments: [comment] };
 			commitSave(entryId, thread.id, comment.id, (all) => {
 				all[entryId] = threadList(all, entryId).concat([thread]);
 			});
@@ -688,7 +645,7 @@ export function createCommentBoard(
 				const thread = findThread(all, entryId, draft.threadId);
 				if (!thread) return;
 				for (const comment of thread.comments) {
-					if (isJsonObject(comment) && comment.id === draft.commentId) {
+					if (comment.id === draft.commentId) {
 						comment.text = text;
 						comment.edited = now;
 					}
@@ -746,17 +703,7 @@ export function createCommentBoard(
 	}
 
 	function drawView(view: CommentView) {
-		const stored = store.memory[view.entry.id];
-		const threads = usableThreads(stored);
-		if (
-			stored !== undefined &&
-			(!Array.isArray(stored) || threads.length < stored.length)
-		) {
-			console.warn(
-				`Comments on ${view.entry.id} that can't be shown were skipped:`,
-				stored,
-			);
-		}
+		const threads = threadList(store.memory, view.entry.id);
 		keepOrphanedText(view, threads);
 		const draft = view.draft;
 		// Keep focus across redraws
@@ -957,7 +904,7 @@ export function createCommentBoard(
 		replace: replace,
 		holdsUnsaved: holdsUnsaved,
 		answering: answering,
-		threadsOf: (entryId) => usableThreads(store.memory[entryId]),
+		threadsOf: (entryId) => threadList(store.memory, entryId),
 		sheet: panel.dialog,
 		sheetHandle: panel.handle,
 		dismissSheet: dismissSheet,
