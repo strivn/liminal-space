@@ -109,7 +109,7 @@ pnpm exec bddgen && pnpm exec playwright test --grep "<scenario name>"
   only tests import from it.
 - `shared/`: the files the scripts, the Worker and the page all import, which import nothing from `scripts/`,
   `site/` or `worker/` (`tests/unit/layout.test.ts` checks it): `narrow.ts`, `entry-checks.ts` (what an entry may
-  hold), `digest-lines.ts` (reads the lines of `site/digests.js`), `text.ts` (checks and helpers for URLs, text and
+  hold), `problems.ts` (collects failed checks as messages), `digest-lines.ts` (reads the lines of `site/digests.js`), `text.ts` (checks and helpers for URLs, text and
   days), `clean-text.ts` (turns a source's entities and markup into plain text as an entry is appended),
   `openalex.ts` (a paper's OpenAlex topics and what a stored one may hold), `entry-groups.ts`,
   `entry-markdown.ts`, `arxiv-id.ts`, `local-address.ts`, `site-data-shape.ts`
@@ -133,8 +133,8 @@ pnpm exec bddgen && pnpm exec playwright test --grep "<scenario name>"
 - `worker/src/`: the Cloudflare Worker (`wrangler.jsonc`): sync, owner, connector (MCP) and log routes, Access
   checks, and the crons that dispatch GitHub workflows. `index.ts` holds the route table (`ROUTES`), which
   `routes.ts` dispatches through the path, method, token and same-site checks in that order; each route's handler
-  sits in its module (`owner/` for the owner's checks, writes, reads and handlers; `mcp-tools.ts` for the connector's
-  tools). `worker/migrations/` holds the D1 schema.
+  sits in its module (`owner/` for the owner's checks, writes, reads and handlers; `mcp/` for the connector's
+  messages and tools). `worker/migrations/` holds the D1 schema.
 - `tests/unit/` holds the Vitest tests, `tests/support/` the Worker harness some of them share, `tests/fixtures/`
   the stand-in pages and files. The page's DOM tests run under jsdom (`// @vitest-environment jsdom`); jsdom lays
   nothing out, so sizes, scrolling and text selection are left to the scenarios in Chrome.
