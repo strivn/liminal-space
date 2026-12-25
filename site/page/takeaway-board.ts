@@ -4,9 +4,15 @@ import type {
 	TakeawayChange,
 	TakeawaySource,
 } from "../../shared/owner-protocol.ts";
+import {
+	actionButton,
+	iconAction,
+	railButton,
+	showRailIcon,
+	withIcon,
+} from "./buttons.ts";
 import { commentTime } from "./comments.ts";
-import { actionButton, el, status, withdraw } from "./dom.ts";
-import { iconAction, railButton, showRailIcon, withIcon } from "./icons.ts";
+import { el, status, withdraw } from "./dom.ts";
 import {
 	needsSignIn,
 	reloadButton,
@@ -336,12 +342,12 @@ export function createTakeawayBoard(
 	}
 
 	function button(entry: Entry) {
-		const takeaway = railButton("takeaway", "takeaway", "Takeaway");
+		const takeaway = railButton("takeaway", "notebook-pen", "Takeaway");
 		const showCount = () => {
 			const count = takeawaysOn(entry.id).length;
 			let name = "Takeaway";
 			if (count > 0) name = `Takeaway (${count})`;
-			showRailIcon(takeaway, "takeaway", name);
+			showRailIcon(takeaway, "notebook-pen", name);
 			takeaway.classList.toggle("rail-button--filled", count > 0);
 			if (count > 0)
 				takeaway.append(

@@ -1,10 +1,11 @@
 // Asks Claude about a thread
 
 import { ASK_MESSAGES, openQuestion } from "../../../shared/owner-protocol.ts";
+import { actionButton } from "../buttons.ts";
 import { askClaude } from "../claude-ask.ts";
 import type { Ask, CommentStore } from "../comment-board.ts";
 import { usableThreads } from "../comments.ts";
-import { actionButton, el, status } from "../dom.ts";
+import { el, status } from "../dom.ts";
 import { loadOwnerState, reloadButton } from "../owner.ts";
 import type { AllComments, Thread } from "../types.ts";
 import { linkAddresses, typeset } from "../typeset.ts";

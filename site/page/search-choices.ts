@@ -2,7 +2,7 @@ import type { SearchEntry } from "../../shared/site-data-shape.ts";
 import { venueOf } from "../../shared/venue.ts";
 import { entryWord } from "./days.ts";
 import { el } from "./dom.ts";
-import { iconSvg, type RailIcon } from "./icons.ts";
+import { type IconName, iconSvg } from "./icons.ts";
 import type { Sentence } from "./search.ts";
 
 export type Blank = "kind" | "subject" | "venue" | "time" | "read";
@@ -31,24 +31,24 @@ const KINDS: { id: Sentence["kind"]; word: string }[] = [
 const READS: {
 	id: NonNullable<Sentence["marks"]["read"]>;
 	word: string;
-	icon: RailIcon;
+	icon: IconName;
 }[] = [
-	{ id: "unread", word: "unread", icon: "unread" },
-	{ id: "abstract", word: "abstract read", icon: "abstract" },
-	{ id: "paper", word: "paper read", icon: "paper" },
+	{ id: "unread", word: "unread", icon: "mail" },
+	{ id: "abstract", word: "abstract read", icon: "letter-text" },
+	{ id: "paper", word: "paper read", icon: "newspaper" },
 ];
 
-const TAGS: { name: string; icon: RailIcon }[] = [
-	{ name: "To read", icon: "toRead" },
-	{ name: "Learn first", icon: "learnFirst" },
+const TAGS: { name: string; icon: IconName }[] = [
+	{ name: "To read", icon: "library" },
+	{ name: "Learn first", icon: "lightbulb" },
 ];
 
 const NOTES: {
 	id: "commented" | "highlighted";
 	word: string;
-	icon: RailIcon;
+	icon: IconName;
 }[] = [
-	{ id: "commented", word: "commented", icon: "comment" },
+	{ id: "commented", word: "commented", icon: "message-square-plus" },
 	{ id: "highlighted", word: "highlighted", icon: "highlighter" },
 ];
 
@@ -77,7 +77,7 @@ let wordCount = 0;
 
 type WordOptions = {
 	key: string;
-	icon?: RailIcon;
+	icon?: IconName;
 	quiet?: boolean;
 	// A radio, else a toggle
 	single?: boolean;
@@ -367,7 +367,7 @@ export function readPanel(ctx: PanelContext): Node[] {
 				() => ctx.count(marks.adHoc ? {} : patch({ adHoc: true })),
 				marks.adHoc,
 				() => ctx.pick(patch({ adHoc: !marks.adHoc }), false),
-				{ key: "adhoc", icon: "adhoc", always: true },
+				{ key: "adhoc", icon: "square-kanban-plus", always: true },
 			),
 		),
 	];

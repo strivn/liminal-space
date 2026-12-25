@@ -1,6 +1,7 @@
 import { isJsonObject } from "../../shared/narrow.ts";
+import { actionButton } from "./buttons.ts";
 import { fetchJson } from "./data.ts";
-import { actionButton, announce, hold, NOTICE_MS, release } from "./dom.ts";
+import { announce, hold, NOTICE_MS, release } from "./dom.ts";
 import {
 	feedbackOf,
 	readStateOf,

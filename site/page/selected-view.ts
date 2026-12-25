@@ -1,8 +1,9 @@
 import { isJsonObject } from "../../shared/narrow.ts";
 import { OWNER_TEXT_CHARS } from "../../shared/owner-protocol.ts";
 import { hasText } from "../../shared/text.ts";
+import { actionButton } from "./buttons.ts";
 import { jakartaToday, SHORT_MONTHS } from "./days.ts";
-import { actionButton, el, status } from "./dom.ts";
+import { el, status } from "./dom.ts";
 import { titleLinksOf } from "./entry.ts";
 import { needsSignIn, reloadButton } from "./owner.ts";
 import { SELECTED_TEXT, VIEW_NAMES } from "./selected.ts";

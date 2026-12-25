@@ -1,6 +1,7 @@
 // A thread's card
 
 import type { CommentAuthor } from "../../../shared/owner-protocol.ts";
+import { actionButton, iconAction } from "../buttons.ts";
 import type {
 	Ask,
 	CommentStore,
@@ -9,8 +10,8 @@ import type {
 } from "../comment-board.ts";
 import { commentTime, replyCountText, showsFolded } from "../comments.ts";
 import { siteFile } from "../data.ts";
-import { actionButton, el, status } from "../dom.ts";
-import { actionIcon, iconAction } from "../icons.ts";
+import { el, status } from "../dom.ts";
+import { iconSvg } from "../icons.ts";
 import { colourMentions } from "../mention.ts";
 import { needsSignIn, reloadButton } from "../owner.ts";
 import type { SavedComment, Thread } from "../types.ts";
@@ -195,7 +196,7 @@ export function createCards(needs: CardsNeeds): {
 				title: name,
 				click,
 			},
-			text ?? actionIcon("Collapse all"),
+			text ?? iconSvg("chevrons-down-up"),
 		);
 	}
 

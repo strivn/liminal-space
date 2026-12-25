@@ -1,8 +1,8 @@
 // The comment box
 
+import { withIcon } from "../buttons.ts";
 import type { CommentView } from "../comment-board.ts";
 import { el } from "../dom.ts";
-import { withIcon } from "../icons.ts";
 import {
 	acceptMention,
 	mentionNodes,

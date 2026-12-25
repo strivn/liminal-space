@@ -8,7 +8,7 @@ import {
 	weekCrowned,
 } from "./days.ts";
 import { el } from "./dom.ts";
-import { crownIcon } from "./icons.ts";
+import { iconSvg } from "./icons.ts";
 import { readCounts } from "./state.ts";
 import type { ReadState } from "./types.ts";
 
@@ -37,7 +37,7 @@ function stripSquare(
 		return square;
 	}
 	// The label names the crown
-	square.append(crownIcon("phone-bar__crown"));
+	square.append(iconSvg("crown", "phone-bar__crown"));
 	square.setAttribute(
 		"aria-label",
 		`${heatTitle(date, counts)} · a paper read in depth`,
@@ -132,7 +132,7 @@ export function drawHeatmap(
 		const counts = drawn.counts;
 		// Deep read crowns the square
 		if (dayCrowned(entriesByDate.get(date) || [], state))
-			square.append(crownIcon("heatmap__crown"));
+			square.append(iconSvg("crown", "heatmap__crown"));
 		square.setAttribute(
 			"style",
 			`grid-column: ${column}; grid-row: ${((weekday + 6) % 7) + 2}`,
@@ -187,7 +187,7 @@ export function drawHeatmap(
 			"data-week": monday,
 			style: `grid-column: ${index + 1}; grid-row: 9`,
 		});
-		crown.append(crownIcon());
+		crown.append(iconSvg("crown"));
 		weekCrowns.push(crown);
 	});
 	const caption = el(
