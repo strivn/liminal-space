@@ -15,8 +15,14 @@ type FilterLayout = {
 // Ways out of empty lists
 type WayOut = { reset: () => void; anyTime: () => void };
 
+function setHidden(element: Element | null | undefined, hidden: boolean) {
+	if (!(element instanceof HTMLElement))
+		throw new Error("The Feed filter can't hide a missing element");
+	// Change only what differs
+	if (element.hidden !== hidden) element.hidden = hidden;
+}
+
 export function createFeedFilter(layout: FilterLayout, wayOut: WayOut) {
-	let hidden = new Set<HTMLElement>();
 	let openBefore: boolean[] | null = null;
 	let emptyNote: HTMLElement | null = null;
 	let shownNow: ReadonlySet<string> = new Set();
@@ -33,105 +39,62 @@ export function createFeedFilter(layout: FilterLayout, wayOut: WayOut) {
 		openBefore = null;
 	}
 
-	// Mark an element to hide
-	function hide(element: Element | null | undefined, into: Set<HTMLElement>) {
-		if (!(element instanceof HTMLElement))
-			throw new Error("The Feed filter can't hide a missing element");
-		into.add(element);
-	}
-
-	// Hidden after this pass
-	function hiddenAfter(item: Element, into: Set<HTMLElement>) {
-		if (!(item instanceof HTMLElement)) return false;
-		return into.has(item) || (item.hidden && !hidden.has(item));
-	}
-
 	// Entries and contents titles
-	function hideUnshown(
-		entries: ParentNode,
-		titles: ParentNode,
-		into: Set<HTMLElement>,
-	) {
-		for (const article of entries.querySelectorAll("article.entry")) {
-			if (!shownNow.has(article.id)) hide(article, into);
-		}
-		for (const link of titles.querySelectorAll("li > a")) {
-			if (!shownNow.has(hrefId(link))) hide(link.parentElement, into);
-		}
+	function hideUnshown(entries: ParentNode, titles: ParentNode) {
+		for (const article of entries.querySelectorAll("article.entry"))
+			setHidden(article, !shownNow.has(article.id));
+		for (const link of titles.querySelectorAll("li > a"))
+			setHidden(link.parentElement, !shownNow.has(hrefId(link)));
 		// Empty groups go.
 		for (const list of titles.querySelectorAll("ul")) {
-			const titleShown = [...list.children].some(
-				(item) => !hiddenAfter(item, into),
-			);
-			if (!titleShown) {
-				hide(list, into);
-				hide(list.previousElementSibling, into);
-			}
+			const empty = list.querySelector("li:not([hidden])") === null;
+			setHidden(list, empty);
+			setHidden(list.previousElementSibling, empty);
 		}
 	}
 
 	// A day drawn after the filter applied
 	function filterDay(pair: OlderDay) {
-		if (pair.titles === undefined) return;
-		const into = new Set<HTMLElement>();
-		hideUnshown(pair.details, pair.titles, into);
-		for (const element of into) {
-			if (!element.hidden) element.hidden = true;
-			hidden.add(element);
-		}
+		if (pair.titles !== undefined) hideUnshown(pair.details, pair.titles);
 	}
 
 	function apply() {
-		const next = new Set<HTMLElement>();
-		if (emptyNote !== null) emptyNote.remove();
+		emptyNote?.remove();
 		emptyNote = null;
 		if (opensDaysNow && openBefore === null)
 			openBefore = layout.older.map((pair) => pair.details.open);
 		if (!opensDaysNow) restoreOpen();
 
-		hideUnshown(layout.main, layout.contents, next);
+		hideUnshown(layout.main, layout.contents);
 		let anyShown = layout.newest.entries.some((entry) =>
 			shownNow.has(entry.id),
 		);
-		if (!anyShown) {
-			hide(layout.newestSection, next);
-			hide(layout.contents.querySelector(".contents__date"), next);
-		}
+		setHidden(layout.newestSection, !anyShown);
+		setHidden(layout.contents.querySelector(".contents__date"), !anyShown);
 		// Older days, judged by ids.
 		for (const pair of layout.older) {
-			if (olderDayIds(pair).some((id) => shownNow.has(id))) {
-				anyShown = true;
-				// The newest month draws itself
-				const waiting = pair.ids !== null && pair.month !== newestMonth;
-				if ((opensDaysNow || waiting) && !pair.details.open)
-					pair.details.open = true;
-			} else {
-				if (opensDaysNow && pair.details.open) pair.details.open = false;
-				hide(pair.details, next);
-				hide(pair.row, next);
-			}
+			const shown = olderDayIds(pair).some((id) => shownNow.has(id));
+			setHidden(pair.details, !shown);
+			setHidden(pair.row, !shown);
+			// The newest month draws itself
+			const waiting = pair.ids !== null && pair.month !== newestMonth;
+			const opens = opensDaysNow || (shown && waiting);
+			if (opens && pair.details.open !== shown) pair.details.open = shown;
+			if (shown) anyShown = true;
 		}
-		// Change only what differs
-		for (const element of hidden) {
-			if (!next.has(element) && element.hidden) element.hidden = false;
-		}
-		for (const element of next) {
-			if (!hidden.has(element) && !element.hidden) element.hidden = true;
-		}
-		hidden = next;
 		if (!anyShown) {
-			const button = el(
-				"button",
-				{ type: "button", class: "linklike" },
-				atStartNow ? "Show any time" : "Reset",
-			);
 			// Reset changes nothing at start
 			const act = atStartNow ? wayOut.anyTime : wayOut.reset;
-			button.addEventListener("click", () => {
+			const click = () => {
 				act();
 				// New button, else the list
 				(emptyNote?.querySelector("button") ?? layout.main).focus();
-			});
+			};
+			const button = el(
+				"button",
+				{ type: "button", class: "linklike", click },
+				atStartNow ? "Show any time" : "Reset",
+			);
 			emptyNote = el(
 				"p",
 				{ class: "empty search__empty" },
@@ -154,10 +117,5 @@ export function createFeedFilter(layout: FilterLayout, wayOut: WayOut) {
 		apply();
 	}
 
-	// Reapply after a month draws
-	function refresh() {
-		apply();
-	}
-
-	return { show, refresh, filterDay };
+	return { show, refresh: apply, filterDay };
 }

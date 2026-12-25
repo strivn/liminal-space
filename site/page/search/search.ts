@@ -4,10 +4,13 @@ import { el } from "../dom.ts";
 import { PHONE_QUERY } from "../phone.ts";
 import {
 	type Blank,
+	KIND_WORDS,
 	kindPanel,
 	type PanelContext,
+	READS,
 	readPanel,
 	recountChoices,
+	subjectLabel,
 	subjectPanel,
 	timePanel,
 	timeWord,
@@ -19,6 +22,7 @@ import {
 	opensDays,
 	type Sentence,
 	startingSentence,
+	wantsMarks,
 } from "./sentence.ts";
 
 export type SearchDeps = {
@@ -66,25 +70,11 @@ const PANEL_TITLES: Record<Blank, string> = {
 	time: "Time",
 	read: "Your marks",
 };
-const KIND_WORDS: Record<Sentence["kind"], string> = {
-	all: "everything",
-	paper: "papers",
-	reading: "news and articles",
-};
-const READ_WORDS = {
-	unread: "unread",
-	abstract: "abstract read",
-	paper: "paper read",
-};
 
 function subjectPhrase(sentence: Sentence): string {
 	if (sentence.subjects.length === 0) return "any subject";
-	const phrases = sentence.subjects.map((subject) => {
-		if (subject === "none") return "no topic yet";
-		if (subject.startsWith("f:")) return `anything in ${subject.slice(2)}`;
-		return subject.slice(2);
-	});
-	return phrases.join(sentence.join === "and" ? " and " : " or ");
+	const joined = sentence.join === "and" ? " and " : " or ";
+	return sentence.subjects.map(subjectLabel).join(joined);
 }
 
 function venuePhrase(venue: string): string {
@@ -98,7 +88,7 @@ function venuePhrase(venue: string): string {
 
 function readPhrase(marks: Sentence["marks"]): string {
 	const parts: string[] = [];
-	if (marks.read !== null) parts.push(READ_WORDS[marks.read]);
+	if (marks.read !== null) parts.push(READS[marks.read].word);
 	for (const tag of marks.tags) parts.push(`tagged ${tag}`);
 	if (marks.commented) parts.push("commented");
 	if (marks.highlighted) parts.push("highlighted");
@@ -106,9 +96,7 @@ function readPhrase(marks: Sentence["marks"]): string {
 	return parts.length > 0 ? parts.join(" and ") : "read or not";
 }
 
-type BlankButton = { button: HTMLButtonElement; words: Text };
-
-function blankButton(id: Blank, press: (id: Blank) => void): BlankButton {
+function blankButton(id: Blank, press: (id: Blank) => void) {
 	const words = new Text();
 	const button = el(
 		"button",
@@ -117,11 +105,11 @@ function blankButton(id: Blank, press: (id: Blank) => void): BlankButton {
 			class: "search__blank",
 			"data-blank": id,
 			"aria-controls": "search-choices",
+			click: () => press(id),
 		},
 		words,
 	);
-	button.addEventListener("click", () => press(id));
-	return { button: button, words: words };
+	return { button, words };
 }
 
 export function createSearch(
@@ -140,7 +128,7 @@ export function createSearch(
 
 	const live = el("p", { class: "visually-hidden", "aria-live": "polite" });
 	// Redraws keep these buttons
-	const blanks: Record<Blank, BlankButton> = {
+	const blanks = {
 		kind: blankButton("kind", toggle),
 		subject: blankButton("subject", toggle),
 		venue: blankButton("venue", toggle),
@@ -172,14 +160,17 @@ export function createSearch(
 	const tally = el("p", { class: "search__tally" }, counts);
 	const resetButton = el(
 		"button",
-		{ type: "button", class: "search__reset" },
+		{
+			type: "button",
+			class: "search__reset",
+			click: () => {
+				reset();
+				// Reset removes its own button
+				blanks.kind.button.focus();
+			},
+		},
 		"Reset",
 	);
-	resetButton.addEventListener("click", () => {
-		reset();
-		// Reset removes its own button
-		blanks.kind.button.focus();
-	});
 	// Shown while older months load
 	const looking = el(
 		"p",
@@ -248,15 +239,7 @@ export function createSearch(
 		drawBlank("subject", subjectPhrase(sentence), sentence.subjects.length > 0);
 		drawBlank("venue", venuePhrase(sentence.venue), sentence.venue !== "");
 		drawBlank("time", timeWord(sentence.time, today), true);
-		drawBlank(
-			"read",
-			readPhrase(marks),
-			marks.read !== null ||
-				marks.tags.length > 0 ||
-				marks.commented ||
-				marks.highlighted ||
-				marks.adHoc,
-		);
+		drawBlank("read", readPhrase(marks), wantsMarks(marks));
 	}
 
 	const sameAsStart = () =>
@@ -319,18 +302,17 @@ export function createSearch(
 			panel.replaceChildren();
 			return;
 		}
-		const title = el("p", {
-			class: "search__choices-title",
-			id: "search-choices-title",
-		});
-		title.append(`${PANEL_TITLES[open]} `);
-		if (open !== "read") title.append(el("b", null, blanks[open].words.data));
+		const title = el(
+			"p",
+			{ class: "search__choices-title", id: "search-choices-title" },
+			`${PANEL_TITLES[open]} `,
+			open !== "read" && el("b", null, blanks[open].words.data),
+		);
 		const done = el(
 			"button",
-			{ type: "button", class: "search__done" },
+			{ type: "button", class: "search__done", click: () => toggle(null) },
 			"Done",
 		);
-		done.addEventListener("click", () => toggle(null));
 		const head = el(
 			"div",
 			{ class: "search__choices-head" },
@@ -404,6 +386,12 @@ export function createSearch(
 		else if (was !== null) focusBlank(was);
 	}
 
+	function close() {
+		open = null;
+		drawSentence();
+		drawPanel();
+	}
+
 	function focusBlank(id: Blank) {
 		blanks[id].button.focus({ preventScroll: true });
 	}
@@ -472,19 +460,20 @@ export function createSearch(
 		);
 	}
 
-	function focusOn(subject: string) {
-		if (!sentence.subjects.includes(subject))
-			sentence = { ...sentence, subjects: [...sentence.subjects, subject] };
+	function ask(next: Sentence) {
+		sentence = next;
 		typed = "";
 		open = null;
 		apply();
 	}
 
+	function focusOn(subject: string) {
+		const subjects = [...new Set([...sentence.subjects, subject])];
+		ask({ ...sentence, subjects });
+	}
+
 	function reset() {
-		sentence = startingSentence(today);
-		typed = "";
-		open = null;
-		apply();
+		ask(startingSentence(today));
 	}
 
 	function showAnyTime() {
@@ -492,10 +481,7 @@ export function createSearch(
 	}
 
 	function showDay(date: string) {
-		sentence = { ...startingSentence(today), time: `m:${date.slice(0, 7)}` };
-		typed = "";
-		open = null;
-		apply();
+		ask({ ...startingSentence(today), time: `m:${date.slice(0, 7)}` });
 	}
 
 	function refresh() {
@@ -541,20 +527,12 @@ export function createSearch(
 	// Path outlives redrawn button
 	document.addEventListener("focusin", (event) => {
 		if (open === null || isPhone()) return;
-		if (!event.composedPath().includes(root)) {
-			open = null;
-			drawSentence();
-			drawPanel();
-		}
+		if (!event.composedPath().includes(root)) close();
 	});
 	document.addEventListener("click", (event) => {
 		if (open === null) return;
 		const path = event.composedPath();
-		if (!path.includes(root) || path.includes(backdrop)) {
-			open = null;
-			drawSentence();
-			drawPanel();
-		}
+		if (!path.includes(root) || path.includes(backdrop)) close();
 	});
 	window.addEventListener("resize", place);
 	window.addEventListener("scroll", place, { passive: true });

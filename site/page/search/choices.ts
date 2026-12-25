@@ -22,35 +22,29 @@ const BIG_TOPIC = 5;
 const KEYWORDS_LISTED = 14;
 const KEYWORDS_FOUND = 24;
 
-const KINDS: { id: Sentence["kind"]; word: string }[] = [
-	{ id: "all", word: "everything" },
-	{ id: "paper", word: "papers" },
-	{ id: "reading", word: "news and articles" },
-];
+export const KIND_WORDS: Record<Sentence["kind"], string> = {
+	all: "everything",
+	paper: "papers",
+	reading: "news and articles",
+};
 
-const READS: {
-	id: NonNullable<Sentence["marks"]["read"]>;
-	word: string;
-	icon: IconName;
-}[] = [
-	{ id: "unread", word: "unread", icon: "mail" },
-	{ id: "abstract", word: "abstract read", icon: "letter-text" },
-	{ id: "paper", word: "paper read", icon: "newspaper" },
-];
+type ReadChoice = NonNullable<Sentence["marks"]["read"]>;
+export const READS: Record<ReadChoice, { word: string; icon: IconName }> = {
+	unread: { word: "unread", icon: "mail" },
+	abstract: { word: "abstract read", icon: "letter-text" },
+	paper: { word: "paper read", icon: "newspaper" },
+};
 
 const TAGS: { name: string; icon: IconName }[] = [
 	{ name: "To read", icon: "library" },
 	{ name: "Learn first", icon: "lightbulb" },
 ];
 
-const NOTES: {
-	id: "commented" | "highlighted";
-	word: string;
-	icon: IconName;
-}[] = [
-	{ id: "commented", word: "commented", icon: "message-square-plus" },
-	{ id: "highlighted", word: "highlighted", icon: "highlighter" },
-];
+export function subjectLabel(subject: string): string {
+	if (subject === "none") return "no topic yet";
+	if (subject.startsWith("f:")) return `anything in ${subject.slice(2)}`;
+	return subject.slice(2);
+}
 
 function monthsOf(entries: readonly SearchEntry[], today: string) {
 	const months = new Set(entries.map((entry) => entry.date.slice(0, 7)));
@@ -75,8 +69,11 @@ export function timeWord(time: string, today: string): string {
 
 let wordCount = 0;
 
-type WordOptions = {
+type Choice = {
 	key: string;
+	label: string;
+	pressed: boolean;
+	change: Partial<Sentence>;
 	icon?: IconName;
 	quiet?: boolean;
 	// A radio, else a toggle
@@ -85,6 +82,10 @@ type WordOptions = {
 	name?: string;
 	// Always pickable
 	always?: boolean;
+	// Picking it closes the panel
+	closes?: boolean;
+	// Counted instead of the change
+	counted?: Partial<Sentence>;
 };
 
 // How each choice updates its count
@@ -95,13 +96,8 @@ export function recountChoices(panel: HTMLElement): void {
 		recounts.get(choice)?.();
 }
 
-function word(
-	label: string,
-	count: () => number,
-	pressed: boolean,
-	press: () => void,
-	options: WordOptions,
-) {
+function word(ctx: PanelContext, choice: Choice) {
+	const { label, pressed } = choice;
 	const id = `search-count-${++wordCount}`;
 	const cut = label.lastIndexOf(" ");
 	const number = new Text();
@@ -110,14 +106,12 @@ function word(
 		"button",
 		{
 			type: "button",
-			class: options.quiet
-				? "search__word search__word--quiet"
-				: "search__word",
-			"data-key": options.key,
-			"aria-label": options.name ?? label,
+			class: choice.quiet ? "search__word search__word--quiet" : "search__word",
+			"data-key": choice.key,
+			"aria-label": choice.name ?? label,
 			"aria-describedby": id,
 		},
-		options.icon === undefined ? null : iconSvg(options.icon),
+		choice.icon === undefined ? null : iconSvg(choice.icon),
 		label.slice(0, cut + 1),
 		el(
 			"span",
@@ -127,7 +121,7 @@ function word(
 		),
 		el("span", { id: id, class: "visually-hidden" }, spoken),
 	);
-	if (options.single) {
+	if (choice.single) {
 		button.setAttribute("role", "radio");
 		button.setAttribute("aria-checked", String(pressed));
 		button.tabIndex = pressed ? 0 : -1;
@@ -135,14 +129,16 @@ function word(
 		button.setAttribute("aria-pressed", String(pressed));
 	}
 	const recount = () => {
-		const found = count();
+		const found = ctx.count(choice.counted ?? choice.change);
 		number.data = String(found);
 		spoken.data = `${found} ${entryWord(found)}`;
-		button.disabled = found === 0 && !pressed && !options.always;
+		button.disabled = found === 0 && !pressed && !choice.always;
 	};
 	recount();
 	recounts.set(button, recount);
-	button.addEventListener("click", press);
+	button.addEventListener("click", () =>
+		ctx.pick(choice.change, choice.closes === true),
+	);
 	return button;
 }
 
@@ -179,52 +175,46 @@ function groupLabel(text: string) {
 	return el("span", { class: "search__group" }, text);
 }
 
-export function kindPanel(ctx: PanelContext): Node[] {
+function toggleGroup(name: string, ...words: Node[]) {
 	return [
-		radioGroup(
-			"Kind",
-			...KINDS.map((kind) =>
-				word(
-					kind.word,
-					() => ctx.count({ kind: kind.id }),
-					ctx.sentence.kind === kind.id,
-					() => ctx.pick({ kind: kind.id }, true),
-					{ key: `kind:${kind.id}`, single: true },
-				),
-			),
+		groupLabel(name),
+		el(
+			"div",
+			{ class: "search__words", role: "group", "aria-label": name },
+			...words,
 		),
 	];
+}
+
+export function kindPanel(ctx: PanelContext): Node[] {
+	const kinds = ["all", "paper", "reading"] as const;
+	const words = kinds.map((kind) =>
+		word(ctx, {
+			key: `kind:${kind}`,
+			label: KIND_WORDS[kind],
+			pressed: ctx.sentence.kind === kind,
+			change: { kind },
+			single: true,
+			closes: true,
+		}),
+	);
+	return [radioGroup("Kind", ...words)];
 }
 
 export function timePanel(ctx: PanelContext): Node[] {
-	const choices = [
-		"today",
-		"week",
-		...monthsOf(ctx.entries, ctx.today).map((month) => `m:${month}`),
-		"any",
-	];
-	return [
-		radioGroup(
-			"Time",
-			...choices.map((time) =>
-				word(
-					timeWord(time, ctx.today),
-					() => ctx.count({ time: time }),
-					ctx.sentence.time === time,
-					() => ctx.pick({ time: time }, true),
-					{
-						key: `time:${time}`,
-						single: true,
-						quiet: !time.startsWith("m:"),
-					},
-				),
-			),
-		),
-	];
-}
-
-function trackWord(track: string): string {
-	return track === "" ? "main track" : track;
+	const months = monthsOf(ctx.entries, ctx.today).map((month) => `m:${month}`);
+	const words = ["today", "week", ...months, "any"].map((time) =>
+		word(ctx, {
+			key: `time:${time}`,
+			label: timeWord(time, ctx.today),
+			pressed: ctx.sentence.time === time,
+			change: { time },
+			single: true,
+			closes: true,
+			quiet: !time.startsWith("m:"),
+		}),
+	);
+	return [radioGroup("Time", ...words)];
 }
 
 export function venuePanel(ctx: PanelContext): Node[] {
@@ -236,60 +226,41 @@ export function venuePanel(ctx: PanelContext): Node[] {
 		known.set(written.track, written.label);
 		tracks.set(written.conference, known);
 	}
-	const venue = ctx.sentence.venue;
-	const pick = (key: string) => () => ctx.pick({ venue: key }, true);
-	const conferences = [...tracks.entries()].sort(([a], [b]) =>
-		a.localeCompare(b),
-	);
-	const rows = conferences.map(([conference, own]) => {
-		const row = el(
+	const venueWord = (
+		label: string,
+		venue: string,
+		look: { quiet?: boolean; name?: string } = {},
+	) =>
+		word(ctx, {
+			key: `venue:${venue}`,
+			label,
+			pressed: ctx.sentence.venue === venue,
+			change: { venue },
+			single: true,
+			closes: true,
+			...look,
+		});
+	const byName = (a: [string, unknown], b: [string, unknown]) =>
+		a[0].localeCompare(b[0]);
+	const rows = [...tracks].sort(byName).map(([conference, own]) => {
+		// Tracks beyond the main one
+		const listed = own.size > 1 || !own.has("") ? [...own].sort(byName) : [];
+		const trackWords = listed.map(([track, name]) =>
+			venueWord(track || "main track", `${conference}|${track}`, { name }),
+		);
+		return el(
 			"span",
 			null,
-			word(
-				conference,
-				() => ctx.count({ venue: conference }),
-				venue === conference,
-				pick(conference),
-				{ key: `venue:${conference}`, single: true },
-			),
+			venueWord(conference, conference),
+			trackWords.length > 0 &&
+				el("span", { class: "search__tracks" }, ...trackWords),
 		);
-		// Tracks beyond the main one
-		if (own.size > 1 || !own.has("")) {
-			const sorted = [...own.entries()].sort(([a], [b]) => a.localeCompare(b));
-			row.append(
-				el(
-					"span",
-					{ class: "search__tracks" },
-					...sorted.map(([track, label]) => {
-						const key = `${conference}|${track}`;
-						return word(
-							trackWord(track),
-							() => ctx.count({ venue: key }),
-							venue === key,
-							pick(key),
-							{ key: `venue:${key}`, single: true, name: label },
-						);
-					}),
-				),
-			);
-		}
-		return row;
 	});
 	return [
 		radioGroup(
 			"Venue",
-			word(
-				"any venue",
-				() => ctx.count({ venue: "" }),
-				venue === "",
-				pick(""),
-				{
-					key: "venue:",
-					single: true,
-					quiet: true,
-				},
-			),
-			conferences.length > 0 ? groupLabel("Conferences") : null,
+			venueWord("any venue", "", { quiet: true }),
+			rows.length > 0 ? groupLabel("Conferences") : null,
 			...rows,
 		),
 	];
@@ -297,78 +268,75 @@ export function venuePanel(ctx: PanelContext): Node[] {
 
 export function readPanel(ctx: PanelContext): Node[] {
 	const marks = ctx.sentence.marks;
-	const patch = (change: Partial<Sentence["marks"]>) => ({
-		marks: { ...marks, ...change },
-	});
-	const toggled = (tag: string) =>
-		marks.tags.includes(tag)
-			? marks.tags.filter((other) => other !== tag)
-			: [...marks.tags, tag];
+	const readWord = (
+		label: string,
+		read: ReadChoice | null,
+		look: { quiet?: boolean; icon?: IconName },
+	) =>
+		word(ctx, {
+			key: `read:${read ?? ""}`,
+			label,
+			pressed: marks.read === read,
+			change: { marks: { ...marks, read } },
+			single: true,
+			...look,
+		});
+	// Pressed toggles count what shows
+	const toggle = (choice: Choice) =>
+		word(ctx, { ...choice, counted: choice.pressed ? {} : choice.change });
+	const reads = ["unread", "abstract", "paper"] as const;
 	return [
 		groupLabel("Read"),
 		radioGroup(
 			"Read",
-			word(
-				"read or not",
-				() => ctx.count(patch({ read: null })),
-				marks.read === null,
-				() => ctx.pick(patch({ read: null }), false),
-				{ key: "read:", single: true, quiet: true },
-			),
-			...READS.map((read) =>
-				word(
-					read.word,
-					() => ctx.count(patch({ read: read.id })),
-					marks.read === read.id,
-					() => ctx.pick(patch({ read: read.id }), false),
-					{ key: `read:${read.id}`, single: true, icon: read.icon },
-				),
+			readWord("read or not", null, { quiet: true }),
+			...reads.map((read) =>
+				readWord(READS[read].word, read, { icon: READS[read].icon }),
 			),
 		),
-		groupLabel("Tagged"),
-		el(
-			"div",
-			{ class: "search__words", role: "group", "aria-label": "Tagged" },
-			...TAGS.map((tag) =>
-				word(
-					tag.name,
-					() =>
-						ctx.count(
-							marks.tags.includes(tag.name)
-								? {}
-								: patch({ tags: toggled(tag.name) }),
-						),
-					marks.tags.includes(tag.name),
-					() => ctx.pick(patch({ tags: toggled(tag.name) }), false),
-					{ key: `tag:${tag.name}`, icon: tag.icon },
-				),
-			),
+		...toggleGroup(
+			"Tagged",
+			...TAGS.map(({ name, icon }) => {
+				const pressed = marks.tags.includes(name);
+				const tags = pressed
+					? marks.tags.filter((other) => other !== name)
+					: [...marks.tags, name];
+				return toggle({
+					key: `tag:${name}`,
+					label: name,
+					pressed,
+					change: { marks: { ...marks, tags } },
+					icon,
+				});
+			}),
 		),
-		groupLabel("Notes"),
-		el(
-			"div",
-			{ class: "search__words", role: "group", "aria-label": "Notes" },
-			...NOTES.map((note) =>
-				word(
-					note.word,
-					() => ctx.count(marks[note.id] ? {} : patch({ [note.id]: true })),
-					marks[note.id],
-					() => ctx.pick(patch({ [note.id]: !marks[note.id] }), false),
-					{ key: `note:${note.id}`, icon: note.icon },
-				),
-			),
+		...toggleGroup(
+			"Notes",
+			toggle({
+				key: "note:commented",
+				label: "commented",
+				pressed: marks.commented,
+				change: { marks: { ...marks, commented: !marks.commented } },
+				icon: "message-square-plus",
+			}),
+			toggle({
+				key: "note:highlighted",
+				label: "highlighted",
+				pressed: marks.highlighted,
+				change: { marks: { ...marks, highlighted: !marks.highlighted } },
+				icon: "highlighter",
+			}),
 		),
-		groupLabel("Added"),
-		el(
-			"div",
-			{ class: "search__words", role: "group", "aria-label": "Added" },
-			word(
-				"ad hoc",
-				() => ctx.count(marks.adHoc ? {} : patch({ adHoc: true })),
-				marks.adHoc,
-				() => ctx.pick(patch({ adHoc: !marks.adHoc }), false),
-				{ key: "adhoc", icon: "square-kanban-plus", always: true },
-			),
+		...toggleGroup(
+			"Added",
+			toggle({
+				key: "adhoc",
+				label: "ad hoc",
+				pressed: marks.adHoc,
+				change: { marks: { ...marks, adHoc: !marks.adHoc } },
+				icon: "square-kanban-plus",
+				always: true,
+			}),
 		),
 	];
 }
@@ -385,32 +353,35 @@ export function subjectPanel(ctx: PanelContext): {
 } {
 	const list = el("div", { class: "search__words search__words--subjects" });
 	const subjects = ctx.sentence.subjects;
-	const topics = tally(
-		ctx.entries.flatMap((entry) => (entry.topic ? [entry.topic.name] : [])),
+	const classified = ctx.entries.flatMap((entry) => entry.topic ?? []);
+	const counted = tally(classified.map((topic) => topic.name));
+	const topics = counted.map(([name]) => name);
+	const small = counted
+		.filter(([, count]) => count < BIG_TOPIC)
+		.map(([name]) => name);
+	const fieldOf = new Map(classified.map(({ name, field }) => [name, field]));
+	const fields = tally(classified.map((topic) => topic.field)).map(
+		([field]) => field,
 	);
-	const fieldOf = new Map(
-		ctx.entries.flatMap((entry) =>
-			entry.topic ? [[entry.topic.name, entry.topic.field] as const] : [],
-		),
+	const keywords = tally(ctx.entries.flatMap((entry) => entry.keywords)).map(
+		([name]) => name,
 	);
-	const fields = tally(
-		ctx.entries.flatMap((entry) => (entry.topic ? [entry.topic.field] : [])),
-	).map(([field]) => field);
-	const keywords = tally(ctx.entries.flatMap((entry) => entry.keywords));
 
-	function subjectWord(key: string, label: string, quiet = false) {
-		const on = subjects.includes(key);
-		const next = on
+	function subjectWord(key: string) {
+		const pressed = subjects.includes(key);
+		const next = pressed
 			? subjects.filter((other) => other !== key)
 			: [...subjects, key];
-		return word(
-			label,
-			() => ctx.count({ subjects: next }),
-			on,
-			() => ctx.pick({ subjects: next }, false),
-			{ key: `subject:${key}`, quiet: quiet },
-		);
+		return word(ctx, {
+			key: `subject:${key}`,
+			label: subjectLabel(key),
+			pressed,
+			change: { subjects: next },
+			quiet: key === "none" || key.startsWith("f:"),
+		});
 	}
+	const wordsFor = (kind: "t" | "f" | "k", names: string[]) =>
+		names.map((name) => subjectWord(`${kind}:${name}`));
 
 	const input = el("input", {
 		type: "search",
@@ -425,141 +396,116 @@ export function subjectPanel(ctx: PanelContext): {
 	input.addEventListener("keydown", (event) => {
 		if (event.key !== "Enter") return;
 		const typed = ctx.typed.toLowerCase();
-		const topic = topics.find(([name]) => name.toLowerCase().startsWith(typed));
-		const keyword = keywords.find(([name]) => name.toLowerCase() === typed);
+		const topic = topics.find((name) => name.toLowerCase().startsWith(typed));
+		const keyword = keywords.find((name) => name.toLowerCase() === typed);
 		let found: string | null = null;
-		if (typed !== "" && topic !== undefined) found = `t:${topic[0]}`;
-		else if (typed !== "" && keyword !== undefined) found = `k:${keyword[0]}`;
+		if (typed !== "" && topic !== undefined) found = `t:${topic}`;
+		else if (typed !== "" && keyword !== undefined) found = `k:${keyword}`;
 		if (found !== null && !subjects.includes(found)) {
 			ctx.pick({ subjects: [...subjects, found] }, false);
 		}
 		ctx.done();
 	});
 
-	function drawFound(typed: string) {
+	// A label, then its words
+	const group = (label: string, words: Node[]) =>
+		words.length > 0 ? [groupLabel(label), ...words] : [];
+
+	function foundWords(typed: string): Node[] {
 		const has = (name: string) => name.toLowerCase().includes(typed);
-		const foundTopics = topics.filter(([name]) => has(name));
-		const foundFields = fields.filter(has);
-		const foundKeywords = keywords
-			.filter(([name]) => has(name))
-			.slice(0, KEYWORDS_FOUND);
-		if (!foundTopics.length && !foundFields.length && !foundKeywords.length) {
-			list.replaceChildren(
-				el("p", { class: "search__none" }, "No topic or keyword matches."),
-			);
-			return;
-		}
-		const nodes: Node[] = [];
-		if (foundTopics.length || foundFields.length) {
-			nodes.push(
-				groupLabel("Topics (OpenAlex)"),
-				...foundTopics.map(([name]) => subjectWord(`t:${name}`, name)),
-				...foundFields.map((field) =>
-					subjectWord(`f:${field}`, `anything in ${field}`, true),
-				),
-			);
-		}
-		if (foundKeywords.length) {
-			nodes.push(
-				groupLabel("Keywords (OpenAlex)"),
-				...foundKeywords.map(([name]) => subjectWord(`k:${name}`, name)),
-			);
-		}
-		list.replaceChildren(...nodes);
+		const found = [
+			...group("Topics (OpenAlex)", [
+				...wordsFor("t", topics.filter(has)),
+				...wordsFor("f", fields.filter(has)),
+			]),
+			...group(
+				"Keywords (OpenAlex)",
+				wordsFor("k", keywords.filter(has).slice(0, KEYWORDS_FOUND)),
+			),
+		];
+		if (found.length > 0) return found;
+		return [el("p", { class: "search__none" }, "No topic or keyword matches.")];
 	}
 
-	function drawListed() {
-		const big = topics.filter(([, count]) => count >= BIG_TOPIC);
-		const small = topics
-			.filter(([, count]) => count < BIG_TOPIC)
-			.map(([name]) => name);
-		const smallOn = small.some((name) => subjects.includes(`t:${name}`));
-		const tail = el("details", { class: "search__tail" });
-		if (smallOn) tail.open = true;
-		tail.append(
+	function moreTopics() {
+		const tail = el(
+			"details",
+			{ class: "search__tail" },
 			el("summary", null, `More topics (${small.length})`),
 			el(
 				"div",
 				{ class: "search__words" },
 				...fields.flatMap((field) => [
-					subjectWord(`f:${field}`, `anything in ${field}`, true),
-					...small
-						.filter((name) => fieldOf.get(name) === field)
-						.map((name) => subjectWord(`t:${name}`, name)),
+					subjectWord(`f:${field}`),
+					...wordsFor(
+						"t",
+						small.filter((name) => fieldOf.get(name) === field),
+					),
 				]),
 			),
 		);
-		const picked = subjects.filter((key) => key.startsWith("k:"));
-		const nodes: Node[] = [
-			word(
-				"any subject",
-				() => ctx.count({ subjects: [] }),
-				subjects.length === 0,
-				() => ctx.pick({ subjects: [] }, false),
-				{ key: "subject:", quiet: true },
-			),
-		];
-		if (topics.length) {
-			nodes.push(
-				groupLabel("Topics (OpenAlex)"),
-				...big.map(([name]) => subjectWord(`t:${name}`, name)),
-			);
-			if (small.length) nodes.push(tail);
-		}
-		if (picked.length) {
-			nodes.push(
-				groupLabel("Picked keywords"),
-				...picked.map((key) => subjectWord(key, key.slice(2))),
-			);
-		}
-		if (keywords.length) {
-			nodes.push(
-				groupLabel("Keywords (OpenAlex)"),
-				...keywords
-					.slice(0, KEYWORDS_LISTED)
-					.map(([name]) => subjectWord(`k:${name}`, name)),
-			);
-		}
-		const classified = ctx.entries.some((entry) => entry.topic !== null);
+		tail.open = small.some((name) => subjects.includes(`t:${name}`));
+		return tail;
+	}
+
+	function listedWords(): Node[] {
+		const big = counted
+			.filter(([, count]) => count >= BIG_TOPIC)
+			.map(([name]) => name);
 		const waiting = ctx.entries.some(
 			(entry) => entry.type === "paper" && entry.topic === null,
 		);
-		if (classified && waiting) {
-			nodes.push(
-				groupLabel("Not in OpenAlex yet"),
-				subjectWord("none", "no topic yet", true),
-			);
-		}
-		list.replaceChildren(...nodes);
+		return [
+			word(ctx, {
+				key: "subject:",
+				label: "any subject",
+				pressed: subjects.length === 0,
+				change: { subjects: [] },
+				quiet: true,
+			}),
+			...(topics.length > 0 ? [groupLabel("Topics (OpenAlex)")] : []),
+			...wordsFor("t", big),
+			...(small.length > 0 ? [moreTopics()] : []),
+			...group(
+				"Picked keywords",
+				subjects.filter((key) => key.startsWith("k:")).map(subjectWord),
+			),
+			...group(
+				"Keywords (OpenAlex)",
+				wordsFor("k", keywords.slice(0, KEYWORDS_LISTED)),
+			),
+			...(topics.length > 0 && waiting
+				? [groupLabel("Not in OpenAlex yet"), subjectWord("none")]
+				: []),
+		];
 	}
 
 	function drawWords() {
 		const typed = ctx.typed.toLowerCase();
-		if (typed === "") drawListed();
-		else drawFound(typed);
+		list.replaceChildren(...(typed === "" ? listedWords() : foundWords(typed)));
 	}
 	drawWords();
 
 	const nodes: Node[] = [input, list];
 	if (subjects.length > 1) {
-		const join = (which: Sentence["join"]) =>
+		const join = (which: Sentence["join"], text: string) =>
 			el(
 				"button",
-				{ type: "button", "aria-pressed": String(ctx.sentence.join === which) },
-				which === "or" ? "any" : "all",
+				{
+					type: "button",
+					"aria-pressed": String(ctx.sentence.join === which),
+					click: () => ctx.pick({ join: which }, false),
+				},
+				text,
 			);
-		const any = join("or");
-		const all = join("and");
-		any.addEventListener("click", () => ctx.pick({ join: "or" }, false));
-		all.addEventListener("click", () => ctx.pick({ join: "and" }, false));
 		nodes.push(
 			el(
 				"p",
 				{ class: "search__join", role: "group", "aria-label": "Entries about" },
 				"Entries about ",
-				any,
+				join("or", "any"),
 				" / ",
-				all,
+				join("and", "all"),
 			),
 		);
 	}

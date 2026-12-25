@@ -117,17 +117,23 @@ function matchesMarks(
 	return !wanted.adHoc || marks.adHoc;
 }
 
+export function wantsMarks(marks: Sentence["marks"]): boolean {
+	return (
+		marks.read !== null ||
+		marks.tags.length > 0 ||
+		marks.commented ||
+		marks.highlighted ||
+		marks.adHoc
+	);
+}
+
 export function opensDays(sentence: Sentence): boolean {
 	return (
 		sentence.time === "any" ||
 		sentence.kind !== "all" ||
 		sentence.subjects.length > 0 ||
 		sentence.venue !== "" ||
-		sentence.marks.read !== null ||
-		sentence.marks.tags.length > 0 ||
-		sentence.marks.commented ||
-		sentence.marks.highlighted ||
-		sentence.marks.adHoc
+		wantsMarks(sentence.marks)
 	);
 }
 
