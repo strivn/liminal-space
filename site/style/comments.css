@@ -30,8 +30,7 @@
 .highlight-float {
 	background: var(--bg);
 }
-.comment-float,
-.comment-float:hover {
+.comment-float {
 	background: var(--data);
 	border-color: var(--data);
 	color: var(--on-data);
@@ -78,10 +77,6 @@
 .comment-thread > .comment-thread__toggle[aria-expanded="true"] {
 	float: right;
 	margin-left: 8px;
-}
-.comment-thread:focus-visible {
-	outline: 2px solid transparent;
-	box-shadow: var(--focus-ring);
 }
 :where(.comment-thread, .takeaway-card) p {
 	margin: 0;

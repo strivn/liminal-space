@@ -25,9 +25,6 @@
 	grid-area: body;
 	min-width: 0;
 }
-section.day > h2 + .entry {
-	border-top: 0;
-}
 section.day > .entry:nth-child(1 of .entry:not([hidden])) {
 	border-top: 0;
 }
@@ -259,7 +256,6 @@ a:hover {
 	user-select: text;
 }
 
-.discuss,
 .highlight-float,
 .comment-float {
 	font: 500 14px / 20px var(--font-sans);
@@ -294,16 +290,8 @@ a:hover {
 	stroke-linecap: round;
 	stroke-linejoin: round;
 }
-.discuss:hover,
 .highlight-float:hover {
 	background: var(--surface);
-}
-.discuss {
-	color: var(--text);
-	text-decoration: none;
-}
-.discuss:hover {
-	color: var(--text);
 }
 .rail-button {
 	position: relative;
@@ -343,6 +331,12 @@ a:hover {
 }
 .rail-button:hover {
 	color: var(--text);
+}
+.discuss {
+	transition: background 0.15s var(--ease);
+}
+.discuss:hover {
+	background: var(--surface);
 }
 .rail-button:hover::before,
 .rail-button:focus-visible::before {
