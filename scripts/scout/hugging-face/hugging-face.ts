@@ -1,7 +1,7 @@
 // Hugging Face's daily papers
 
 import { isJsonObject } from "../../../shared/narrow.ts";
-import { request } from "../../lib/http.ts";
+import { requestJson } from "../../lib/http.ts";
 
 const HF_API = process.env.HF_API || "https://huggingface.co/api";
 const HF_RECHECKED = 10;
@@ -16,8 +16,6 @@ export type HuggingFacePaper = {
 	upvotes: number;
 	fromList: boolean;
 };
-
-type JsonAnswer = { json: unknown } | { problem: string; status?: number };
 
 function oneLine(value: unknown) {
 	return String(value || "")
@@ -117,24 +115,6 @@ export function latestList(
 	return [];
 }
 
-async function getJson(url: string): Promise<JsonAnswer> {
-	const answer = await request(url);
-	if ("problem" in answer) {
-		return { problem: answer.problem };
-	}
-	if (!answer.ok) {
-		return {
-			problem: `answered HTTP ${answer.status}`,
-			status: answer.status,
-		};
-	}
-	try {
-		return { json: JSON.parse(answer.text()) };
-	} catch {
-		return { problem: "answered with something that isn't JSON" };
-	}
-}
-
 export async function huggingFacePapers(
 	days: string[],
 	endsToday: boolean,
@@ -144,7 +124,7 @@ export async function huggingFacePapers(
 	for (const date of days) {
 		const url = `${HF_API}/daily_papers?date=${date}&limit=100`;
 		// biome-ignore lint/performance/noAwaitInLoops: stops at the first failed day: the ranking needs every day's list
-		const answer = await getJson(url);
+		const answer = await requestJson(url);
 		if (
 			"problem" in answer &&
 			answer.status === 400 &&
@@ -166,7 +146,7 @@ export async function huggingFacePapers(
 	const liveCounts: Record<string, number> = {};
 	for (const paper of rankHuggingFace(lists, {})) {
 		// biome-ignore lint/performance/noAwaitInLoops: one record at a time, so only one request to Hugging Face is open
-		const answer = await getJson(`${HF_API}/papers/${paper.id}`);
+		const answer = await requestJson(`${HF_API}/papers/${paper.id}`);
 		if (
 			"json" in answer &&
 			isJsonObject(answer.json) &&
