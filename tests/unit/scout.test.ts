@@ -1,15 +1,17 @@
 import assert from "node:assert/strict";
 import {
+	cpSync,
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
 	readdirSync,
 	readFileSync,
 	rmSync,
+	symlinkSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import type {
 	Options,
 	PreToolUseHookInput,
@@ -636,6 +638,61 @@ test("security: a dry run whose output holds the subscription token twice is pri
 	const { env } = JSON.parse(ran.stdout).options;
 	assert.equal(env.LANG, "[token removed]");
 	assert.equal(env.CLAUDE_CODE_OAUTH_TOKEN, "[token removed]");
+});
+
+test("security: a run whose session ends on an error naming the subscription token prints and logs [token removed] in its place", async () => {
+	const token = "sk-ant-oat01-unit-test-token-7d21";
+	const repo = tempFolder("liminal-unit-scout-run-");
+	for (const name of ["package.json", "scripts", "shared"]) {
+		cpSync(name, join(repo, name), { recursive: true });
+	}
+	// Leaves the real SDK out
+	mkdirSync(join(repo, "node_modules"));
+	for (const name of ["entities", "fast-xml-parser", "undici"]) {
+		symlinkSync(
+			resolve("node_modules", name),
+			join(repo, "node_modules", name),
+		);
+	}
+	const result = {
+		...ANSWERED,
+		result: `Login ${token} failed`,
+		total_cost_usd: 0,
+	};
+	const sdk = join(repo, "stand-in-sdk.mjs");
+	writeFileSync(
+		sdk,
+		`export async function* query() { yield ${JSON.stringify(result)}; }\n`,
+	);
+	for (const tool of ["bwrap", "socat"]) {
+		writeFileSync(join(repo, tool), "", { mode: 0o755 });
+	}
+
+	const ran = await runScript(
+		join(repo, "scripts/scout/scout.ts"),
+		["--foreground"],
+		{
+			CLAUDE_CODE_OAUTH_TOKEN: token,
+			HOME: repo,
+			LIMINAL_CACHE: repo,
+			PATH: repo,
+			SCOUT_SDK: sdk,
+			TMPDIR: repo,
+		},
+	);
+
+	const shown = "Login [token removed] failed";
+	assert.equal(ran.stdout, `${shown}\n`);
+	assert.equal(
+		ran.stderr,
+		`scout.ts: the run failed: the session ended on an error: ${shown}\n`,
+	);
+	const logs = join(repo, ".scout-logs");
+	const [log = ""] = readdirSync(logs).map((name) =>
+		readFileSync(join(logs, name), "utf8"),
+	);
+	assert.ok(log.includes(`${FINAL_HEADING}\n\n${shown}\n`), log);
+	assert.ok(!log.includes(token), "the token is in the log");
 });
 
 test("security: a subscription token holding a line break is refused with 'CLAUDE_CODE_OAUTH_TOKEN must be one line' before a scratch folder is made", async () => {
