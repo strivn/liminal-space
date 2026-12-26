@@ -1,16 +1,10 @@
-import { randomBytes } from "node:crypto";
 import {
 	appendFileSync,
-	chmodSync,
 	existsSync,
 	readFileSync,
 	realpathSync,
-	renameSync,
-	rmSync,
 	statSync,
-	writeFileSync,
 } from "node:fs";
-import { basename, dirname, join } from "node:path";
 import { normalizeId } from "../../shared/arxiv-id.ts";
 import { cleanEntry } from "../../shared/clean-text.ts";
 import {
@@ -24,6 +18,7 @@ import {
 	type JsonObject,
 } from "../../shared/narrow.ts";
 import type { Fail } from "../lib/cli.ts";
+import { writeWhole } from "../lib/write-whole.ts";
 
 type DigestsFile = { lines: string[]; digests: DigestLine[] };
 
@@ -164,24 +159,10 @@ export function writeChangedLines(
 			read.lines[index] = `digest(${JSON.stringify(digest)});`;
 		}
 	}
-	// Temp file, then rename
 	const real = realpathSync(file);
-	// wx refuses existing paths
-	const temporary = join(
-		dirname(real),
-		`.${basename(real)}.${randomBytes(8).toString("hex")}.tmp`,
-	);
 	try {
-		const mode = statSync(real).mode & 0o777;
-		writeFileSync(temporary, read.lines.join("\n"), { flag: "wx", mode: mode });
-		// Umask strips bits; chmod restores
-		chmodSync(temporary, mode);
-		renameSync(temporary, real);
+		writeWhole(real, read.lines.join("\n"), statSync(real).mode & 0o777);
 	} catch (error) {
-		// EEXIST means someone else's file
-		if (errorCode(error) !== "EEXIST") {
-			rmSync(temporary, { force: true });
-		}
 		stop(real, errorCode(error));
 	}
 }
