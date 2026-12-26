@@ -22,7 +22,13 @@ import {
 	linkLabel,
 	normalizeUrl,
 } from "../../shared/text.ts";
-import { type Fail, failer } from "../lib/cli.ts";
+import {
+	reportAdded,
+	reportAlreadyThere,
+	reportFailed,
+	reportingFailer,
+} from "../lib/add-outcomes.ts";
+import type { Fail } from "../lib/cli.ts";
 import {
 	daysBefore,
 	jakartaToday,
@@ -36,7 +42,7 @@ import {
 	readDigestsText,
 } from "./digests-file.ts";
 
-const fail: Fail = failer("digests.ts");
+const fail: Fail = reportingFailer("digests.ts");
 
 const USAGE =
 	"usage: node scripts/digests/digests.ts status [--date YYYY-MM-DD] <digests file> | " +
@@ -297,40 +303,48 @@ function add(file: string, itemsFile: string, day: string, adHoc: boolean) {
 	}
 
 	const accepted: JsonObject[] = [];
+	const acceptedPlaces: string[] = [];
 	const addedNow = new Set<string>();
 	let refused = false;
 	for (let k = 0; k < items.length; k++) {
 		const item = cleanEntry(items[k]);
+		const place = `entry ${k + 1}`;
 		const problems = entryProblems(item, "add");
 		if (problems.length > 0) {
 			console.error(
-				`digests.ts: refused ${linkLabel(item, `entry ${k + 1}`)}: ${problems.join("; ")}`,
+				`digests.ts: refused ${linkLabel(item, place)}: ${problems.join("; ")}`,
 			);
+			reportFailed([place], `refused: ${problems.join("; ")}`);
 			refused = true;
 			continue;
 		}
 		// entryProblems already validated the item
 		const valid = item as JsonObject & { url: string };
 		if (!adHoc && valid.ad_hoc !== undefined) {
+			const problem = '"ad_hoc" is set by add --ad-hoc, not by an item';
 			console.error(
-				`digests.ts: refused ${linkLabel(item, `entry ${k + 1}`)}: "ad_hoc" is set by add --ad-hoc, not by an item`,
+				`digests.ts: refused ${linkLabel(item, place)}: ${problem}`,
 			);
+			reportFailed([place], `refused: ${problem}`);
 			refused = true;
 			continue;
 		}
 		const url = normalizeUrl(valid.url);
 		if (known.has(url)) {
 			console.error(`digests.ts: already in ${file}, skipped: ${valid.url}`);
+			reportAlreadyThere([place]);
 			continue;
 		}
 		if (addedNow.has(url)) {
 			console.error(
 				`digests.ts: already added in this call, skipped: ${valid.url}`,
 			);
+			reportAlreadyThere([place]);
 			continue;
 		}
 		addedNow.add(url);
 		accepted.push(orderedEntry(valid, adHoc));
+		acceptedPlaces.push(place);
 	}
 	if (accepted.length === 0) {
 		fail("nothing added");
@@ -341,6 +355,7 @@ function add(file: string, itemsFile: string, day: string, adHoc: boolean) {
 	} catch (error) {
 		fail(`can't append to ${file} (${errorCode(error)})`);
 	}
+	reportAdded(acceptedPlaces);
 	for (const entry of accepted) {
 		console.log(`added ${entry.id} ${entry.title}`);
 	}
