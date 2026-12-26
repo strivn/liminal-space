@@ -5,11 +5,6 @@
 }
 .search__title {
 	margin: 0 0 6px;
-	font-size: 12px;
-	line-height: 16px;
-	font-weight: 600;
-	letter-spacing: 2px;
-	text-transform: uppercase;
 	color: var(--text-secondary);
 }
 /* Words 500, blanks 300 */
@@ -24,18 +19,10 @@
 	white-space: nowrap;
 }
 .search__blank {
-	appearance: none;
 	display: inline;
-	margin: 0;
-	padding: 0;
-	border: 0;
 	border-radius: 2px;
-	background: none;
-	color: inherit;
-	font: inherit;
 	font-weight: 300;
 	white-space: normal;
-	cursor: pointer;
 	text-decoration: underline 2px dashed var(--text-secondary);
 	text-underline-offset: 5px;
 	-webkit-box-decoration-break: clone;
@@ -69,16 +56,9 @@
 }
 .search__reset,
 .linklike {
-	appearance: none;
-	margin: 0;
-	padding: 0;
-	border: 0;
-	background: none;
 	color: var(--link);
-	font: inherit;
 	text-decoration: underline;
 	text-underline-offset: 3px;
-	cursor: pointer;
 }
 .search__reset:hover,
 .linklike:hover {
@@ -91,7 +71,8 @@
 .search__join button:focus-visible,
 .search__box:focus-visible,
 .search__tail summary:focus-visible,
-.linklike:focus-visible {
+.linklike:focus-visible,
+.entry__subject:focus-visible {
 	outline: none;
 	border-radius: 4px;
 	box-shadow: var(--focus-ring);
@@ -109,10 +90,6 @@
 	max-height: min(60vh, 520px);
 	overflow-y: auto;
 	overscroll-behavior: contain;
-}
-.search__choices[hidden],
-.search__backdrop[hidden] {
-	display: none;
 }
 .search__choices-head {
 	display: flex;
@@ -136,17 +113,11 @@
 	white-space: nowrap;
 }
 .search__done {
-	appearance: none;
-	margin: 0;
 	padding: 2px 8px;
-	border: 0;
 	border-radius: 6px;
-	background: none;
 	color: var(--text);
-	font: inherit;
 	font-size: 14px;
 	font-weight: 600;
-	cursor: pointer;
 }
 .search__done:hover {
 	background: var(--surface);
@@ -169,27 +140,14 @@
 	line-height: 28px;
 }
 .search__word {
-	appearance: none;
-	margin: 0;
-	padding: 0;
-	border: 0;
-	background: none;
-	color: inherit;
-	font: inherit;
 	font-weight: 600;
 	text-align: left;
-	cursor: pointer;
 }
 .search__word svg {
 	width: 15px;
 	height: 15px;
 	margin-right: 6px;
 	vertical-align: -2px;
-	fill: none;
-	stroke: currentColor;
-	stroke-width: 2;
-	stroke-linecap: round;
-	stroke-linejoin: round;
 	color: var(--text-secondary);
 }
 .search__word sup {
@@ -223,11 +181,6 @@
 .search__group {
 	flex-basis: 100%;
 	margin-top: 12px;
-	font-size: 12px;
-	line-height: 16px;
-	font-weight: 600;
-	letter-spacing: 2px;
-	text-transform: uppercase;
 	color: var(--text-secondary);
 }
 .search__group:first-child {
@@ -271,16 +224,9 @@
 	color: var(--text-secondary);
 }
 .search__join button {
-	appearance: none;
-	margin: 0;
 	padding: 0 6px;
-	border: 0;
 	border-radius: 4px;
-	background: none;
-	color: inherit;
-	font: inherit;
 	font-weight: 700;
-	cursor: pointer;
 }
 .search__join button[aria-pressed="true"] {
 	background: var(--pressed);
@@ -370,9 +316,6 @@
 		z-index: calc(var(--z-menu) - 1);
 		display: block;
 		background: var(--backdrop);
-	}
-	.search__backdrop[hidden] {
-		display: none;
 	}
 	html:has(.search__choices:not([hidden])) {
 		overflow: hidden;

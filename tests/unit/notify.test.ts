@@ -282,7 +282,6 @@ async function cronAt(time: Date, extra: Record<string, unknown> = {}) {
 		VAPID_PUBLIC_KEY: vapid.publicKey,
 		VAPID_PRIVATE_KEY: vapid.privateKey,
 		PUSH_SERVICE_ORIGIN: pushService.origin,
-		PUSH_TIMEOUT_MS: "300",
 		...extra,
 	});
 	await worker.scheduled(
@@ -402,7 +401,7 @@ test("privacy: the VAPID private key never appears in a response, a log line or 
 		VAPID_PRIVATE_KEY: VAPID_PRIVATE_SECRET,
 	});
 	db.exec("DELETE FROM notification_sends");
-	await cronAt(await slotAt("midday", TODAY));
+	await cronAt(await slotAt("midday", TODAY), { PUSH_TIMEOUT_MS: "300" });
 	const sendLogs = notifyLogs();
 	assert.equal(sendLogs.length, 2);
 	assert.equal(
@@ -626,7 +625,7 @@ test("a push service that fails or times out keeps the subscription, and the oth
 	] as [Device, Device, Device];
 	pushService.answers.set(pathOf(refusing), 500);
 	pushService.silent.add(pathOf(silent));
-	await cronAt(await slotAt("midday", TODAY));
+	await cronAt(await slotAt("midday", TODAY), { PUSH_TIMEOUT_MS: "2000" });
 	assert.equal(savedEndpoints().length, 3, "no subscription was removed");
 	assert.equal(
 		payloadsTo(fine).length,

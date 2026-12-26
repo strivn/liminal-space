@@ -8,7 +8,7 @@ import {
 import { findPassage } from "../../site/page/comments.ts";
 import { el } from "../../site/page/dom.ts";
 import { renderEntry } from "../../site/page/entry.ts";
-import { literalPieces, proseNodes } from "../../site/page/text.ts";
+import { literalPieces, proseNodes } from "../../site/page/tex-prose.ts";
 import { linkAddresses, typeset } from "../../site/page/typeset.ts";
 import { expectLinearReading } from "../support/growth.ts";
 import { loadKatex, unloadKatex } from "../support/page-site.ts";

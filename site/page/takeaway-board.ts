@@ -4,9 +4,15 @@ import type {
 	TakeawayChange,
 	TakeawaySource,
 } from "../../shared/owner-protocol.ts";
+import {
+	actionButton,
+	iconAction,
+	railButton,
+	saveAndCancel,
+	showRailIcon,
+} from "./buttons.ts";
 import { commentTime } from "./comments.ts";
 import { el, status, withdraw } from "./dom.ts";
-import { railButton, showRailIcon, withIcon } from "./icons.ts";
 import {
 	needsSignIn,
 	reloadButton,
@@ -124,14 +130,10 @@ export function createTakeawayBoard(
 		text.value = draft.text;
 		const question = el("textarea", { id: QUESTION_ID, rows: "2" });
 		question.value = draft.question;
-		const save = withIcon(
-			el("button", { type: "submit", class: "comment-editor__save" }),
-			"Save",
-		);
-		const cancel = withIcon(
-			el("button", { type: "button", class: "comment-editor__cancel" }),
-			"Cancel",
-		);
+		const { save, cancel } = saveAndCancel(() => {
+			drafts.delete(entry.id);
+			draw();
+		});
 		const form = el(
 			"form",
 			{ class: "comment-editor takeaway-editor" },
@@ -155,10 +157,6 @@ export function createTakeawayBoard(
 			event.preventDefault();
 			if (text.value.trim() === "") return;
 			saveDraft(entry, draft);
-		});
-		cancel.addEventListener("click", () => {
-			drafts.delete(entry.id);
-			draw();
 		});
 		updateSave();
 		return form;
@@ -187,31 +185,13 @@ export function createTakeawayBoard(
 		if (takeaway.edited !== null) meta += " · edited";
 		node.append(el("p", { class: "takeaway-card__meta" }, meta));
 		const warning = warnings.get(takeaway.id);
-		if (warning !== undefined) {
-			const shownWarning = status("warning", warning);
-			shownWarning.classList.add("takeaway-card__warning");
-			node.append(shownWarning);
-		}
-		const actions = el("div", { class: "comment__actions" });
-		if (warning?.startsWith("Not saved")) {
-			const retry = el(
-				"button",
-				{ type: "button", class: "comment-action" },
-				"Retry",
-			);
-			retry.addEventListener("click", () => {
-				save(entry, takeaway);
-				draw();
-			});
-			actions.append(retry);
-		}
-		if (warning !== undefined && needsSignIn(warning))
-			actions.append(reloadButton());
-		const edit = withIcon(
-			el("button", { type: "button", class: "comment-action" }),
-			"Edit",
-		);
-		edit.addEventListener("click", () => {
+		if (warning !== undefined)
+			node.append(status("warning", warning, "takeaway-card__warning"));
+		const retry = () => {
+			save(entry, takeaway);
+			draw();
+		};
+		const edit = () => {
 			drafts.set(entry.id, {
 				id: takeaway.id,
 				text: takeaway.text,
@@ -219,14 +199,17 @@ export function createTakeawayBoard(
 			});
 			draw();
 			focusBox(TEXT_ID);
-		});
-		const remove = withIcon(
-			el("button", { type: "button", class: "comment-action" }),
-			"Delete",
+		};
+		node.append(
+			el(
+				"div",
+				{ class: "comment__actions" },
+				warning?.startsWith("Not saved") && actionButton("Retry", retry),
+				warning !== undefined && needsSignIn(warning) && reloadButton(),
+				iconAction("Edit", edit),
+				iconAction("Delete", () => deleteTakeaway(entry, takeaway)),
+			),
 		);
-		remove.addEventListener("click", () => deleteTakeaway(entry, takeaway));
-		actions.append(edit, remove);
-		node.append(actions);
 		return node;
 	}
 
@@ -351,12 +334,12 @@ export function createTakeawayBoard(
 	}
 
 	function button(entry: Entry) {
-		const takeaway = railButton("takeaway", "takeaway", "Takeaway");
+		const takeaway = railButton("takeaway", "notebook-pen", "Takeaway");
 		const showCount = () => {
 			const count = takeawaysOn(entry.id).length;
 			let name = "Takeaway";
 			if (count > 0) name = `Takeaway (${count})`;
-			showRailIcon(takeaway, "takeaway", name);
+			showRailIcon(takeaway, "notebook-pen", name);
 			takeaway.classList.toggle("rail-button--filled", count > 0);
 			if (count > 0)
 				takeaway.append(

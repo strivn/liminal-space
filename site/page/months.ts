@@ -81,53 +81,53 @@ export function createMonths(model: PageModel, deps: MonthsDeps): Months {
 		model.newestSection.append(...deps.dayEntries(model.newest, "now"));
 		main.append(model.newestSection);
 		for (const day of days.slice(1)) {
-			const details = el(
-				"details",
-				{ class: "day", "data-date": day.date },
-				dayRow(day.date),
-				...deps.dayEntries(day, "on unfold"),
-			);
-			details.addEventListener("toggle", () => {
-				if (!details.open) return;
-				typesetFolded(details);
-				deps.drawComments(details);
-			});
-			main.append(details);
-			model.olderPairs.push({
+			const drawn = {
 				day: day,
-				details: details,
 				month: day.date.slice(0, 7),
 				ids: null,
 				indexEntries: [],
-				error: null,
-			});
-		}
-		for (const indexDay of laterDays) {
-			const ids = indexDay.entries.map((entry) => entry.id);
-			const details = el(
-				"details",
-				{ class: "day", "data-date": indexDay.date },
-				dayRow(indexDay.date),
-			);
-			main.append(details);
-			const pair: OlderDay = {
-				day: { date: indexDay.date, entries: [] },
-				details: details,
-				month: indexDay.month,
-				ids: ids,
-				indexEntries: indexDay.entries,
-				error: null,
 			};
-			model.olderPairs.push(pair);
-			details.addEventListener("toggle", () => {
-				if (!details.open) return;
+			addDay(main, drawn, deps.dayEntries(day, "on unfold"), unfolded);
+		}
+		for (const { date, month, entries } of laterDays) {
+			const waiting = {
+				day: { date: date, entries: [] },
+				month: month,
+				ids: entries.map((entry) => entry.id),
+				indexEntries: entries,
+			};
+			addDay(main, waiting, [], (pair) => {
 				if (pair.ids !== null) openOlderDay(pair);
-				else if (pair.month === newestMonth) unfolded(details);
+				else if (pair.month === newestMonth) unfolded(pair);
 			});
 		}
 	}
 
-	function unfolded(details: HTMLDetailsElement) {
+	function addDay(
+		main: HTMLElement,
+		older: Omit<OlderDay, "details" | "error">,
+		entries: HTMLElement[],
+		onOpen: (pair: OlderDay) => void,
+	) {
+		const date = older.day.date;
+		const details = el(
+			"details",
+			{
+				class: "day",
+				"data-date": date,
+				toggle: () => {
+					if (details.open) onOpen(pair);
+				},
+			},
+			dayRow(date),
+			...entries,
+		);
+		const pair: OlderDay = { ...older, details: details, error: null };
+		main.append(details);
+		model.olderPairs.push(pair);
+	}
+
+	function unfolded({ details }: OlderDay) {
 		typesetFolded(details);
 		deps.drawComments(details);
 	}
@@ -141,20 +141,22 @@ export function createMonths(model: PageModel, deps: MonthsDeps): Months {
 		const nodes = deps.dayEntries(day, folded ? "on unfold" : "now");
 		pair.ids = null;
 		clearLoading(pair);
-		if (pair.error !== null) {
-			pair.error.remove();
-			pair.error = null;
-		}
+		clearError(pair);
 		pair.day = day;
 		if (entries.length === 0) {
 			pair.details.remove();
-			if (pair.row) pair.row.remove();
-			if (pair.titles) pair.titles.remove();
+			pair.row?.remove();
+			pair.titles?.remove();
 			return;
 		}
 		if (pair.titles) pair.titles.replaceChildren(...contentsTitles(entries));
 		pair.details.append(...nodes);
 		if (!folded) deps.drawComments(pair.details);
+	}
+
+	function clearError(pair: OlderDay) {
+		pair.error?.remove();
+		pair.error = null;
 	}
 
 	function clearLoading(pair: OlderDay) {
@@ -344,8 +346,7 @@ export function createMonths(model: PageModel, deps: MonthsDeps): Months {
 		clearLoading(pair);
 		if (pair.error !== null) return;
 		announce("Couldn't load this day", "quiet", NOTICE_MS);
-		const error = status("danger", "Couldn't load this day");
-		error.classList.add("day__error");
+		const error = status("danger", "Couldn't load this day", "day__error");
 		const summary = pair.details.querySelector("summary");
 		if (summary) summary.after(error);
 		pair.error = error;
@@ -358,10 +359,7 @@ export function createMonths(model: PageModel, deps: MonthsDeps): Months {
 
 	function openOlderDay(pair: OlderDay) {
 		if (pair.ids === null) return;
-		if (pair.error !== null) {
-			pair.error.remove();
-			pair.error = null;
-		}
+		clearError(pair);
 		// Shows while the month arrives
 		if (pair.details.querySelector(".day__loading") === null)
 			pair.details

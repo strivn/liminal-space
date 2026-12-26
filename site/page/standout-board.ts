@@ -1,6 +1,7 @@
+import { railToggles } from "./buttons.ts";
 import { jakartaToday } from "./days.ts";
 import { withdraw } from "./dom.ts";
-import { railToggles } from "./icons.ts";
+import { copyMarks } from "./marks.ts";
 import { type Sender, sendOrRollBack, UNREACHABLE } from "./owner.ts";
 import { SELECTED_TEXT } from "./selected.ts";
 import { takeSiteState } from "./state.ts";
@@ -16,16 +17,6 @@ export type StandoutBoard = {
 	replace: (fresh: Standouts) => void;
 	onChange: (listener: () => void) => void;
 };
-
-// Prototype-free, so __proto__ is safe
-function copyMarks(marks: Standouts): Standouts {
-	const copy: Standouts = Object.create(null);
-	for (const id of Object.keys(marks)) {
-		const mark = marks[id];
-		if (mark !== undefined) copy[id] = { date: mark.date, note: mark.note };
-	}
-	return copy;
-}
 
 export function createStandoutBoard(
 	saved: Standouts,
@@ -134,7 +125,7 @@ export function createStandoutBoard(
 		const group = railToggles(
 			[
 				{
-					icon: "shaped",
+					icon: "compass",
 					name: SELECTED_TEXT.mark,
 					pressed: () => marks[entry.id]?.date != null,
 					press: () => press(entry.id),
