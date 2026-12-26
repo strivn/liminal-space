@@ -802,7 +802,6 @@ async function launchWorker(cloud: Cloud): Promise<void> {
 		GITHUB_API: cloud.accessUrl,
 		ANTHROPIC_API: cloud.accessUrl,
 		PUSH_SERVICE_ORIGIN: cloud.accessUrl,
-		PUSH_TIMEOUT_MS: "300",
 	};
 	if (cloud.cooldownSeconds !== null) {
 		vars.JWKS_COOLDOWN_SECONDS = cloud.cooldownSeconds;
