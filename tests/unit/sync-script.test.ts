@@ -183,6 +183,7 @@ function hostedOf(
 type Database = {
 	entries: { id: string; date: string; json: string }[];
 	reads?: string[];
+	feedback?: { mark: string; date: string; json: string }[];
 };
 type Asked = {
 	path: string;
@@ -256,6 +257,8 @@ async function d1(database: Database, failWith?: number, delayMs = 0) {
 					);
 				} else if (sql.includes("FROM read_state")) {
 					rows = (database.reads || []).map((id) => ({ entry_id: id }));
+				} else if (sql.includes("FROM feedback")) {
+					rows = database.feedback || [];
 				} else if (sql.includes("WHERE date = ?")) {
 					rows = database.entries.filter(
 						(entry) => entry.date === body.params[0],
@@ -606,6 +609,7 @@ const SCENARIOS: Record<string, Scenario> = {
 				row(paper(3), "2026-10-04"),
 			],
 			reads: ["arxiv:2610.00003", "arxiv:2610.00001"],
+			feedback: [{ mark: "like", date: TODAY, json: JSON.stringify(paper(2)) }],
 		});
 		const file = join(dir, "digests.js");
 		const result = await sync(dir, ["pull", "--database", file], {
@@ -617,6 +621,9 @@ const SCENARIOS: Record<string, Scenario> = {
 			file: readFileSync(file, "utf8"),
 			pulled: readFileSync(join(dir, "digests.pulled.js"), "utf8"),
 			reads: JSON.parse(readFileSync(join(dir, "digests.read.json"), "utf8")),
+			feedback: JSON.parse(
+				readFileSync(join(dir, "cache", "feedback.json"), "utf8"),
+			),
 			asked: stand.asked,
 		};
 	},
@@ -897,7 +904,7 @@ describe("pull", () => {
 });
 
 describe("pull --database and count --database", () => {
-	test("pull --database writes the entries and the read marks of the named database, using the API token", () => {
+	test("pull --database writes the entries, the read marks and the liked papers of the named database, using the API token", () => {
 		const o = outcomes.databasePull;
 		expect(o.result.code).toBe(0);
 		expect(o.result.stdout).toBe("pulled 3 entries over 2 days\n");
@@ -907,6 +914,9 @@ describe("pull --database and count --database", () => {
 		expect(o.file).toBe(expected);
 		expect(o.pulled).toBe(expected);
 		expect(o.reads).toEqual(["arxiv:2610.00001", "arxiv:2610.00003"]);
+		expect(o.feedback.liked.map((each: { id: string }) => each.id)).toEqual([
+			"arxiv:2610.00002",
+		]);
 		for (const asked of o.asked) {
 			expect(asked.path).toBe(
 				"/accounts/account-1/d1/database/database-1/query",
