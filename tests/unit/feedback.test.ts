@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, test } from "vitest";
-import { databaseFeedback } from "../../scripts/deploy/sync.ts";
+import { databaseFeedback } from "../../scripts/deploy/sync/database.ts";
 import type { FeedbackRow } from "../../scripts/lib/feedback.ts";
 import { feedbackFileOf, readFeedback } from "../../scripts/lib/feedback.ts";
 import type { PoolRecord } from "../../scripts/scout/plan/pool.ts";
@@ -234,7 +234,9 @@ test("pull --database reads an OK mark and passes it on as liked", async () => {
 	).run("arxiv:2609.00001", "ok", "2026-10-05");
 	process.env.LIMINAL_TODAY = "2026-10-06";
 	try {
-		const { databaseFeedback } = await import("../../scripts/deploy/sync.ts");
+		const { databaseFeedback } = await import(
+			"../../scripts/deploy/sync/database.ts"
+		);
 		const rows = await databaseFeedback(async (sql, params) =>
 			db.prepare(sql).all(...params),
 		);

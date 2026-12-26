@@ -6,7 +6,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { afterEach, beforeAll, test, vi } from "vitest";
 import type * as SiteRequests from "../../scripts/deploy/site-requests.ts";
-import type * as Sync from "../../scripts/deploy/sync.ts";
+import type * as Push from "../../scripts/deploy/sync/push.ts";
 import type { JsonObject } from "../../shared/narrow.ts";
 import { MAX_BODY_BYTES, MAX_ENTRIES } from "../../shared/push-protocol.ts";
 import { migratedDatabase } from "../fixtures/worker-in-node.ts";
@@ -15,6 +15,7 @@ import { closeServers, serve } from "../support/local-server.ts";
 import { storeEntry, storeStandout } from "../support/seeds.ts";
 
 const SCRIPT = new URL("../../scripts/deploy/sync.ts", import.meta.url);
+const PUSH = new URL("../../scripts/deploy/sync/push.ts", import.meta.url);
 const SITE_REQUESTS = new URL(
 	"../../scripts/deploy/site-requests.ts",
 	import.meta.url,
@@ -35,14 +36,14 @@ function paper(n: number, abstractLength = 0): JsonObject {
 	});
 }
 
-function places(outgoing: Sync.Outgoing[]): string[] {
+function places(outgoing: Push.Outgoing[]): string[] {
 	return outgoing.map(
 		(each) =>
 			`${String(each.item.entry.id)} line ${each.line} position ${each.position} ${each.item.date}`,
 	);
 }
 
-function outgoingOf(entries: JsonObject[]): Sync.Outgoing[] {
+function outgoingOf(entries: JsonObject[]): Push.Outgoing[] {
 	return entries.map((entry, k) => ({
 		item: { date: "2026-10-16", entry: entry },
 		line: 1,
@@ -50,13 +51,13 @@ function outgoingOf(entries: JsonObject[]): Sync.Outgoing[] {
 	}));
 }
 
-function bodyBytes(request: Sync.Outgoing[]): number {
+function bodyBytes(request: Push.Outgoing[]): number {
 	const body = JSON.stringify({ entries: request.map((each) => each.item) });
 	return Buffer.byteLength(body, "utf8");
 }
 
 test("Without a pulled copy, push sends every entry in file order with its line, position and date", async () => {
-	const { changedEntries }: typeof Sync = await import(SCRIPT.href);
+	const { changedEntries }: typeof Push = await import(PUSH.href);
 	const text =
 		digestLine("2026-10-14", [paper(1), paper(2), paper(3)]) +
 		digestLine("2026-10-16", [paper(4), paper(5)]);
@@ -70,7 +71,7 @@ test("Without a pulled copy, push sends every entry in file order with its line,
 });
 
 test("Without a pulled copy, push sends each entry exactly as the file holds it", async () => {
-	const { changedEntries }: typeof Sync = await import(SCRIPT.href);
+	const { changedEntries }: typeof Push = await import(PUSH.href);
 	const text = digestLine("2026-10-16", [paper(1)]);
 	const outgoing = changedEntries(text, null);
 	assert.deepEqual(
@@ -80,7 +81,7 @@ test("Without a pulled copy, push sends each entry exactly as the file holds it"
 });
 
 test("After a pull, push sends only new entries and entries that gained a field, in file order", async () => {
-	const { changedEntries }: typeof Sync = await import(SCRIPT.href);
+	const { changedEntries }: typeof Push = await import(PUSH.href);
 	const pulled =
 		digestLine("2026-10-13", [paper(1), paper(2)]) +
 		digestLine("2026-10-14", [paper(3)]);
@@ -102,20 +103,20 @@ test("After a pull, push sends only new entries and entries that gained a field,
 });
 
 test("A file equal to its pulled copy has nothing to push", async () => {
-	const { changedEntries }: typeof Sync = await import(SCRIPT.href);
+	const { changedEntries }: typeof Push = await import(PUSH.href);
 	const text = digestLine("2026-10-16", [paper(1), paper(2)]);
 	assert.deepEqual(changedEntries(text, text), []);
 });
 
 test("Push sends nothing for an entry removed from the file since the pull, so it stays on the site", async () => {
-	const { changedEntries }: typeof Sync = await import(SCRIPT.href);
+	const { changedEntries }: typeof Push = await import(PUSH.href);
 	const pulled = digestLine("2026-10-14", [paper(1), paper(2)]);
 	const text = digestLine("2026-10-14", [paper(2)]);
 	assert.deepEqual(changedEntries(text, pulled), []);
 });
 
 test("An id on two lines is pushed twice, in file order", async () => {
-	const { changedEntries }: typeof Sync = await import(SCRIPT.href);
+	const { changedEntries }: typeof Push = await import(PUSH.href);
 	const withFigure = Object.assign(paper(1), {
 		figure: {
 			src: "https://arxiv.org/html/2610.00001v1/x1.png",
@@ -133,7 +134,7 @@ test("An id on two lines is pushed twice, in file order", async () => {
 });
 
 test("A line that does not load stops the push with an error naming the line", async () => {
-	const { changedEntries }: typeof Sync = await import(SCRIPT.href);
+	const { changedEntries }: typeof Push = await import(PUSH.href);
 	const text = `${digestLine("2026-10-16", [paper(1)])}this line is not a digest line\n`;
 	assert.throws(
 		() => changedEntries(text, null),
@@ -143,7 +144,7 @@ test("A line that does not load stops the push with an error naming the line", a
 });
 
 test("Many small entries are split into requests of at most the entry limit, in order", async () => {
-	const { requestsOf }: typeof Sync = await import(SCRIPT.href);
+	const { requestsOf }: typeof Push = await import(PUSH.href);
 	const entries: JsonObject[] = [];
 	for (let n = 1; n <= MAX_ENTRIES * 2 + 1; n++) {
 		entries.push(paper(n));
@@ -158,7 +159,7 @@ test("Many small entries are split into requests of at most the entry limit, in 
 });
 
 test("Entries of 50,000 characters are split into requests under the body size limit, each sent once, in order", async () => {
-	const { requestsOf }: typeof Sync = await import(SCRIPT.href);
+	const { requestsOf }: typeof Push = await import(PUSH.href);
 	const entries: JsonObject[] = [];
 	for (let n = 1; n <= MAX_ENTRIES; n++) {
 		entries.push(paper(n, 50000));

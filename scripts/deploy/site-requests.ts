@@ -6,6 +6,7 @@ const DEFAULT_URL = "https://ivan.wiryadi.com/liminal-space";
 const RETRY_WAITS = [1, 2, 4, 8, 16];
 const SECOND_MS = Number(process.env.SYNC_RETRY_SECOND_MS) || 1000;
 const REQUEST_TIMEOUT_MS = 60_000;
+const BATCH_CONCURRENCY = 8;
 
 export class SyncFailure extends Error {}
 
@@ -60,5 +61,28 @@ export async function requestWithRetry(
 		}
 		console.log(`${problem}; trying again in ${wait} s`);
 		await pause(wait * SECOND_MS);
+	}
+}
+
+export async function mapInBatches<T, R>(
+	items: readonly T[],
+	run: (item: T) => Promise<R>,
+	batchSize = BATCH_CONCURRENCY,
+): Promise<R[]> {
+	const results: R[] = [];
+	for (let k = 0; k < items.length; k += batchSize) {
+		const batch = items.slice(k, k + batchSize);
+		// biome-ignore lint/performance/noAwaitInLoops: bounded batches cap concurrent requests
+		const fetched = await Promise.all(batch.map(run));
+		results.push(...fetched);
+	}
+	return results;
+}
+
+export function parseAnswer(text: string): unknown {
+	try {
+		return JSON.parse(text);
+	} catch {
+		return null;
 	}
 }
