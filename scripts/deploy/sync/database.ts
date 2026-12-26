@@ -12,13 +12,7 @@ import {
 
 const DEFAULT_API_BASE = "https://api.cloudflare.com/client/v4";
 
-export type DatabaseAccess = {
-	token: string;
-	accountId: string;
-	databaseId: string;
-};
-
-export function requiredEnvironment(name: string) {
+function requiredEnvironment(name: string) {
 	const value = process.env[name] || "";
 	if (!value) {
 		throw new SyncFailure(`${name} must be set`);
@@ -42,14 +36,17 @@ export type DatabaseQuery = (
 
 export const DATABASE_UNREADABLE = "Cloudflare's API answer can't be read";
 
-export function databaseQuery(access: DatabaseAccess): DatabaseQuery {
+export function databaseQuery(): DatabaseQuery {
+	const token = requiredEnvironment("CLOUDFLARE_API_TOKEN");
+	const accountId = requiredEnvironment("CLOUDFLARE_ACCOUNT_ID");
+	const databaseId = requiredEnvironment("D1_DATABASE_ID");
 	const apiBase = (process.env.CLOUDFLARE_API_BASE || DEFAULT_API_BASE).replace(
 		/\/+$/,
 		"",
 	);
-	const url = `${apiBase}/accounts/${access.accountId}/d1/database/${access.databaseId}/query`;
+	const url = `${apiBase}/accounts/${accountId}/d1/database/${databaseId}/query`;
 	const headers = {
-		Authorization: `Bearer ${access.token}`,
+		Authorization: `Bearer ${token}`,
 		"Content-Type": "application/json",
 	};
 	return async (sql: string, params: string[]) => {
@@ -78,6 +75,28 @@ export function databaseQuery(access: DatabaseAccess): DatabaseQuery {
 		const rows: unknown[] = first.results;
 		return rows;
 	};
+}
+
+// Named columns must be text
+export function textRows<Column extends string>(
+	rows: unknown[],
+	...columns: Column[]
+): Record<Column, string>[] {
+	const isTextRow = (row: unknown): row is Record<Column, string> =>
+		isJsonObject(row) &&
+		columns.every((column) => typeof row[column] === "string");
+	if (!rows.every(isTextRow)) {
+		throw new SyncFailure(DATABASE_UNREADABLE);
+	}
+	return rows;
+}
+
+function storedEntry(json: string): unknown {
+	const entry = parseAnswer(json);
+	if (entry === null) {
+		throw new SyncFailure(DATABASE_UNREADABLE);
+	}
+	return entry;
 }
 
 export async function databaseLines(
@@ -112,22 +131,10 @@ export async function databaseLines(
 			"SELECT id, date, json FROM entries WHERE date >= ? AND date < ? ORDER BY seq",
 			[start, after],
 		);
-		const monthLines: MonthLine[] = [];
-		for (const row of rows) {
-			if (
-				!isJsonObject(row) ||
-				typeof row.date !== "string" ||
-				typeof row.json !== "string"
-			) {
-				throw new SyncFailure(DATABASE_UNREADABLE);
-			}
-			const entry = parseAnswer(row.json);
-			if (entry === null) {
-				throw new SyncFailure(DATABASE_UNREADABLE);
-			}
-			monthLines.push({ date: row.date, entries: [entry] });
-		}
-		return monthLines;
+		return textRows(rows, "date", "json").map((row) => ({
+			date: row.date,
+			entries: [storedEntry(row.json)],
+		}));
 	});
 	return byMonth.flat();
 }
@@ -140,23 +147,12 @@ export async function databaseFeedback(
 			"JOIN entries ON entries.id = feedback.entry_id WHERE feedback.date >= ?",
 		[daysBefore(jakartaToday(), FEEDBACK_DAYS)],
 	);
-	const marks: FeedbackRow[] = [];
-	for (const row of rows) {
-		if (
-			!isJsonObject(row) ||
-			(row.mark !== "dislike" && row.mark !== "ok" && row.mark !== "like") ||
-			typeof row.date !== "string" ||
-			typeof row.json !== "string"
-		) {
+	return textRows(rows, "mark", "date", "json").map(({ mark, date, json }) => {
+		if (mark !== "dislike" && mark !== "ok" && mark !== "like") {
 			throw new SyncFailure(DATABASE_UNREADABLE);
 		}
-		marks.push({
-			mark: row.mark,
-			date: row.date,
-			entry: parseAnswer(row.json),
-		});
-	}
-	return marks;
+		return { mark: mark, date: date, entry: parseAnswer(json) };
+	});
 }
 
 export async function databaseStandouts(
@@ -167,34 +163,18 @@ export async function databaseStandouts(
 			"JOIN entries ON entries.id = standouts.entry_id WHERE standouts.date IS NOT NULL",
 		[],
 	);
-	const marked: StandoutRow[] = [];
-	for (const row of rows) {
-		if (
-			!isJsonObject(row) ||
-			typeof row.date !== "string" ||
-			typeof row.note !== "string" ||
-			typeof row.json !== "string"
-		) {
-			throw new SyncFailure(DATABASE_UNREADABLE);
-		}
-		marked.push({
-			entry: parseAnswer(row.json),
-			date: row.date,
-			note: row.note,
-		});
-	}
-	return marked;
+	return textRows(rows, "date", "note", "json").map(({ date, note, json }) => ({
+		entry: parseAnswer(json),
+		date: date,
+		note: note,
+	}));
 }
 
 export async function readMarkIds(query: DatabaseQuery): Promise<string[]> {
-	const ids: string[] = [];
-	for (const row of await query("SELECT entry_id FROM read_state", [])) {
-		if (!isJsonObject(row) || typeof row.entry_id !== "string") {
-			throw new SyncFailure(DATABASE_UNREADABLE);
-		}
-		ids.push(row.entry_id);
-	}
-	return ids.sort();
+	const rows = await query("SELECT entry_id FROM read_state", []);
+	return textRows(rows, "entry_id")
+		.map((row) => row.entry_id)
+		.sort();
 }
 
 export async function countPapersToday(
@@ -202,32 +182,13 @@ export async function countPapersToday(
 	today: string,
 ): Promise<number> {
 	const rows = await query("SELECT json FROM entries WHERE date = ?", [today]);
-	let papers = 0;
-	for (const row of rows) {
-		if (!isJsonObject(row) || typeof row.json !== "string") {
-			throw new SyncFailure(DATABASE_UNREADABLE);
-		}
-		const entry = parseAnswer(row.json);
-		if (entry === null) {
-			throw new SyncFailure(DATABASE_UNREADABLE);
-		}
-		// Ad hoc and surprise excluded
-		if (
+	const entries = textRows(rows, "json").map((row) => storedEntry(row.json));
+	// Ad hoc and surprise excluded
+	return entries.filter(
+		(entry) =>
 			isJsonObject(entry) &&
 			entry.type === "paper" &&
 			entry.ad_hoc !== true &&
-			entry.pick !== "surprise"
-		) {
-			papers += 1;
-		}
-	}
-	return papers;
-}
-
-export function databaseAccessFromEnvironment(): DatabaseAccess {
-	return {
-		token: requiredEnvironment("CLOUDFLARE_API_TOKEN"),
-		accountId: requiredEnvironment("CLOUDFLARE_ACCOUNT_ID"),
-		databaseId: requiredEnvironment("D1_DATABASE_ID"),
-	};
+			entry.pick !== "surprise",
+	).length;
 }

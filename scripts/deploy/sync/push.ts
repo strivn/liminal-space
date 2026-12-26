@@ -1,11 +1,7 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { readLines, UnloadedLine } from "../../../shared/digest-lines.ts";
-import {
-	errorCode,
-	isJsonObject,
-	type JsonObject,
-} from "../../../shared/narrow.ts";
+import { isJsonObject, type JsonObject } from "../../../shared/narrow.ts";
 import {
 	MAX_BODY_BYTES,
 	MAX_ENTRIES,
@@ -15,12 +11,12 @@ import {
 import { hasControlCharacter, hasText } from "../../../shared/text.ts";
 import { loadedLines } from "../../digests/digests-file.ts";
 import {
+	askSite,
 	parseAnswer,
-	requestWithRetry,
 	SyncFailure,
-	siteBase,
+	syncHeaders,
 } from "../site-requests.ts";
-import { replaceFile } from "./files.ts";
+import { readFile, replaceFile } from "./files.ts";
 
 export const PULLED_NAME = "digests.pulled.js";
 const EMPTY_BODY_BYTES = Buffer.byteLength(JSON.stringify({ entries: [] }));
@@ -29,11 +25,7 @@ export type Outgoing = { item: PushItem; line: number; position: number };
 
 function pulledEntries(pulledText: string | null) {
 	const pulled = new Set<string>();
-	if (pulledText === null) {
-		return pulled;
-	}
-	for (const line of readLines(pulledText)) {
-		const digest = line.digest;
+	for (const { digest } of readLines(pulledText ?? "")) {
 		if (isJsonObject(digest) && Array.isArray(digest.entries)) {
 			for (const entry of digest.entries) {
 				pulled.add(JSON.stringify(entry));
@@ -50,19 +42,15 @@ export function changedEntries(
 	const pulled = pulledEntries(pulledText);
 	const outgoing: Outgoing[] = [];
 	for (const line of loadedLines(text)) {
-		// Site validates; send entries as-is
-		const date = line.date as string;
-		const entries = line.entries;
-		for (let k = 0; k < entries.length; k++) {
-			const entry = entries[k];
-			if (pulled.has(JSON.stringify(entry))) {
-				continue;
+		for (const [k, entry] of line.entries.entries()) {
+			if (!pulled.has(JSON.stringify(entry))) {
+				outgoing.push({
+					// Site validates; send entries as-is
+					item: { date: line.date as string, entry: entry as JsonObject },
+					line: line.number,
+					position: k + 1,
+				});
 			}
-			outgoing.push({
-				item: { date: date, entry: entry as JsonObject },
-				line: line.number,
-				position: k + 1,
-			});
 		}
 	}
 	return outgoing;
@@ -126,18 +114,11 @@ function readResults(answer: unknown, count: number): PushResult[] | null {
 }
 
 async function sendRequest(
-	url: string,
 	headers: Record<string, string>,
 	request: Outgoing[],
 ): Promise<PushResult[]> {
-	const items: PushItem[] = request.map((one) => one.item);
-	const body = JSON.stringify({ entries: items });
-	const text = await requestWithRetry(
-		url,
-		{ method: "POST", headers: headers, body: body },
-		"push",
-		"the site",
-	);
+	const body = JSON.stringify({ entries: request.map((one) => one.item) });
+	const text = await askSite("push", "api/sync/push", headers, body);
 	const results = readResults(parseAnswer(text), request.length);
 	if (results === null) {
 		throw new SyncFailure(
@@ -148,39 +129,23 @@ async function sendRequest(
 }
 
 function refusedIdPart(entry: unknown) {
-	if (isJsonObject(entry) && hasText(entry.id)) {
-		if (!hasControlCharacter(entry.id)) {
-			return ` ${entry.id}`;
-		}
+	if (
+		isJsonObject(entry) &&
+		hasText(entry.id) &&
+		!hasControlCharacter(entry.id)
+	) {
+		return ` ${entry.id}`;
 	}
 	return "";
 }
 
-function readWithPulled(file: string, pulledPath: string) {
-	let bytes: Buffer;
-	try {
-		bytes = readFileSync(file);
-	} catch (error) {
-		throw new SyncFailure(`can't read ${file} (${errorCode(error)})`);
-	}
-	let pulledText: string | null = null;
-	if (existsSync(pulledPath)) {
-		try {
-			pulledText = readFileSync(pulledPath, "utf8");
-		} catch (error) {
-			throw new SyncFailure(`can't read ${pulledPath} (${errorCode(error)})`);
-		}
-	}
-	return { bytes: bytes, pulledText: pulledText };
-}
-
-export async function push(
-	file: string,
-	clientId: string,
-	clientSecret: string,
-) {
+export async function push(file: string): Promise<void> {
+	const headers = syncHeaders();
 	const pulledPath = join(dirname(file), PULLED_NAME);
-	const { bytes, pulledText } = readWithPulled(file, pulledPath);
+	const bytes = readFile(file);
+	const pulledText = existsSync(pulledPath)
+		? readFile(pulledPath).toString("utf8")
+		: null;
 
 	// Every line must load first
 	let outgoing: Outgoing[];
@@ -193,50 +158,34 @@ export async function push(
 		throw error;
 	}
 
-	const base = siteBase();
-	const url = `${base}/api/sync/push`;
-	const headers = {
-		"Content-Type": "application/json",
-		"CF-Access-Client-Id": clientId,
-		"CF-Access-Client-Secret": clientSecret,
-	};
-	let added = 0;
-	let filled = 0;
-	let alreadyThere = 0;
-	let refused = 0;
+	const counts = { added: 0, filled: 0, "already there": 0, refused: 0 };
 	for (const request of requestsOf(outgoing)) {
 		// biome-ignore lint/performance/noAwaitInLoops: requests go one after another so the site stores entries in file order
-		const results = await sendRequest(url, headers, request);
-		for (let i = 0; i < request.length; i++) {
-			const one = request[i];
+		const results = await sendRequest(headers, request);
+		for (const [i, one] of request.entries()) {
 			const result = results[i];
-			if (one === undefined || result === undefined) {
+			if (result === undefined) {
 				continue;
 			}
-			if (result.outcome === "added") {
-				added += 1;
-				console.log(`added ${result.id}`);
-			} else if (result.outcome === "filled") {
-				filled += 1;
+			counts[result.outcome] += 1;
+			if (result.outcome === "filled") {
 				console.log(`filled ${result.id} ${result.fields.join(", ")}`);
 			} else if (result.outcome === "refused") {
-				refused += 1;
 				const idPart = refusedIdPart(one.item.entry);
 				console.log(
 					`refused line ${one.line} entry ${one.position}${idPart}: ${result.problems.join("; ")}`,
 				);
 			} else {
-				alreadyThere += 1;
-				console.log(`already there ${result.id}`);
+				console.log(`${result.outcome} ${result.id}`);
 			}
 		}
 	}
 	console.log(
-		`added ${added}, filled ${filled}, already there ${alreadyThere}, refused ${refused}`,
+		`added ${counts.added}, filled ${counts.filled}, already there ${counts["already there"]}, refused ${counts.refused}`,
 	);
 
 	// Refusal keeps the old copy
-	if (refused > 0) {
+	if (counts.refused > 0) {
 		process.exitCode = 1;
 		return;
 	}

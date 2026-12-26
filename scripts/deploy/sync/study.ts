@@ -4,25 +4,26 @@ import { errorCode, isJsonObject } from "../../../shared/narrow.ts";
 import { STUDY_WORDS_PATH } from "../../../shared/site-data-shape.ts";
 import { MAX_STUDY_BYTES } from "../../../shared/study-protocol.ts";
 import {
+	askSite,
 	mapInBatches,
 	parseAnswer,
-	requestWithRetry,
 	SyncFailure,
-	siteBase,
+	syncHeaders,
 } from "../site-requests.ts";
 import {
 	DATABASE_UNREADABLE,
-	type DatabaseAccess,
 	type DatabaseQuery,
 	databaseQuery,
-	requiredEnvironment,
+	textRows,
 } from "./database.ts";
 import { replaceFile } from "./files.ts";
 
 const STUDY_PULLED_NAME = "study.pulled.jsonl";
 const STUDY_ROWS_PER_QUERY = 200;
 
-function studyLineOf(text: string): { id: string; line: string } | null {
+type StudyLine = { id: string; line: string };
+
+function studyLineOf(text: string): StudyLine | null {
 	const study = parseAnswer(text);
 	if (!isJsonObject(study) || typeof study.id !== "string") {
 		return null;
@@ -30,7 +31,7 @@ function studyLineOf(text: string): { id: string; line: string } | null {
 	return { id: study.id, line: JSON.stringify(study) };
 }
 
-function studiesOf(file: string): { id: string; line: string }[] {
+function studiesOf(file: string): StudyLine[] {
 	let text: string;
 	try {
 		text = readFileSync(file, "utf8");
@@ -40,7 +41,7 @@ function studiesOf(file: string): { id: string; line: string }[] {
 		}
 		throw new SyncFailure(`can't read ${file} (${errorCode(error)})`);
 	}
-	const studies: { id: string; line: string }[] = [];
+	const studies: StudyLine[] = [];
 	const lines = text.split("\n");
 	for (let k = 0; k < lines.length; k++) {
 		const content = lines[k] ?? "";
@@ -56,83 +57,63 @@ function studiesOf(file: string): { id: string; line: string }[] {
 	return studies;
 }
 
-export async function pushStudies(
-	studyFile: string,
-	clientId: string,
-	clientSecret: string,
-): Promise<void> {
+// Why the study was refused
+async function sendStudy(
+	headers: Record<string, string>,
+	study: StudyLine,
+): Promise<string | null> {
+	const body = `{"study":${study.line}}`;
+	if (Buffer.byteLength(body) > MAX_STUDY_BYTES) {
+		return `the study is larger than ${MAX_STUDY_BYTES} bytes`;
+	}
+	const answer = parseAnswer(
+		await askSite("push-study", "api/sync/study", headers, body),
+	);
+	if (isJsonObject(answer) && answer.outcome === "stored") {
+		return null;
+	}
+	if (
+		isJsonObject(answer) &&
+		answer.outcome === "refused" &&
+		Array.isArray(answer.problems)
+	) {
+		return answer.problems.join("; ");
+	}
+	throw new SyncFailure(
+		`push-study failed: the site's answer for ${study.id} can't be read`,
+	);
+}
+
+export async function pushStudies(studyFile: string): Promise<void> {
+	const headers = syncHeaders();
 	const pulledPath = join(dirname(studyFile), STUDY_PULLED_NAME);
 	const pulled = new Set(studiesOf(pulledPath).map((study) => study.line));
 	const changed = studiesOf(studyFile).filter(
 		(study) => !pulled.has(study.line),
 	);
-	if (changed.length === 0) {
-		console.log("stored 0, refused 0");
-		return;
-	}
-	const url = `${siteBase()}/api/sync/study`;
-	const headers = {
-		"Content-Type": "application/json",
-		"CF-Access-Client-Id": clientId,
-		"CF-Access-Client-Secret": clientSecret,
-	};
-	const outcomes = await mapInBatches(
-		changed,
-		async (study): Promise<{ kind: "stored" | "refused"; log: string }> => {
-			const body = `{"study":${study.line}}`;
-			if (Buffer.byteLength(body) > MAX_STUDY_BYTES) {
-				return {
-					kind: "refused",
-					log: `refused ${study.id}: the study is larger than ${MAX_STUDY_BYTES} bytes`,
-				};
-			}
-			const text = await requestWithRetry(
-				url,
-				{ method: "POST", headers: headers, body: body },
-				"push-study",
-				"the site",
-			);
-			const answer = parseAnswer(text);
-			if (isJsonObject(answer) && answer.outcome === "stored") {
-				return { kind: "stored", log: `stored ${study.id}` };
-			}
-			if (
-				isJsonObject(answer) &&
-				answer.outcome === "refused" &&
-				Array.isArray(answer.problems)
-			) {
-				return {
-					kind: "refused",
-					log: `refused ${study.id}: ${answer.problems.join("; ")}`,
-				};
-			}
-			throw new SyncFailure(
-				`push-study failed: the site's answer for ${study.id} can't be read`,
-			);
-		},
+	const refusals = await mapInBatches(changed, (study) =>
+		sendStudy(headers, study),
 	);
-	let stored = 0;
-	let refused = 0;
-	for (const outcome of outcomes) {
-		if (outcome.kind === "stored") {
-			stored += 1;
-		} else {
-			refused += 1;
-		}
-		console.log(outcome.log);
+	for (const [k, study] of changed.entries()) {
+		const refusal = refusals[k] ?? null;
+		console.log(
+			refusal === null
+				? `stored ${study.id}`
+				: `refused ${study.id}: ${refusal}`,
+		);
 	}
+	const stored = refusals.filter((refusal) => refusal === null).length;
+	const refused = refusals.length - stored;
 	console.log(`stored ${stored}, refused ${refused}`);
 	if (refused > 0) {
 		process.exitCode = 1;
-		return;
+	} else if (stored > 0) {
+		replaceFile(pulledPath, readFileSync(studyFile));
 	}
-	replaceFile(pulledPath, readFileSync(studyFile));
 }
 
-async function databaseStudies(
-	query: DatabaseQuery,
-): Promise<{ id: string; line: string }[]> {
-	const studies: { id: string; line: string }[] = [];
+async function databaseStudies(query: DatabaseQuery): Promise<StudyLine[]> {
+	const studies: StudyLine[] = [];
 	let after = "";
 	while (true) {
 		// biome-ignore lint/performance/noAwaitInLoops: each page starts where the one before it ended
@@ -140,11 +121,8 @@ async function databaseStudies(
 			`SELECT json FROM study WHERE id > ? ORDER BY id LIMIT ${STUDY_ROWS_PER_QUERY}`,
 			[after],
 		);
-		for (const row of rows) {
-			const study =
-				isJsonObject(row) && typeof row.json === "string"
-					? studyLineOf(row.json)
-					: null;
+		for (const row of textRows(rows, "json")) {
+			const study = studyLineOf(row.json);
 			if (study === null) {
 				throw new SyncFailure(DATABASE_UNREADABLE);
 			}
@@ -158,18 +136,9 @@ async function databaseStudies(
 	}
 }
 
-async function hostedStudies(): Promise<{ id: string; line: string }[]> {
-	const base = siteBase();
-	const get = { method: "GET", headers: {}, body: null };
+async function hostedStudies(): Promise<StudyLine[]> {
 	const unreadable = "pull-study failed: the site's study files can't be read";
-	const index = parseAnswer(
-		await requestWithRetry(
-			`${base}/data/index.json`,
-			get,
-			"pull-study",
-			"the site",
-		),
-	);
+	const index = parseAnswer(await askSite("pull-study", "data/index.json"));
 	if (!isJsonObject(index) || !Array.isArray(index.days)) {
 		throw new SyncFailure(unreadable);
 	}
@@ -193,12 +162,7 @@ async function hostedStudies(): Promise<{ id: string; line: string }[]> {
 		}
 	}
 	return mapInBatches(named, async (one) => {
-		const text = await requestWithRetry(
-			`${base}/${one.file}`,
-			get,
-			"pull-study",
-			"the site",
-		);
+		const text = await askSite("pull-study", one.file);
 		const study = studyLineOf(text);
 		if (study === null || study.id !== one.id) {
 			throw new SyncFailure(unreadable);
@@ -211,17 +175,9 @@ export async function pullStudies(
 	studyFile: string,
 	fromDatabase: boolean,
 ): Promise<void> {
-	let studies: { id: string; line: string }[];
-	if (fromDatabase) {
-		const access: DatabaseAccess = {
-			token: requiredEnvironment("CLOUDFLARE_API_TOKEN"),
-			accountId: requiredEnvironment("CLOUDFLARE_ACCOUNT_ID"),
-			databaseId: requiredEnvironment("D1_DATABASE_ID"),
-		};
-		studies = await databaseStudies(databaseQuery(access));
-	} else {
-		studies = await hostedStudies();
-	}
+	const studies = fromDatabase
+		? await databaseStudies(databaseQuery())
+		: await hostedStudies();
 	studies.sort((a, b) => (a.id < b.id ? -1 : 1));
 	const text = studies.map((study) => `${study.line}\n`).join("");
 	replaceFile(studyFile, text);

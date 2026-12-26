@@ -24,12 +24,18 @@ import {
 	type JsonObject,
 } from "../../shared/narrow.ts";
 import { type PaperClaim, paperClaimOf } from "../../shared/paper-claim.ts";
-import { requestWithRetry, SyncFailure, siteBase } from "./site-requests.ts";
+import {
+	askSite,
+	parseAnswer,
+	SyncFailure,
+	syncHeaders,
+} from "./site-requests.ts";
 
 const USAGE =
 	"usage: node scripts/deploy/add-requests.ts run <digests file> <results file> | " +
 	"report <results file> <push outcome> [<push output file>]";
 const STOPPED = "the add run stopped before it finished";
+const REQUESTS_PATH = "api/sync/requests";
 const SECRET_NAMES = [
 	"ACCESS_SYNC_ID",
 	"ACCESS_SYNC_SECRET",
@@ -68,34 +74,10 @@ const MAX_TIMER_MS = 2147483647;
 
 type Outcome = { outcome: AddItemResult["outcome"]; reason?: string };
 
-function syncHeaders(): Record<string, string> {
-	const clientId = process.env.ACCESS_SYNC_ID;
-	const clientSecret = process.env.ACCESS_SYNC_SECRET;
-	if (!clientId || !clientSecret) {
-		throw new SyncFailure(
-			"ACCESS_SYNC_ID and ACCESS_SYNC_SECRET must both be set",
-		);
-	}
-	return {
-		"Content-Type": "application/json",
-		"CF-Access-Client-Id": clientId,
-		"CF-Access-Client-Secret": clientSecret,
-	};
-}
-
 async function fetchQueued(headers: Record<string, string>): Promise<Queued[]> {
-	const text = await requestWithRetry(
-		`${siteBase()}/api/sync/requests`,
-		{ method: "GET", headers: headers, body: null },
-		"add-requests",
-		"the site",
+	const answer = parseAnswer(
+		await askSite("add-requests", REQUESTS_PATH, headers),
 	);
-	let answer: unknown;
-	try {
-		answer = JSON.parse(text);
-	} catch {
-		answer = null;
-	}
 	if (!isJsonObject(answer) || !Array.isArray(answer.requests)) {
 		throw new SyncFailure("the site's list of requests can't be read");
 	}
@@ -122,12 +104,7 @@ async function sendUpdate(
 	headers: Record<string, string>,
 	update: RequestUpdate,
 ): Promise<void> {
-	await requestWithRetry(
-		`${siteBase()}/api/sync/requests`,
-		{ method: "POST", headers: headers, body: JSON.stringify(update) },
-		"add-requests",
-		"the site",
-	);
+	await askSite("add-requests", REQUESTS_PATH, headers, JSON.stringify(update));
 }
 
 function scriptEnvironment(): NodeJS.ProcessEnv {

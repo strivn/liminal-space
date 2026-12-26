@@ -10,8 +10,35 @@ const BATCH_CONCURRENCY = 8;
 
 export class SyncFailure extends Error {}
 
-export function siteBase() {
-	return (process.env.LIMINAL_URL || DEFAULT_URL).replace(/\/+$/, "");
+export function syncHeaders(): Record<string, string> {
+	const clientId = process.env.ACCESS_SYNC_ID;
+	const clientSecret = process.env.ACCESS_SYNC_SECRET;
+	if (!clientId || !clientSecret) {
+		throw new SyncFailure(
+			"ACCESS_SYNC_ID and ACCESS_SYNC_SECRET must both be set",
+		);
+	}
+	return {
+		"Content-Type": "application/json",
+		"CF-Access-Client-Id": clientId,
+		"CF-Access-Client-Secret": clientSecret,
+	};
+}
+
+// A body means POST
+export function askSite(
+	command: string,
+	path: string,
+	headers: Record<string, string> = {},
+	body: string | null = null,
+): Promise<string> {
+	const base = (process.env.LIMINAL_URL || DEFAULT_URL).replace(/\/+$/, "");
+	return requestWithRetry(
+		`${base}/${path}`,
+		{ method: body === null ? "GET" : "POST", headers: headers, body: body },
+		command,
+		"the site",
+	);
 }
 
 export async function requestWithRetry(
@@ -67,11 +94,10 @@ export async function requestWithRetry(
 export async function mapInBatches<T, R>(
 	items: readonly T[],
 	run: (item: T) => Promise<R>,
-	batchSize = BATCH_CONCURRENCY,
 ): Promise<R[]> {
 	const results: R[] = [];
-	for (let k = 0; k < items.length; k += batchSize) {
-		const batch = items.slice(k, k + batchSize);
+	for (let k = 0; k < items.length; k += BATCH_CONCURRENCY) {
+		const batch = items.slice(k, k + BATCH_CONCURRENCY);
 		// biome-ignore lint/performance/noAwaitInLoops: bounded batches cap concurrent requests
 		const fetched = await Promise.all(batch.map(run));
 		results.push(...fetched);

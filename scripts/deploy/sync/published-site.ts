@@ -1,11 +1,10 @@
 import { isJsonObject } from "../../../shared/narrow.ts";
 import type { MonthLine } from "../../../shared/site-data-shape.ts";
 import {
+	askSite,
 	mapInBatches,
 	parseAnswer,
-	requestWithRetry,
 	SyncFailure,
-	siteBase,
 } from "../site-requests.ts";
 
 const MONTH_FILE_NAME = /^months\/[0-9A-Za-z._-]+\.json$/;
@@ -29,12 +28,8 @@ function monthFileLines(answer: unknown): MonthLine[] | null {
 }
 
 export async function hostedLines(): Promise<MonthLine[]> {
-	const base = siteBase();
-	const get = { method: "GET", headers: {}, body: null };
 	const unreadable = "pull failed: the site's data can't be read";
-	const index = parseAnswer(
-		await requestWithRetry(`${base}/data/index.json`, get, "pull", "the site"),
-	);
+	const index = parseAnswer(await askSite("pull", "data/index.json"));
 	if (!isJsonObject(index) || !isJsonObject(index.months)) {
 		throw new SyncFailure(unreadable);
 	}
@@ -48,12 +43,7 @@ export async function hostedLines(): Promise<MonthLine[]> {
 		names.push(name);
 	}
 	const byMonth = await mapInBatches(names, async (name) => {
-		const text = await requestWithRetry(
-			`${base}/data/${name}`,
-			get,
-			"pull",
-			"the site",
-		);
+		const text = await askSite("pull", `data/${name}`);
 		const monthLines = monthFileLines(parseAnswer(text));
 		if (monthLines === null) {
 			throw new SyncFailure(unreadable);

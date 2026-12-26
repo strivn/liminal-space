@@ -6,6 +6,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { afterEach, beforeAll, test, vi } from "vitest";
 import type * as SiteRequests from "../../scripts/deploy/site-requests.ts";
+import type * as Database from "../../scripts/deploy/sync/database.ts";
 import type * as Push from "../../scripts/deploy/sync/push.ts";
 import type { JsonObject } from "../../shared/narrow.ts";
 import { MAX_BODY_BYTES, MAX_ENTRIES } from "../../shared/push-protocol.ts";
@@ -15,6 +16,10 @@ import { closeServers, serve } from "../support/local-server.ts";
 import { storeEntry, storeStandout } from "../support/seeds.ts";
 
 const SCRIPT = new URL("../../scripts/deploy/sync.ts", import.meta.url);
+const DATABASE = new URL(
+	"../../scripts/deploy/sync/database.ts",
+	import.meta.url,
+);
 const PUSH = new URL("../../scripts/deploy/sync/push.ts", import.meta.url);
 const SITE_REQUESTS = new URL(
 	"../../scripts/deploy/site-requests.ts",
@@ -338,5 +343,28 @@ test("non-retryable 4xx answers fail at once, while 408 and 429 are retried", as
 	} finally {
 		vi.useRealTimers();
 		told.mockRestore();
+	}
+});
+
+test("A database row whose column is missing or isn't text stops the read", async () => {
+	const { databaseLines, readMarkIds }: typeof Database = await import(
+		DATABASE.href
+	);
+	const unreadable = { message: "Cloudflare's API answer can't be read" };
+	for (const row of [null, {}, { entry_id: 5 }]) {
+		await assert.rejects(
+			readMarkIds(async () => [{ entry_id: "arxiv:2610.00001" }, row]),
+			unreadable,
+		);
+	}
+	for (const json of ["not JSON", "null"]) {
+		await assert.rejects(
+			databaseLines(async (sql) =>
+				sql.includes("MIN(date)")
+					? [{ first_date: "2026-10-01", last_date: "2026-10-02" }]
+					: [{ date: "2026-10-01", json: json }],
+			),
+			unreadable,
+		);
 	}
 });
