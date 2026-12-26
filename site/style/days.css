@@ -5,7 +5,7 @@ details.day > summary {
 	padding: 16px 0;
 	font-weight: 500;
 	cursor: pointer;
-	transition: background 0.15s cubic-bezier(0.2, 0, 0.2, 1);
+	transition: background 0.15s var(--ease);
 }
 details.day > summary .day__date {
 	display: inline;

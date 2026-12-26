@@ -10,11 +10,6 @@
 	border-top: 1px solid var(--border);
 	overflow-wrap: break-word;
 }
-
-/* display outranks [hidden] */
-.entry[hidden] {
-	display: none;
-}
 .entry__kicker {
 	grid-area: kicker;
 }
@@ -68,14 +63,6 @@ details.day:nth-last-child(1 of details.day:not([hidden])) {
 	margin: 0;
 }
 .entry__subject {
-	appearance: none;
-	margin: 0;
-	padding: 0;
-	border: 0;
-	background: none;
-	color: inherit;
-	font: inherit;
-	cursor: pointer;
 	text-decoration: underline 1px solid var(--mark-muted);
 	text-underline-offset: 3px;
 }
@@ -85,11 +72,6 @@ details.day:nth-last-child(1 of details.day:not([hidden])) {
 .entry__subject[aria-pressed="true"] {
 	color: var(--text);
 	text-decoration: underline 2px solid var(--accent);
-}
-.entry__subject:focus-visible {
-	outline: none;
-	border-radius: 4px;
-	box-shadow: var(--focus-ring);
 }
 .small-caps {
 	font-variant-caps: small-caps;
@@ -144,11 +126,6 @@ details.day:nth-last-child(1 of details.day:not([hidden])) {
 
 .entry__kicker {
 	margin-bottom: 4px;
-	font-size: 12px;
-	line-height: 16px;
-	font-weight: 600;
-	letter-spacing: 2px;
-	text-transform: uppercase;
 	color: var(--text-secondary);
 }
 .entry__venue {
@@ -224,11 +201,6 @@ details.day:nth-last-child(1 of details.day:not([hidden])) {
 .entry__conference svg {
 	height: 0.9em;
 	width: 0.9em;
-	fill: none;
-	stroke: currentColor;
-	stroke-width: 2;
-	stroke-linecap: round;
-	stroke-linejoin: round;
 }
 
 .katex-display {
@@ -284,11 +256,6 @@ a:hover {
 .selection-float svg {
 	width: 16px;
 	height: 16px;
-	fill: none;
-	stroke: currentColor;
-	stroke-width: 2;
-	stroke-linecap: round;
-	stroke-linejoin: round;
 }
 .highlight-float:hover {
 	background: var(--surface);
@@ -323,11 +290,6 @@ a:hover {
 	z-index: var(--z-raised);
 	width: 20px;
 	height: 20px;
-	fill: none;
-	stroke: currentColor;
-	stroke-width: 2;
-	stroke-linecap: round;
-	stroke-linejoin: round;
 }
 .rail-button:hover {
 	color: var(--text);

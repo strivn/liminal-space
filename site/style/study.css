@@ -32,9 +32,6 @@
 	inset: -10px;
 	z-index: -1;
 }
-.study-tip[hidden] {
-	display: none;
-}
 .study-tip__head {
 	display: flex;
 	flex-direction: column;
@@ -91,9 +88,6 @@
 	gap: 12px;
 	padding-top: 10px;
 	border-top: 1px solid var(--border);
-}
-.study-char[hidden] {
-	display: none;
 }
 .study-char__drawing {
 	display: flex;

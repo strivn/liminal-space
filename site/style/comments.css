@@ -15,11 +15,6 @@
 .comment-count:focus-visible {
 	background: var(--border);
 }
-.comment-count[hidden],
-.selection-float[hidden],
-.highlight-menu[hidden] {
-	display: none;
-}
 
 .selection-float {
 	position: absolute;
@@ -93,6 +88,7 @@
 }
 .takeaway-card__meta,
 .takeaway-card__warning,
+.comment__warning,
 .note__warning {
 	margin-top: 4px;
 	font-size: 12px;
@@ -143,7 +139,8 @@
 	padding-left: 12px;
 	border-left: 2px solid var(--border);
 }
-.comment__meta {
+.comment__meta,
+.comment-ask__note {
 	font-size: 12px;
 	line-height: 18px;
 	color: var(--text);
@@ -205,18 +202,8 @@
 	padding-left: 10px;
 	border-left: 2px solid var(--border);
 }
-.comment__warning {
-	margin-top: 4px;
-	font-size: 12px;
-	line-height: 18px;
-}
 .comment-ask {
 	margin-top: 12px;
-}
-.comment-ask__note {
-	font-size: 12px;
-	line-height: 18px;
-	color: var(--text);
 }
 .comment-ask__text {
 	margin-top: 2px;
@@ -228,10 +215,6 @@
 	flex-wrap: wrap;
 	gap: 4px;
 	margin: 6px 0 0 -6px;
-}
-/* display outranks [hidden] */
-.comment-action[hidden] {
-	display: none;
 }
 .comment-action,
 .contents__collapse {
@@ -251,11 +234,6 @@
 .contents__collapse svg {
 	width: 14px;
 	height: 14px;
-	fill: none;
-	stroke: currentColor;
-	stroke-width: 2;
-	stroke-linecap: round;
-	stroke-linejoin: round;
 }
 .comment-action:hover {
 	background: var(--bg);
