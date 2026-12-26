@@ -2,6 +2,7 @@ process.env.TZ = "America/Los_Angeles";
 
 import assert from "node:assert/strict";
 import { test } from "vitest";
+import { contentsGroups, entryGroup } from "../../shared/entry-groups.ts";
 import type { JsonObject } from "../../shared/narrow.ts";
 import type { Depth } from "../../shared/owner-protocol.ts";
 import { checkDigests } from "../../site/page/check.ts";
@@ -30,6 +31,17 @@ import {
 	shortDayLabel,
 	weekCrowned,
 } from "../../site/page/days.ts";
+import {
+	discussLink,
+	discussText,
+	referenceText,
+	shownId,
+} from "../../site/page/entry-text.ts";
+import {
+	linkPieces,
+	type TextPiece,
+	texLinkPieces,
+} from "../../site/page/links.ts";
 import { unreadToday } from "../../site/page/notifications.ts";
 import {
 	clearTag,
@@ -39,19 +51,7 @@ import {
 	toggleRead,
 	toggleTag,
 } from "../../site/page/state.ts";
-import {
-	contentsGroups,
-	discussLink,
-	discussText,
-	entryGroup,
-	escapePercent,
-	linkPieces,
-	proseNodes,
-	referenceText,
-	shownId,
-	type TextPiece,
-	texLinkPieces,
-} from "../../site/page/text.ts";
+import { escapePercent, proseNodes } from "../../site/page/tex-prose.ts";
 import type {
 	ContentsGroup,
 	Day,
