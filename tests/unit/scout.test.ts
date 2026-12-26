@@ -11,17 +11,24 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type {
-	HookJSONOutput,
 	Options,
 	PreToolUseHookInput,
 	SDKPermissionDenial,
 	SDKResultError,
 	SDKResultSuccess,
-	Settings,
 } from "@anthropic-ai/claude-agent-sdk";
 import { afterAll, test } from "vitest";
-import type * as Arxiv from "../../scripts/scout/arxiv/api.ts";
-import type * as Scout from "../../scripts/scout/scout.ts";
+import { recordRefusal } from "../../scripts/scout/arxiv/api.ts";
+import {
+	logRun,
+	logSection,
+	missingSandboxTools,
+	refuseShellSyntax,
+	scoutOptions,
+	scoutPrompt,
+	shellSyntaxProblem,
+	stderrFailure,
+} from "../../scripts/scout/scout.ts";
 import {
 	bashAllowRules,
 	commandLinesIn,
@@ -35,11 +42,6 @@ import {
 	tempFolder,
 } from "../support/run-script.ts";
 import { jobOf, stepOf, workflowText } from "../support/workflow.ts";
-
-const SCRIPT = new URL("../../scripts/scout/scout.ts", import.meta.url);
-
-// Stops import starting a run
-process.argv.push("--refused-by-the-scout-unit-tests");
 
 const INSTRUCTIONS = "# The Liminal scout\n\nUnit-test instructions.\n";
 const REPOS = mkdtempSync(join(tmpdir(), "liminal-unit-scout-repos-"));
@@ -79,275 +81,20 @@ const ENV = {
 	SECRET_TOKEN: "unit-test-secret-token-6b0d",
 };
 
-const ENV_WITHOUT_LANG = {
-	HOME: "/Users/ada",
-	PATH: "/opt/homebrew/bin:/usr/bin:/bin",
-	USER: "ada",
-	TMPDIR: "/var/folders/xy/T/",
-	SECRET_TOKEN: "unit-test-secret-token-6b0d",
-};
-
-function settingsOf(options: Options): Settings {
-	const settings = options.settings;
-	assert.ok(typeof settings === "object", "the options hold a settings object");
-	return settings;
-}
+const RUN = { repo: REPO, home: HOME, scratch: SCRATCH, env: ENV };
 
 function permissionsOf(options: Options) {
-	const permissions = settingsOf(options).permissions;
-	assert.ok(permissions !== undefined, "the settings hold permissions");
-	return permissions;
+	const settings = options.settings;
+	assert.ok(typeof settings === "object", "the options hold a settings object");
+	assert.ok(
+		settings.permissions !== undefined,
+		"the settings hold permissions",
+	);
+	return settings.permissions;
 }
 
-function envOf(options: Options) {
-	const env = options.env;
-	assert.ok(env !== undefined, "the options hold an environment");
-	return env;
-}
-
-test("security: The scout runs with the project's settings only, and none of the owner's", async () => {
-	const { scoutOptions }: typeof Scout = await import(SCRIPT.href);
-	const options = scoutOptions({
-		repo: REPO,
-		home: HOME,
-		scratch: SCRATCH,
-		env: ENV,
-	});
-
-	assert.equal(options.cwd, REPO);
-	assert.deepEqual(options.settingSources, ["project"]);
-	assert.deepEqual(settingsOf(options).claudeMdExcludes, ["**"]);
-	assert.equal(settingsOf(options).disableClaudeAiConnectors, true);
-	assert.equal(settingsOf(options).autoMemoryEnabled, false);
-	assert.equal(settingsOf(options).disableAllHooks, true);
-	assert.equal(settingsOf(options).disableBundledSkills, true);
-	assert.equal(options.strictMcpConfig, true);
-	assert.deepEqual(options.mcpServers, {});
-	assert.deepEqual(options.plugins, []);
-	assert.equal(options.permissionMode, "dontAsk");
-});
-
-test("security: The scout can't change folder", async () => {
-	const { scoutOptions }: typeof Scout = await import(SCRIPT.href);
-	const options = scoutOptions({
-		repo: REPO,
-		home: HOME,
-		scratch: SCRATCH,
-		env: ENV,
-	});
-
-	const deny = permissionsOf(options).deny;
-	assert.ok(Array.isArray(deny), "settings.permissions.deny is a list");
-	assert.equal(
-		deny.includes("Bash(cd *)"),
-		true,
-		`settings.permissions.deny was ${JSON.stringify(deny)}`,
-	);
-});
-
-test("privacy: Only HOME, PATH, USER, TMPDIR and LANG pass from the environment to the scout, next to three variables the scout sets itself", async () => {
-	const { scoutOptions }: typeof Scout = await import(SCRIPT.href);
-	const options = scoutOptions({
-		repo: REPO,
-		home: HOME,
-		scratch: SCRATCH,
-		env: ENV,
-	});
-
-	assert.deepEqual(options.env, {
-		HOME: "/Users/ada",
-		PATH: "/opt/homebrew/bin:/usr/bin:/bin",
-		USER: "ada",
-		TMPDIR: "/var/folders/xy/T/",
-		LANG: "en_GB.UTF-8",
-		CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1",
-		BASH_MAX_TIMEOUT_MS: "1800000",
-		CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1",
-	});
-	const json = JSON.stringify(options);
-	assert.equal(
-		json.includes("unit-test-api-key-1f7c"),
-		false,
-		"the value of ANTHROPIC_API_KEY is in the options",
-	);
-	const pluginDirsKept = json.includes("/Users/ada/.claude/mods/status-band");
-	assert.equal(
-		pluginDirsKept,
-		false,
-		"the value of CLAUDE_CODE_PLUGIN_DIRS is in the options",
-	);
-	assert.equal(
-		json.includes("unit-test-secret-token-6b0d"),
-		false,
-		"the value of SECRET_TOKEN is in the options",
-	);
-});
-
-test("LANG is en_US.UTF-8 when the environment has none", async () => {
-	const { scoutOptions }: typeof Scout = await import(SCRIPT.href);
-	const options = scoutOptions({
-		repo: REPO,
-		home: HOME,
-		scratch: SCRATCH,
-		env: ENV_WITHOUT_LANG,
-	});
-
-	assert.deepEqual(options.env, {
-		HOME: "/Users/ada",
-		PATH: "/opt/homebrew/bin:/usr/bin:/bin",
-		USER: "ada",
-		TMPDIR: "/var/folders/xy/T/",
-		LANG: "en_US.UTF-8",
-		CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1",
-		BASH_MAX_TIMEOUT_MS: "1800000",
-		CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1",
-	});
-});
-
-test("CLAUDE_CODE_DISABLE_BACKGROUND_TASKS is 1 even when the environment sets it to 0", async () => {
-	const { scoutOptions }: typeof Scout = await import(SCRIPT.href);
-	const env = Object.assign({}, ENV, {
-		CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "0",
-	});
-	const options = scoutOptions({
-		repo: REPO,
-		home: HOME,
-		scratch: SCRATCH,
-		env: env,
-	});
-
-	assert.equal(envOf(options).CLAUDE_CODE_DISABLE_BACKGROUND_TASKS, "1");
-});
-
-test("security: The options allow the scratch folder and no other path outside the repo", async () => {
-	const { scoutOptions }: typeof Scout = await import(SCRIPT.href);
-	const options = scoutOptions({
-		repo: REPO,
-		home: HOME,
-		scratch: SCRATCH,
-		env: ENV,
-	});
-
-	assert.deepEqual(options.additionalDirectories, [
-		"/private/var/folders/xy/T/liminal-scout-AbC123",
-	]);
-	assert.deepEqual(settingsOf(options).permissions, {
-		allow: [
-			"Edit(//private/var/folders/xy/T/liminal-scout-AbC123/**)",
-			"Read(//private/var/folders/xy/T/liminal-scout-AbC123/**)",
-		],
-		deny: DENY,
-	});
-});
-
-test("Each run's options name its own scratch folder", async () => {
-	const { scoutOptions }: typeof Scout = await import(SCRIPT.href);
-	const first = scoutOptions({
-		repo: REPO,
-		home: HOME,
-		scratch: "/var/folders/xy/T/liminal-scout-one111",
-		env: ENV,
-	});
-	const second = scoutOptions({
-		repo: REPO,
-		home: HOME,
-		scratch: "/var/folders/xy/T/liminal-scout-two222",
-		env: ENV,
-	});
-
-	assert.deepEqual(first.additionalDirectories, [
-		"/var/folders/xy/T/liminal-scout-one111",
-	]);
-	assert.deepEqual(permissionsOf(first).allow, [
-		"Edit(//var/folders/xy/T/liminal-scout-one111/**)",
-		"Read(//var/folders/xy/T/liminal-scout-one111/**)",
-	]);
-	assert.deepEqual(second.additionalDirectories, [
-		"/var/folders/xy/T/liminal-scout-two222",
-	]);
-	assert.deepEqual(permissionsOf(second).allow, [
-		"Edit(//var/folders/xy/T/liminal-scout-two222/**)",
-		"Read(//var/folders/xy/T/liminal-scout-two222/**)",
-	]);
-	const namesTheOther = JSON.stringify(first).includes("liminal-scout-two222");
-	assert.equal(
-		namesTheOther,
-		false,
-		"the first run's options name the second's folder",
-	);
-});
-
-test("security: Reading feedback.json is denied in the LIMINAL_CACHE folder, and a relative LIMINAL_CACHE is made absolute", async () => {
-	const { scoutOptions }: typeof Scout = await import(SCRIPT.href);
-	const run = { repo: REPO, home: HOME, scratch: SCRATCH, env: ENV };
-	try {
-		process.env.LIMINAL_CACHE = "/srv/cache with space";
-		assert.ok(
-			permissionsOf(scoutOptions(run)).deny?.includes(
-				"Read(//srv/cache with space/feedback.json)",
-			),
-			"the deny names feedback.json in an absolute LIMINAL_CACHE",
-		);
-		process.env.LIMINAL_CACHE = "relative-cache";
-		const relative = permissionsOf(scoutOptions(run)).deny || [];
-		assert.ok(
-			relative.includes(
-				`Read(/${join(process.cwd(), "relative-cache", "feedback.json")})`,
-			),
-			`the deny names feedback.json by its absolute path; the rules were ${JSON.stringify(relative)}`,
-		);
-	} finally {
-		process.env.LIMINAL_CACHE = CACHE;
-	}
-});
-
-const ASSIGNMENTS = [
-	"NODE_OPTIONS=--require=/tmp/x.js node scripts/digests/digests.ts status site/digests.js",
-	"LIMINAL_ALLOW_LOCAL=127.0.0.1:80 scripts/scout/web/fulltext.sh http://127.0.0.1/ /tmp/out",
-	"ARXIV_API=https://example.com node scripts/scout/arxiv/arxiv.ts --append site/digests.js 2507.11473",
-	"TZ=UTC date +%F",
-	"A=1 B=2 node scripts/digests/digests.ts status site/digests.js",
-	"  NODE_OPTIONS=x node scripts/digests/digests.ts status site/digests.js",
-	"NODE_OPTIONS+=x node scripts/digests/digests.ts status site/digests.js",
-	"a[0]=1 node scripts/digests/digests.ts status site/digests.js",
-	"NODE_OPTIONS= node scripts/digests/digests.ts status site/digests.js",
-	"TZ=Asia/Jakarta date +%F -u",
-	"TZ=Asia/Jakarta  date +%F",
-];
-
-for (const command of ASSIGNMENTS) {
-	test(`security: A command that starts with a variable assignment is refused: ${command}`, async () => {
-		const { shellSyntaxProblem }: typeof Scout = await import(SCRIPT.href);
-
-		assert.equal(shellSyntaxProblem(command), "a variable assignment");
-	});
-}
-
-const NOT_ASSIGNMENTS = [
-	"TZ=Asia/Jakarta date +%F",
-	"node scripts/scout/web/describe.ts site/digests.js --summary 'https://example.com/a' 'x=1 holds'",
-	"node scripts/scout/arxiv/first-page.ts 2507.11473 x=1",
-	"scripts/scout/web/fulltext.sh 'https://example.com/x?y=1' /tmp/liminal-scout-abc",
-];
-
-for (const command of NOT_ASSIGNMENTS) {
-	test(`security: A command that does not start with a variable assignment passes the shell-syntax check: ${command}`, async () => {
-		const { shellSyntaxProblem }: typeof Scout = await import(SCRIPT.href);
-
-		assert.equal(shellSyntaxProblem(command), null);
-	});
-}
-
-test("The scout's options hold exactly these settings, with the shell-syntax check on Bash calls, and no other key", async () => {
-	const { scoutOptions, refuseShellSyntax }: typeof Scout = await import(
-		SCRIPT.href
-	);
-	const options = scoutOptions({
-		repo: REPO,
-		home: HOME,
-		scratch: SCRATCH,
-		env: ENV,
-	});
+test("security, privacy: The scout's options hold exactly these settings, folders, instructions and environment variables, and no other key", () => {
+	const options = scoutOptions(RUN);
 
 	assert.deepEqual(options, {
 		cwd: REPO,
@@ -392,295 +139,238 @@ test("The scout's options hold exactly these settings, with the shell-syntax che
 	});
 });
 
-test("The prompt gives the scout's role, the day and the scratch folder", async () => {
-	const { scoutPrompt }: typeof Scout = await import(SCRIPT.href);
-	const prompt = scoutPrompt({ today: "2026-10-06", scratch: SCRATCH });
+test("LANG is en_US.UTF-8 when the environment has none", () => {
+	const env = { ...ENV, LANG: undefined };
 
-	assert.equal(
-		prompt,
-		"You are the Liminal scout. Today is 2026-10-06. Your scratchpad directory is " +
-			"/private/var/folders/xy/T/liminal-scout-AbC123: write temporary files, such as items.json, there.",
-	);
+	assert.equal(scoutOptions({ ...RUN, env }).env?.LANG, "en_US.UTF-8");
 });
 
-test("The prompt names the day and folder it is given", async () => {
-	const { scoutPrompt }: typeof Scout = await import(SCRIPT.href);
-	const prompt = scoutPrompt({
-		today: "2027-01-31",
-		scratch: "/var/folders/zz/T/liminal-scout-Q9w8E7",
-	});
+test("CLAUDE_CODE_DISABLE_BACKGROUND_TASKS is 1 even when the environment sets it to 0", () => {
+	const env = { ...ENV, CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "0" };
+	const options = scoutOptions({ ...RUN, env });
 
-	assert.equal(
-		prompt,
-		"You are the Liminal scout. Today is 2027-01-31. Your scratchpad directory is " +
-			"/var/folders/zz/T/liminal-scout-Q9w8E7: write temporary files, such as items.json, there.",
-	);
+	assert.equal(options.env?.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS, "1");
 });
 
-type RefusedRow = { command: string; what: string };
+test("Each run's options name its own scratch folder", () => {
+	const scratch = "/var/folders/xy/T/liminal-scout-two222";
+	const options = scoutOptions({ ...RUN, scratch });
 
-const REFUSED: RefusedRow[] = [
-	{
-		command: "node scripts/digests/digests.ts status site/digests.js > out.txt",
-		what: "a redirect",
-	},
-	{
-		command:
-			"node scripts/digests/digests.ts status site/digests.js >> site/digests.js",
-		what: "a redirect",
-	},
-	{
-		command: "node scripts/digests/digests.ts status site/digests.js 2>&1",
-		what: "a redirect",
-	},
-	{
-		command:
-			"node scripts/digests/digests.ts status site/digests.js < interests.md",
-		what: "a redirect",
-	},
-	{
-		command: "node scripts/digests/digests.ts status site/digests.js | tee x",
-		what: "a pipe",
-	},
-	{
-		command:
-			"node scripts/digests/digests.ts status site/digests.js && echo hi",
-		what: '"&&"',
-	},
-	{
-		command: "node scripts/digests/digests.ts status site/digests.js ; echo hi",
-		what: '";"',
-	},
-	{
-		command: "node scripts/digests/digests.ts status site/digests.js &",
-		what: '"&"',
-	},
-	{
-		command: "node scripts/scout/arxiv/first-page.ts $(echo 2507.11473)",
-		what: '"$("',
-	},
-	{
-		command: "node scripts/scout/arxiv/first-page.ts `echo 2507.11473`",
-		what: "a backquote",
-	},
-	{
-		command: 'node scripts/scout/web/describe.ts site/digests.js "$HOME"',
-		what: '"$" in quotes',
-	},
-	{
-		command:
-			"node scripts/scout/web/describe.ts site/digests.js 'https://example.com/a",
-		what: "an unbalanced quote",
-	},
-	{
-		command: "{ node scripts/digests/digests.ts status site/digests.js; }",
-		what: '"{"',
-	},
-	{
-		command: "(node scripts/digests/digests.ts status site/digests.js)",
-		what: '"("',
-	},
-	{
-		command: "node scripts/digests/digests.ts status site\\/digests.js",
-		what: "a backslash",
-	},
+	assert.deepEqual(options.additionalDirectories, [scratch]);
+	assert.deepEqual(permissionsOf(options).allow, [
+		`Edit(/${scratch}/**)`,
+		`Read(/${scratch}/**)`,
+	]);
+});
+
+test("security: Reading feedback.json is denied in the LIMINAL_CACHE folder, and a relative LIMINAL_CACHE is made absolute", () => {
+	try {
+		process.env.LIMINAL_CACHE = "/srv/cache with space";
+		assert.ok(
+			permissionsOf(scoutOptions(RUN)).deny?.includes(
+				"Read(//srv/cache with space/feedback.json)",
+			),
+			"the deny names feedback.json in an absolute LIMINAL_CACHE",
+		);
+		process.env.LIMINAL_CACHE = "relative-cache";
+		const relative = permissionsOf(scoutOptions(RUN)).deny || [];
+		assert.ok(
+			relative.includes(
+				`Read(/${join(process.cwd(), "relative-cache", "feedback.json")})`,
+			),
+			`the deny names feedback.json by its absolute path; the rules were ${JSON.stringify(relative)}`,
+		);
+	} finally {
+		process.env.LIMINAL_CACHE = CACHE;
+	}
+});
+
+const ASSIGNMENTS = [
+	"NODE_OPTIONS=--require=/tmp/x.js node scripts/digests/digests.ts status site/digests.js",
+	"LIMINAL_ALLOW_LOCAL=127.0.0.1:80 scripts/scout/web/fulltext.sh http://127.0.0.1/ /tmp/out",
+	"ARXIV_API=https://example.com node scripts/scout/arxiv/arxiv.ts --append site/digests.js 2507.11473",
+	"TZ=UTC date +%F",
+	"A=1 B=2 node scripts/digests/digests.ts status site/digests.js",
+	"  NODE_OPTIONS=x node scripts/digests/digests.ts status site/digests.js",
+	"NODE_OPTIONS+=x node scripts/digests/digests.ts status site/digests.js",
+	"a[0]=1 node scripts/digests/digests.ts status site/digests.js",
+	"NODE_OPTIONS= node scripts/digests/digests.ts status site/digests.js",
+	"TZ=Asia/Jakarta date +%F -u",
+	"TZ=Asia/Jakarta  date +%F",
 ];
 
-const INERT: string[] = [
+const REFUSED: [string, string][] = [
+	[
+		"a redirect",
+		"node scripts/digests/digests.ts status site/digests.js > out.txt",
+	],
+	[
+		"a redirect",
+		"node scripts/digests/digests.ts status site/digests.js >> site/digests.js",
+	],
+	["a redirect", "node scripts/digests/digests.ts status site/digests.js 2>&1"],
+	[
+		"a redirect",
+		"node scripts/digests/digests.ts status site/digests.js < interests.md",
+	],
+	["a pipe", "node scripts/digests/digests.ts status site/digests.js | tee x"],
+	['"&&"', "node scripts/digests/digests.ts status site/digests.js && echo hi"],
+	['";"', "node scripts/digests/digests.ts status site/digests.js ; echo hi"],
+	['"&"', "node scripts/digests/digests.ts status site/digests.js &"],
+	['"$("', "node scripts/scout/arxiv/first-page.ts $(echo 2507.11473)"],
+	["a backquote", "node scripts/scout/arxiv/first-page.ts `echo 2507.11473`"],
+	[
+		'"$" in quotes',
+		'node scripts/scout/web/describe.ts site/digests.js "$HOME"',
+	],
+	[
+		"an unbalanced quote",
+		"node scripts/scout/web/describe.ts site/digests.js 'https://example.com/a",
+	],
+	['"{"', "{ node scripts/digests/digests.ts status site/digests.js; }"],
+	['"("', "(node scripts/digests/digests.ts status site/digests.js)"],
+	["a backslash", "node scripts/digests/digests.ts status site\\/digests.js"],
+	[
+		"a newline",
+		"node scripts/digests/digests.ts status site/digests.js\necho hi",
+	],
+	[
+		"a newline",
+		"node scripts/digests/digests.ts status site/digests.js\recho hi",
+	],
+	[
+		'a "\\" in quotes',
+		'node scripts/scout/web/describe.ts site/digests.js "https://example.com/a\\b"',
+	],
+];
+
+const AD_HOC = [
+	"node scripts/digests/digests.ts add site/digests.js items.json --ad-hoc",
+	"node scripts/scout/arxiv/arxiv.ts --append site/digests.js --ad-hoc -- 2507.11473",
+	"node scripts/scout/proceedings/proceedings.ts --append site/digests.js --crossref '--ad-hoc' -- 10.1/x",
+	'node scripts/scout/web/paper.ts --append site/digests.js "--ad-hoc" claim.json',
+	"node scripts/digests/digests.ts add site/digests.js items.json --ad''-hoc",
+	'node scripts/digests/digests.ts add site/digests.js items.json --ad""-hoc',
+	"node scripts/digests/digests.ts add site/digests.js items.json -'-ad-hoc'",
+	"node scripts/digests/digests.ts add site/digests.js items.json --ad-ho'c'",
+];
+
+const INERT = [
+	"TZ=Asia/Jakarta date +%F",
+	"node scripts/scout/web/describe.ts site/digests.js --summary 'https://example.com/a' 'x=1 holds'",
+	"node scripts/scout/arxiv/first-page.ts 2507.11473 x=1",
+	"scripts/scout/web/fulltext.sh 'https://example.com/x?y=1' /tmp/liminal-scout-abc",
 	"node scripts/scout/web/describe.ts site/digests.js 'https://example.com/a?b=1&c=2'",
 	"node scripts/scout/web/describe.ts site/digests.js --summary 'https://example.com/a' 'A sentence (with brackets); a $5 figure.'",
 	"node scripts/scout/web/describe.ts site/digests.js --summary 'https://example.com/a' 'The brain'\\''s map of time.'",
 	"scripts/scout/web/fulltext.sh 'https://example.com/x?y=1&z=2' /tmp/liminal-scout-abc",
 	'node scripts/scout/web/describe.ts site/digests.js "https://example.com/a?b=1&c=2"',
 	'node scripts/scout/arxiv/arxiv.ts --append site/digests.js --venue "FAccT 2026" --venue-source https://example.com/list 2507.11473',
-	"TZ=Asia/Jakarta date +%F",
+	"node scripts/scout/arxiv/arxiv.ts --append site/digests.js -- 2507.11473",
 ];
 
-function namesWhat(problem: string, what: string): boolean {
-	const quoted = what.match(/^"(.+)"( in quotes)?$/);
-	if (quoted !== null && quoted[1] !== undefined) {
-		return problem.includes(quoted[1]);
-	}
-	const words = what.split(" ").filter((word) => word !== "a" && word !== "an");
-	const noun = words[0];
-	assert.ok(noun !== undefined, `the "what" column has a word: ${what}`);
-	return problem.toLowerCase().includes(noun.toLowerCase());
-}
-
-for (const row of REFUSED) {
-	test(`security: A command with shell syntax outside quotes is refused, naming ${row.what}: ${row.command}`, async () => {
-		const { shellSyntaxProblem }: typeof Scout = await import(SCRIPT.href);
-		const problem = shellSyntaxProblem(row.command);
-
-		assert.equal(
-			typeof problem,
-			"string",
-			`the command is refused; the check returned ${JSON.stringify(problem)}`,
-		);
-		assert.ok(
-			typeof problem === "string" && problem.length > 0,
-			"the problem is not empty",
-		);
-		assert.ok(
-			typeof problem === "string" && namesWhat(problem, row.what),
-			`the problem names ${row.what}; it was ${JSON.stringify(problem)}`,
-		);
-	});
-}
-
-test("security: A command over two lines is refused, naming a newline", async () => {
-	const { shellSyntaxProblem }: typeof Scout = await import(SCRIPT.href);
-	const problem = shellSyntaxProblem(
-		"node scripts/digests/digests.ts status site/digests.js\necho hi",
-	);
-
-	assert.equal(
-		typeof problem,
-		"string",
-		`the command is refused; the check returned ${JSON.stringify(problem)}`,
-	);
-	assert.ok(
-		typeof problem === "string" && namesWhat(problem, "a newline"),
-		`the problem names a newline; it was ${JSON.stringify(problem)}`,
-	);
+test.each([
+	...REFUSED,
+	...ASSIGNMENTS.map((command) => ["a variable assignment", command]),
+	...AD_HOC.map((command) => ['"--ad-hoc"', command]),
+])("security: A command with %s is refused, naming it: %s", (what, command) => {
+	assert.equal(shellSyntaxProblem(command as string), what);
 });
 
-test("security: A command with a lone carriage return is refused, naming a newline", async () => {
-	const { shellSyntaxProblem }: typeof Scout = await import(SCRIPT.href);
-
-	assert.equal(
-		shellSyntaxProblem(
-			"node scripts/digests/digests.ts status site/digests.js\recho hi",
-		),
-		"a newline",
-	);
-});
-
-test("security: A command with a backslash inside double quotes is refused, naming the backslash", async () => {
-	const { shellSyntaxProblem }: typeof Scout = await import(SCRIPT.href);
-
-	assert.equal(
-		shellSyntaxProblem(
-			'node scripts/scout/web/describe.ts site/digests.js "https://example.com/a\\b"',
-		),
-		'a "\\" in quotes',
-	);
-});
-
-for (const command of INERT) {
-	test(`security: Text in quotes is not read as shell syntax: ${command}`, async () => {
-		const { shellSyntaxProblem }: typeof Scout = await import(SCRIPT.href);
-
+test.each(INERT)(
+	"security: A command whose quotes and = signs are inert passes the shell-syntax check: %s",
+	(command) => {
 		assert.equal(shellSyntaxProblem(command), null);
-	});
-}
+	},
+);
 
 const SCOUT_MD = new URL("../../scripts/scout/scout.md", import.meta.url);
 
-test("Every command scripts/scout/scout.md names passes the shell-syntax check", async () => {
-	const { shellSyntaxProblem }: typeof Scout = await import(SCRIPT.href);
+test("Every command scripts/scout/scout.md names is on the allow list and passes the shell-syntax check", () => {
 	const instructions = readFileSync(SCOUT_MD, "utf8");
 	const commands = commandLinesIn(instructions.split("\n")).map((command) =>
 		filledIn(command, "site/digests.js", SCRATCH),
 	);
-	assert.ok(
-		commands.length > 12,
-		`scripts/scout/scout.md names more than a dozen commands; found:\n${commands.join("\n")}`,
-	);
+	assert.ok(commands.length > 12, `found only:\n${commands.join("\n")}`);
 
 	const refused = commands
 		.map((command) => ({ command, problem: shellSyntaxProblem(command) }))
 		.filter((checked) => checked.problem !== null);
 	assert.deepEqual(refused, [], "commands the shell-syntax check refuses");
+	const rules = bashAllowRules();
+	const unmatched = commands.filter(
+		(command) => !rules.some((rule) => ruleMatches(rule, command)),
+	);
+	assert.deepEqual(unmatched, [], "commands no Bash rule allows");
 });
 
-function preToolUse(toolName: string, toolInput: unknown): PreToolUseHookInput {
-	return {
+test.each([
+	["TZ=Asia/Jakarta date +%F", true],
+	["TZ=Asia/Jakarta date -f /proc/self/environ", false],
+	["TZ=Asia/Jakarta date +%F -f /proc/self/environ", false],
+])(
+	'security: The allow list takes the date command with "+%F" alone: %s',
+	(command, allowed) => {
+		const rules = bashAllowRules();
+		assert.equal(
+			rules.some((rule) => ruleMatches(rule, command)),
+			allowed,
+		);
+	},
+);
+
+test("The prompt gives the scout's role, the day and the scratch folder", () => {
+	assert.equal(
+		scoutPrompt({ today: "2027-01-31", scratch: SCRATCH }),
+		"You are the Liminal scout. Today is 2027-01-31. Your scratchpad directory is " +
+			`${SCRATCH}: write temporary files, such as items.json, there.`,
+	);
+});
+
+async function hookAnswer(toolName: string, toolInput: unknown) {
+	const input: PreToolUseHookInput = {
 		hook_event_name: "PreToolUse",
 		tool_name: toolName,
 		tool_input: toolInput,
 		tool_use_id: "toolu_01UnitTestShellSyntax0001",
 		session_id: "8f14e45f-ceea-467f-a8e9-2a1c3b5d7e90",
-		transcript_path:
-			"/Users/ada/.claude/projects/-Users-ada-liminal-space/8f14e45f-ceea-467f-a8e9-2a1c3b5d7e90.jsonl",
+		transcript_path: "/Users/ada/.claude/projects/liminal-space/8f14.jsonl",
 		cwd: REPO,
 	};
-}
-
-async function hookAnswer(input: PreToolUseHookInput): Promise<HookJSONOutput> {
-	const { refuseShellSyntax }: typeof Scout = await import(SCRIPT.href);
 	return refuseShellSyntax(input, input.tool_use_id, {
 		signal: new AbortController().signal,
 	});
 }
 
-function preToolUseOutput(answer: HookJSONOutput) {
-	assert.ok(
-		"hookSpecificOutput" in answer && answer.hookSpecificOutput !== undefined,
-		`the answer has hookSpecificOutput; it was ${JSON.stringify(answer)}`,
-	);
-	const output = answer.hookSpecificOutput;
-	assert.equal(output.hookEventName, "PreToolUse");
-	assert.ok(
-		output.hookEventName === "PreToolUse",
-		"the hook-specific output is PreToolUse's",
-	);
-	return output;
-}
+test.each([
+	["with shell syntax", { command: "date > out.txt" }, /redirect/],
+	["without command text", { description: "hm" }, /./],
+])(
+	"security: A Bash call %s is denied with the reason",
+	async (_what, input, reason) => {
+		const answer = await hookAnswer("Bash", input);
 
-test("security: A Bash call the check refuses is denied with the reason", async () => {
-	const answer = await hookAnswer(
-		preToolUse("Bash", {
-			command:
-				"node scripts/digests/digests.ts status site/digests.js > out.txt",
-		}),
-	);
+		assert.ok("hookSpecificOutput" in answer);
+		const output = answer.hookSpecificOutput;
+		assert.ok(output?.hookEventName === "PreToolUse");
+		assert.equal(output.permissionDecision, "deny");
+		assert.match(output.permissionDecisionReason ?? "", reason);
+	},
+);
 
-	const output = preToolUseOutput(answer);
-	assert.equal(output.permissionDecision, "deny");
-	const reason = output.permissionDecisionReason;
-	assert.equal(typeof reason, "string", "the deny has a reason");
-	assert.ok(
-		typeof reason === "string" && /redirect/i.test(reason),
-		`the reason names a redirect; it was ${JSON.stringify(reason)}`,
-	);
-});
-
-test("The shell-syntax check leaves a Bash call without shell syntax to the allow list", async () => {
-	const answer = await hookAnswer(
-		preToolUse("Bash", {
-			command: "node scripts/digests/digests.ts status site/digests.js",
-		}),
-	);
-
-	assert.deepEqual(answer, {});
-});
-
-test("The shell-syntax check leaves a Read call to the allow list", async () => {
-	const answer = await hookAnswer(
-		preToolUse("Read", { file_path: "/Users/ada/liminal-space/interests.md" }),
-	);
-
-	assert.deepEqual(answer, {});
-});
-
-test("The shell-syntax check leaves a WebFetch call to the allow list", async () => {
-	const answer = await hookAnswer(
-		preToolUse("WebFetch", {
-			url: "https://example.com/",
-			prompt: "What does the page say?",
-		}),
-	);
-
-	assert.deepEqual(answer, {});
-});
-
-test("security: A Bash call without command text is denied", async () => {
-	const answer = await hookAnswer(preToolUse("Bash", { description: "hm" }));
-
-	const output = preToolUseOutput(answer);
-	assert.equal(output.permissionDecision, "deny");
-});
+test.each([
+	[
+		"Bash",
+		{ command: "node scripts/digests/digests.ts status site/digests.js" },
+	],
+	["Read", { file_path: "/Users/ada/liminal-space/interests.md" }],
+	["WebFetch", { url: "https://example.com/", prompt: "a > b" }],
+])(
+	"The shell-syntax check leaves a %s call without shell syntax to the allow list",
+	async (tool, input) => {
+		assert.deepEqual(await hookAnswer(tool, input), {});
+	},
+);
 
 const STARTED = new Date("2026-10-06T00:30:00.000Z");
 const ENDED = new Date("2026-10-06T00:52:10.000Z");
@@ -693,9 +383,7 @@ const FINAL_MESSAGE = `${FINAL_FIRST_LINE}\n${FINAL_LAST_LINE}`;
 const FINAL_HEADING = "### Final message";
 const REFUSED_HEADING = "### Refused by the allow list";
 
-function finalResult(
-	permissionDenials: SDKPermissionDenial[],
-): SDKResultSuccess {
+function finalResult(denials: SDKPermissionDenial[]): SDKResultSuccess {
 	return {
 		type: "result",
 		subtype: "success",
@@ -704,367 +392,129 @@ function finalResult(
 		total_cost_usd: 1.25,
 		num_turns: 42,
 		session_id: SESSION_ID,
-		permission_denials: permissionDenials,
+		permission_denials: denials,
 	} as SDKResultSuccess;
 }
 
-function linesAfterRefusedHeading(section: string) {
-	const lines = section.split("\n");
-	const headingAt = lines.indexOf(REFUSED_HEADING);
-	assert.notEqual(
-		headingAt,
-		-1,
-		`the section has the line "${REFUSED_HEADING}"; it was:\n${section}`,
-	);
-	const headingOnce = lines.lastIndexOf(REFUSED_HEADING) === headingAt;
-	assert.equal(
-		headingOnce,
-		true,
-		`the heading appears once; the section was:\n${section}`,
-	);
-
-	const after = lines.slice(headingAt + 1);
-	let last = after[after.length - 1];
-	while (last !== undefined && last.trim() === "") {
-		after.pop();
-		last = after[after.length - 1];
-	}
-	return after;
+function logOf(result: SDKResultSuccess | null, failure: string | null = null) {
+	return logSection(STARTED, ENDED, { result: result, problem: null }, failure);
 }
 
-function assertRefusedNone(section: string) {
-	const after = linesAfterRefusedHeading(section);
-	const nonBlank = after.filter((line) => line.trim() !== "");
-	assert.deepEqual(nonBlank, ["(none)"], `the section was:\n${section}`);
+function refusedPart(section: string): string[] {
+	const parts = section.split(`${REFUSED_HEADING}\n`);
+	assert.equal(parts.length, 2, `the heading appears once:\n${section}`);
+	return (parts[1] ?? "").trim().split("\n");
 }
 
-test('The run\'s log lists the refused tool calls under "Refused by the allow list", one line each, in order', async () => {
-	const { logSection }: typeof Scout = await import(SCRIPT.href);
-	const result = finalResult([
-		{
-			tool_name: "Write",
-			tool_use_id: "toolu_01",
-			tool_input: { file_path: "/Users/ada/.zshrc", content: "alias x=y\n" },
-		},
-		{
-			tool_name: "Bash",
-			tool_use_id: "toolu_02",
-			tool_input: {
-				command: "curl -s https://example.org/feed.xml",
-				description: "Fetch the feed",
-			},
-		},
-		{
-			tool_name: "WebSearch",
-			tool_use_id: "toolu_03",
-			tool_input: {
-				query: "agent memory benchmark",
-				allowed_domains: ["example.org"],
-			},
-		},
-		{
-			tool_name: "WebFetch",
-			tool_use_id: "toolu_04",
-			tool_input: {
-				url: "https://example.org/news/2",
-				prompt: "Give the title and date",
-			},
-		},
-	]);
-	const section = logSection(
-		STARTED,
-		ENDED,
-		{ result: result, problem: null },
-		null,
-	);
+function refusedLines(calls: [string, Record<string, unknown>][]): string[] {
+	const denials = calls.map(([tool, input], n) => ({
+		tool_name: tool,
+		tool_use_id: `toolu_${n}`,
+		tool_input: input,
+	}));
+	return refusedPart(logOf(finalResult(denials)));
+}
 
-	assert.deepEqual(linesAfterRefusedHeading(section), [
-		"",
-		"- Write: /Users/ada/.zshrc",
-		"- Bash: curl -s https://example.org/feed.xml",
-		'- WebSearch: {"query":"agent memory benchmark","allowed_domains":["example.org"]}',
-		"- WebFetch: https://example.org/news/2",
-	]);
-});
-
-test("The run's log puts the refused tool calls after the final message", async () => {
-	const { logSection }: typeof Scout = await import(SCRIPT.href);
-	const result = finalResult([
-		{
-			tool_name: "Bash",
-			tool_use_id: "toolu_01",
-			tool_input: { command: "rm -rf .fulltext", description: "Clean" },
-		},
-	]);
-	const section = logSection(
-		STARTED,
-		ENDED,
-		{ result: result, problem: null },
-		null,
-	);
-
-	const finalHeadingAt = section.indexOf(FINAL_HEADING);
-	const firstLineAt = section.indexOf(FINAL_FIRST_LINE);
-	const lastLineAt = section.indexOf(FINAL_LAST_LINE);
-	const refusedHeadingAt = section.indexOf(REFUSED_HEADING);
-	assert.notEqual(
-		finalHeadingAt,
-		-1,
-		`the section has "${FINAL_HEADING}"; it was:\n${section}`,
-	);
-	assert.notEqual(
-		firstLineAt,
-		-1,
-		`the section holds the final message's first line; it was:\n${section}`,
-	);
-	assert.notEqual(
-		lastLineAt,
-		-1,
-		`the section holds the final message's last line; it was:\n${section}`,
-	);
-	assert.equal(
-		finalHeadingAt < firstLineAt,
-		true,
-		`the final message comes after its heading:\n${section}`,
-	);
-	assert.equal(
-		firstLineAt < lastLineAt,
-		true,
-		`the final message's lines keep their order:\n${section}`,
-	);
-	assert.equal(
-		lastLineAt < refusedHeadingAt,
-		true,
-		`the refused part comes after the final message:\n${section}`,
-	);
-	assert.deepEqual(linesAfterRefusedHeading(section), [
-		"",
-		"- Bash: rm -rf .fulltext",
-	]);
-});
-
-test("The run's log holds the final message and the cost, and no line to reopen the session", async () => {
-	const { logSection }: typeof Scout = await import(SCRIPT.href);
-	const result = finalResult([]);
-	const section = logSection(
-		STARTED,
-		ENDED,
-		{ result: result, problem: null },
-		null,
-	);
-
-	const reopen = section
-		.split("\n")
-		.filter((text) => text.startsWith("Reopen"));
+test('The run\'s log lists the refused tool calls under "Refused by the allow list", one line each, in order', () => {
 	assert.deepEqual(
-		reopen,
-		[],
-		`the section has no Reopen line; it was:\n${section}`,
-	);
-	const firstLineHeld = section.includes(FINAL_FIRST_LINE);
-	assert.equal(
-		firstLineHeld,
-		true,
-		`the section holds the final message's first line; it was:\n${section}`,
-	);
-	const lastLineHeld = section.includes(FINAL_LAST_LINE);
-	assert.equal(
-		lastLineHeld,
-		true,
-		`the section holds the final message's last line; it was:\n${section}`,
-	);
-	assert.equal(
-		section.includes("1.25"),
-		true,
-		`the section holds the cost, 1.25; it was:\n${section}`,
+		refusedLines([
+			["Write", { file_path: "/Users/ada/.zshrc", content: "alias x=y\n" }],
+			[
+				"Bash",
+				{
+					command: "curl -s https://example.org/feed.xml",
+					description: "Fetch the feed",
+				},
+			],
+			[
+				"WebSearch",
+				{
+					query: "agent memory benchmark",
+					allowed_domains: ["example.org"],
+				},
+			],
+			[
+				"WebFetch",
+				{
+					url: "https://example.org/news/2",
+					prompt: "Give the title and date",
+				},
+			],
+		]),
+		[
+			"- Write: /Users/ada/.zshrc",
+			"- Bash: curl -s https://example.org/feed.xml",
+			'- WebSearch: {"query":"agent memory benchmark","allowed_domains":["example.org"]}',
+			"- WebFetch: https://example.org/news/2",
+		],
 	);
 });
 
-test("The run's log shows a refused call by its command, else its file path, else its URL", async () => {
-	const { logSection }: typeof Scout = await import(SCRIPT.href);
-	const result = finalResult([
-		{
-			tool_name: "Probe",
-			tool_use_id: "toolu_01",
-			tool_input: { command: "ls -la", file_path: "/etc/hosts" },
-		},
-		{
-			tool_name: "Probe",
-			tool_use_id: "toolu_02",
-			tool_input: { command: ["ls", "-la"], file_path: "/etc/hosts" },
-		},
-		{
-			tool_name: "Probe",
-			tool_use_id: "toolu_03",
-			tool_input: { file_path: "/etc/hosts", url: "https://a.test/" },
-		},
-		{
-			tool_name: "Probe",
-			tool_use_id: "toolu_04",
-			tool_input: { file_path: 7, url: "https://example.org/b" },
-		},
-	]);
-	const section = logSection(
-		STARTED,
-		ENDED,
-		{ result: result, problem: null },
-		null,
-	);
+test("The run's log holds the cost and the final message, then the refused tool calls, and no line to reopen the session", () => {
+	const section = logOf(finalResult([]));
 
-	assert.deepEqual(linesAfterRefusedHeading(section), [
-		"",
-		"- Probe: ls -la",
-		"- Probe: /etc/hosts",
-		"- Probe: /etc/hosts",
-		"- Probe: https://example.org/b",
-	]);
+	const [before = ""] = section.split(REFUSED_HEADING);
+	assert.ok(before.includes(`${FINAL_HEADING}\n\n${FINAL_MESSAGE}\n`), section);
+	assert.ok(section.includes("1.25"), section);
+	assert.doesNotMatch(section, /^Reopen/m);
 });
 
-test("The run's log turns each stretch of spaces, tabs and line breaks in a refused call into one space", async () => {
-	const { logSection }: typeof Scout = await import(SCRIPT.href);
-	const result = finalResult([
-		{
-			tool_name: "Bash",
-			tool_use_id: "toolu_01",
-			tool_input: {
-				command:
-					'for id in 2510.01234 2510.05678; do\n  node scripts/scout/arxiv/arxiv.ts "$id"\ndone',
-			},
-		},
-		{
-			tool_name: "Bash",
-			tool_use_id: "toolu_02",
-			tool_input: { command: 'grep  -c\t"date"   site/digests.js' },
-		},
-	]);
-	const section = logSection(
-		STARTED,
-		ENDED,
-		{ result: result, problem: null },
-		null,
+test("The run's log shows a refused call by its command, else its file path, else its URL", () => {
+	assert.deepEqual(
+		refusedLines([
+			["Probe", { command: "ls -la", file_path: "/etc/hosts" }],
+			["Probe", { command: ["ls", "-la"], file_path: "/etc/hosts" }],
+			["Probe", { file_path: "/etc/hosts", url: "https://a.test/" }],
+			["Probe", { file_path: 7, url: "https://example.org/b" }],
+		]),
+		[
+			"- Probe: ls -la",
+			"- Probe: /etc/hosts",
+			"- Probe: /etc/hosts",
+			"- Probe: https://example.org/b",
+		],
 	);
-
-	assert.deepEqual(linesAfterRefusedHeading(section), [
-		"",
-		'- Bash: for id in 2510.01234 2510.05678; do node scripts/scout/arxiv/arxiv.ts "$id" done',
-		'- Bash: grep -c "date" site/digests.js',
-	]);
 });
 
-test('The run\'s log cuts a refused call longer than 200 characters to 200 and adds "…"', async () => {
-	const { logSection }: typeof Scout = await import(SCRIPT.href);
-	const longCommand =
-		"echo word-0001 word-0002 word-0003 word-0004 word-0005 word-0006 word-0007 word-0008 word-0009 word-0010 " +
-		"word-0011 word-0012 word-0013 word-0014 word-0015 word-0016 word-0017 word-0018 word-0019 word-0020 " +
-		"word-0021 word-0022 word-0023 word-0024 word-0025";
-	const command200 =
-		"echo word-0001 word-0002 word-0003 word-0004 word-0005 word-0006 word-0007 word-0008 word-0009 word-0010 " +
-		"word-0011 word-0012 word-0013 word-0014 word-0015 word-0016 word-0017 word-0018 word-0019 12345";
-	const result = finalResult([
-		{
-			tool_name: "Bash",
-			tool_use_id: "toolu_01",
-			tool_input: { command: longCommand },
-		},
-		{
-			tool_name: "Bash",
-			tool_use_id: "toolu_02",
-			tool_input: { command: command200 },
-		},
-	]);
-	const section = logSection(
-		STARTED,
-		ENDED,
-		{ result: result, problem: null },
-		null,
-	);
-
-	assert.deepEqual(linesAfterRefusedHeading(section), [
-		"",
-		"- Bash: echo word-0001 word-0002 word-0003 word-0004 word-0005 word-0006 word-0007 word-0008 word-0009 " +
-			"word-0010 word-0011 word-0012 word-0013 word-0014 word-0015 word-0016 word-0017 word-0018 word-0019 word-…",
-		"- Bash: echo word-0001 word-0002 word-0003 word-0004 word-0005 word-0006 word-0007 word-0008 word-0009 " +
-			"word-0010 word-0011 word-0012 word-0013 word-0014 word-0015 word-0016 word-0017 word-0018 word-0019 12345",
-	]);
+test.each([
+	[
+		"turns each stretch of spaces, tabs and line breaks into one space",
+		'for id in 2510.01234; do\n  grep  -c\t"date"   "$id"\ndone',
+		'for id in 2510.01234; do grep -c "date" "$id" done',
+	],
+	[
+		"keeps a call of 200 characters whole",
+		`echo ${"a".repeat(195)}`,
+		`echo ${"a".repeat(195)}`,
+	],
+	[
+		'cuts a longer one to 200 and adds "…"',
+		`echo ${"a".repeat(196)}`,
+		`echo ${"a".repeat(195)}…`,
+	],
+	[
+		"collapses the spaces before cutting",
+		`echo${" ".repeat(250)}hi`,
+		"echo hi",
+	],
+])("The run's log %s in a refused call", (_what, command, shown) => {
+	assert.deepEqual(refusedLines([["Bash", { command }]]), [`- Bash: ${shown}`]);
 });
 
-test("The run's log collapses the spaces in a refused call before cutting it to 200 characters", async () => {
-	const { logSection }: typeof Scout = await import(SCRIPT.href);
-	const spacedCommand =
-		"node scripts/scout/arxiv/arxiv.ts" +
-		" ".repeat(150) +
-		"--append site/digests.js 2510.01234";
-	const result = finalResult([
-		{
-			tool_name: "Bash",
-			tool_use_id: "toolu_01",
-			tool_input: { command: spacedCommand },
-		},
-	]);
-	const section = logSection(
-		STARTED,
-		ENDED,
-		{ result: result, problem: null },
-		null,
-	);
-
-	assert.deepEqual(linesAfterRefusedHeading(section), [
-		"",
-		"- Bash: node scripts/scout/arxiv/arxiv.ts --append site/digests.js 2510.01234",
-	]);
-});
-
-test('The run\'s log reads "(none)" under "Refused by the allow list" when permission_denials is empty', async () => {
-	const { logSection }: typeof Scout = await import(SCRIPT.href);
-	const result = finalResult([]);
-	const section = logSection(
-		STARTED,
-		ENDED,
-		{ result: result, problem: null },
-		null,
-	);
-
-	assertRefusedNone(section);
-});
-
-test('The run\'s log reads "(none)" under "Refused by the allow list" when the result has no permission_denials field', async () => {
-	const { logSection }: typeof Scout = await import(SCRIPT.href);
-	const result = finalResult([]);
-	// tsc refuses delete
-	Reflect.deleteProperty(result, "permission_denials");
-	const section = logSection(
-		STARTED,
-		ENDED,
-		{ result: result, problem: null },
-		null,
-	);
-
-	assertRefusedNone(section);
-});
-
-test('The log of a run with no result says what failed, and reads "(none)" under "Refused by the allow list"', async () => {
-	const { logSection }: typeof Scout = await import(SCRIPT.href);
+test('The run\'s log reads "(none)" under "Refused by the allow list" when permission_denials is empty or missing, or the run has no result, whose failure it names', () => {
 	const failure = "Error: getaddrinfo ENOTFOUND api.anthropic.com";
-	const section = logSection(
-		STARTED,
-		ENDED,
-		{ result: null, problem: null },
-		failure,
-	);
+	const withoutField = finalResult([]);
+	// tsc refuses delete
+	Reflect.deleteProperty(withoutField, "permission_denials");
+	const failed = logOf(null, failure);
 
-	assert.equal(
-		section.includes(failure),
-		true,
-		`the section says what failed; it was:\n${section}`,
-	);
-	assertRefusedNone(section);
+	assert.ok(failed.includes(failure), failed);
+	for (const section of [logOf(finalResult([])), logOf(withoutField), failed]) {
+		assert.deepEqual(refusedPart(section), ["(none)"]);
+	}
 });
 
-test("An arXiv request that was refused is listed in the next run's log only, and then cleared", async () => {
-	const { logRun, logSection }: typeof Scout = await import(SCRIPT.href);
-	const { recordRefusal }: typeof Arxiv = await import(
-		new URL("../../scripts/scout/arxiv/api.ts", import.meta.url).href
-	);
+test("An arXiv request that was refused is listed in the next run's log only, and then cleared", () => {
 	const folder = mkdtempSync(join(tmpdir(), "liminal-unit-log-run-"));
 	try {
 		const refusals = join(folder, "liminal-arxiv-pacing", "refusals");
@@ -1115,242 +565,77 @@ test("An arXiv request that was refused is listed in the next run's log only, an
 
 const TODAY = "2026-11-05";
 const SECRET_LINE = "SECRET-LINE: a sentence quoted from a page the scout read";
+const DETAILS = "(details in .scout-logs/2026-11-05.md)";
+const ANSWERED = { ...finalResult([]), is_error: true } as SDKResultSuccess;
+const NOT_LOGGED_IN = "the session ended on an error: Not logged in";
 
-function errorResult(text: string): SDKResultSuccess {
-	return {
-		type: "result",
-		subtype: "success",
-		is_error: true,
-		result: text,
-		total_cost_usd: 0.01,
-		num_turns: 1,
-		session_id: SESSION_ID,
-		permission_denials: [] as SDKPermissionDenial[],
-	} as SDKResultSuccess;
+function stopped(subtype: SDKResultError["subtype"]): SDKResultError {
+	return { ...ANSWERED, subtype, errors: [SECRET_LINE] } as SDKResultError;
 }
 
-function stoppedResult(
-	subtype: SDKResultError["subtype"],
-	errors: string[],
-): SDKResultError {
-	return {
-		type: "result",
-		subtype: subtype,
-		is_error: true,
-		errors: errors,
-		total_cost_usd: 0.01,
-		num_turns: 1,
-		session_id: SESSION_ID,
-		permission_denials: [] as SDKPermissionDenial[],
-	} as SDKResultError;
-}
-
-test("privacy: A session that ended on an error is reported on stderr without the error's text", async () => {
-	const { stderrFailure }: typeof Scout = await import(SCRIPT.href);
-	const text = `API Error: 400 ${SECRET_LINE}`;
-	const outcome = { result: errorResult(text), problem: null };
-	const failure = `the session ended on an error: ${text}`;
-
-	const shown = stderrFailure(outcome, failure, TODAY);
-
+test.each([
+	[
+		"the session ended on an error",
+		{ result: { ...ANSWERED, result: SECRET_LINE }, problem: null },
+	],
+	[
+		"the session stopped early (error_max_turns)",
+		{ result: stopped("error_max_turns"), problem: null },
+	],
+	[
+		"the session stopped early (error_during_execution)",
+		{ result: stopped("error_during_execution"), problem: SECRET_LINE },
+	],
+])("privacy: stderr names the log file and says only: %s", (shown, outcome) => {
 	assert.equal(
-		shown,
-		"the session ended on an error (details in .scout-logs/2026-11-05.md)",
-	);
-	assert.equal(shown.includes("SECRET-LINE"), false, `stderr's text: ${shown}`);
-});
-
-test("privacy: A session the SDK stopped early is reported on stderr by its subtype, without the SDK's error texts", async () => {
-	const { stderrFailure }: typeof Scout = await import(SCRIPT.href);
-	const outcome = {
-		result: stoppedResult("error_max_turns", [SECRET_LINE]),
-		problem: null,
-	};
-	const failure = `the session stopped early (error_max_turns): ${SECRET_LINE}`;
-
-	const shown = stderrFailure(outcome, failure, TODAY);
-
-	assert.equal(
-		shown,
-		"the session stopped early (error_max_turns) (details in .scout-logs/2026-11-05.md)",
-	);
-	assert.equal(shown.includes("SECRET-LINE"), false, `stderr's text: ${shown}`);
-});
-
-test("privacy: A session that stopped early and then threw is reported on stderr without either error text", async () => {
-	const { stderrFailure }: typeof Scout = await import(SCRIPT.href);
-	const outcome = {
-		result: stoppedResult("error_during_execution", [SECRET_LINE]),
-		problem: `Claude Code process exited with code 1: ${SECRET_LINE}`,
-	};
-	const failure = `the session stopped early (error_during_execution): ${SECRET_LINE}; ${outcome.problem}`;
-
-	const shown = stderrFailure(outcome, failure, TODAY);
-
-	assert.equal(shown.includes("SECRET-LINE"), false, `stderr's text: ${shown}`);
-	assert.equal(
-		shown.includes("the session stopped early (error_during_execution)"),
-		true,
-		`stderr's text: ${shown}`,
-	);
-	assert.equal(
-		shown.includes(".scout-logs/2026-11-05.md"),
-		true,
-		`stderr's text: ${shown}`,
+		stderrFailure(outcome, `${shown}: ${SECRET_LINE}`, TODAY),
+		`${shown} ${DETAILS}`,
 	);
 });
 
-test("A run the SDK couldn't start has its failure printed as it is", async () => {
-	const { stderrFailure }: typeof Scout = await import(SCRIPT.href);
-	const failure = "no Claude login found";
-	const outcome = { result: null, problem: failure };
+test.each([
+	["no Claude login found", { result: null, problem: "no Claude login found" }],
+	[
+		"the run was stopped (SIGTERM)",
+		{ result: null, problem: "aborted by user" },
+	],
+	["the session ended without a final result", { result: null, problem: null }],
+	[
+		NOT_LOGGED_IN,
+		{ result: { ...ANSWERED, total_cost_usd: 0 }, problem: null },
+	],
+])(
+	"A run that never reached the model has its failure printed as it is: %s",
+	(failure, outcome) => {
+		assert.equal(stderrFailure(outcome, failure, TODAY), failure);
+	},
+);
 
-	assert.equal(stderrFailure(outcome, failure, TODAY), failure);
-});
-
-test("A stopped run has its failure printed as it is", async () => {
-	const { stderrFailure }: typeof Scout = await import(SCRIPT.href);
-	const failure = "the run was stopped (SIGTERM)";
-	const outcome = {
-		result: null,
-		problem: "Claude Code process aborted by user",
-	};
-
-	assert.equal(stderrFailure(outcome, failure, TODAY), failure);
-});
-
-test("A session that ended without a final result has its failure printed as it is", async () => {
-	const { stderrFailure }: typeof Scout = await import(SCRIPT.href);
-	const failure = "the session ended without a final result";
-
-	assert.equal(
-		stderrFailure({ result: null, problem: null }, failure, TODAY),
-		failure,
-	);
-});
-
-test("A session that never reached the model has its error printed as it is", async () => {
-	const { stderrFailure }: typeof Scout = await import(SCRIPT.href);
-	const text = "Not logged in · Please run /login";
-	const result = { ...errorResult(text), total_cost_usd: 0 };
-	const failure = `the session ended on an error: ${text}`;
-
-	assert.equal(
-		stderrFailure({ result: result, problem: null }, failure, TODAY),
-		failure,
-	);
-});
-
-test("The options append scripts/scout/scout.md to Claude Code's own system prompt", async () => {
-	const { scoutOptions }: typeof Scout = await import(SCRIPT.href);
-	const options = scoutOptions({
-		repo: REPO,
-		home: HOME,
-		scratch: SCRATCH,
-		env: ENV,
-	});
-
-	assert.deepEqual(options.systemPrompt, {
-		type: "preset",
-		preset: "claude_code",
-		append: readFileSync(join(REPO, "scripts", "scout", "scout.md"), "utf8"),
-	});
-});
-
-test("The options leave out every instruction file: CLAUDE.md, AGENTS.md and any other", async () => {
-	const { scoutOptions }: typeof Scout = await import(SCRIPT.href);
-	const options = scoutOptions({
-		repo: REPO,
-		home: HOME,
-		scratch: SCRATCH,
-		env: ENV,
-	});
-
-	assert.deepEqual(settingsOf(options).claudeMdExcludes, ["**"]);
-});
-
-test("Every command scripts/scout/scout.md names is on the allow list", () => {
-	const instructions = readFileSync(SCOUT_MD, "utf8");
-	const commands = commandLinesIn(instructions.split("\n")).map((command) =>
-		filledIn(command, "site/digests.js", SCRATCH),
-	);
-	assert.ok(
-		commands.length > 12,
-		`scripts/scout/scout.md names more than a dozen commands; found:\n${commands.join("\n")}`,
-	);
-
-	const rules = bashAllowRules();
-	const unmatched = commands.filter(
-		(command) => !rules.some((rule) => ruleMatches(rule, command)),
-	);
-	assert.deepEqual(unmatched, [], "commands no Bash rule allows");
-});
-
-for (const command of [
-	"TZ=Asia/Jakarta date -f /proc/self/environ",
-	"TZ=Asia/Jakarta date +%F -f /proc/self/environ",
-]) {
-	test(`security: The date command with anything but "+%F" is refused by the allow list: ${command}`, () => {
-		const allowedBy = bashAllowRules().filter((rule) =>
-			ruleMatches(rule, command),
-		);
-
-		assert.deepEqual(allowedBy, []);
-	});
-}
-
-test("The date command reading today's date in Jakarta is allowed", () => {
-	const command = "TZ=Asia/Jakarta date +%F";
-
-	assert.ok(
-		bashAllowRules().some((rule) => ruleMatches(rule, command)),
-		`a Bash rule allows ${command}`,
-	);
-});
-
-async function dryRun(token: string) {
+async function dryRun(token: string, env = {}, feedback?: string) {
 	const folder = tempFolder("liminal-unit-scout-dry-run-");
+	if (feedback !== undefined) {
+		writeFileSync(join(folder, "feedback.json"), feedback);
+	}
 	const ran = await runScript(scriptPath("scout/scout.ts"), ["--dry-run"], {
 		CLAUDE_CODE_OAUTH_TOKEN: token,
 		TMPDIR: folder,
 		LIMINAL_CACHE: folder,
 		SCOUT_SDK: join(folder, "no-sdk.js"),
+		...env,
 	});
 	return { ...ran, folder: folder };
 }
 afterAll(removeTempFolders);
 
-test("security: a dry run with the subscription token set is printed with [token removed] in its place", async () => {
-	const token = "sk-ant-oat01-unit-test-token-3c9e";
-	const ran = await dryRun(token);
-
-	assert.equal(ran.code, 0, ran.stderr);
-	assert.ok(!ran.stdout.includes(token), "the token is in the output");
-	assert.ok(!ran.stderr.includes(token), "the token is on stderr");
-	const printed = JSON.parse(ran.stdout);
-	assert.equal(printed.options.env.CLAUDE_CODE_OAUTH_TOKEN, "[token removed]");
-});
-
-test("security: a dry run whose output holds the subscription token twice is printed with every copy removed", async () => {
+test("security: a dry run whose output holds the subscription token twice is printed with [token removed] in place of every copy", async () => {
 	const token = "sk-ant-oat01-unit-test-token-7d21";
-	const folder = tempFolder("liminal-unit-scout-dry-run-");
-	// LANG is printed twice
-	const ran = await runScript(scriptPath("scout/scout.ts"), ["--dry-run"], {
-		CLAUDE_CODE_OAUTH_TOKEN: token,
-		LANG: token,
-		TMPDIR: folder,
-		LIMINAL_CACHE: folder,
-		SCOUT_SDK: join(folder, "no-sdk.js"),
-	});
+	const ran = await dryRun(token, { LANG: token });
 
 	assert.equal(ran.code, 0, ran.stderr);
-	assert.ok(
-		!ran.stdout.includes(token),
-		"a copy of the token is in the output",
-	);
-	const printed = JSON.parse(ran.stdout);
-	assert.equal(printed.options.env.LANG, "[token removed]");
-	assert.equal(printed.options.env.CLAUDE_CODE_OAUTH_TOKEN, "[token removed]");
+	assert.ok(!(ran.stdout + ran.stderr).includes(token), "the token is printed");
+	const { env } = JSON.parse(ran.stdout).options;
+	assert.equal(env.LANG, "[token removed]");
+	assert.equal(env.CLAUDE_CODE_OAUTH_TOKEN, "[token removed]");
 });
 
 test("security: a subscription token holding a line break is refused with 'CLAUDE_CODE_OAUTH_TOKEN must be one line' before a scratch folder is made", async () => {
@@ -1374,8 +659,7 @@ test("security: a subscription token holding a line break is refused with 'CLAUD
 	}
 });
 
-test("security: on Linux, a sandbox tool that no PATH folder holds as an executable file is named missing", async () => {
-	const { missingSandboxTools }: typeof Scout = await import(SCRIPT.href);
+test("security: on Linux, a sandbox tool that no PATH folder holds as an executable file is named missing", () => {
 	const bin = join(REPOS, "sandbox-bin");
 	mkdirSync(bin);
 	writeFileSync(join(bin, "socat"), "#!/bin/sh\n", { mode: 0o755 });
@@ -1388,23 +672,17 @@ test("security: on Linux, a sandbox tool that no PATH folder holds as an executa
 });
 
 test("the session's first message holds no disliked paper", async () => {
-	const folder = tempFolder("liminal-unit-scout-dislikes-");
 	const disliked = {
 		id: "arxiv:2609.00001",
 		title: "A note on sycophancy",
 		abstract: "We note something about sycophancy.",
 		date: "2026-10-03",
 	};
-	writeFileSync(
-		join(folder, "feedback.json"),
+	const ran = await dryRun(
+		"sk-ant-oat01-unit-test-token-5b18",
+		{},
 		JSON.stringify({ liked: [], disliked: [disliked] }),
 	);
-	const ran = await runScript(scriptPath("scout/scout.ts"), ["--dry-run"], {
-		CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat01-unit-test-token-5b18",
-		TMPDIR: folder,
-		LIMINAL_CACHE: folder,
-		SCOUT_SDK: join(folder, "no-sdk.js"),
-	});
 
 	assert.equal(ran.code, 0, ran.stderr);
 	const { prompt } = JSON.parse(ran.stdout);
@@ -1437,28 +715,5 @@ test("scout.yml runs post-scout enrichment and push only after Pull the database
 	assert.match(
 		stepOf(publish, "Send the scout's log to the owner's page"),
 		/\n {8}if: [^\n]*needs\.scout\.outputs\.scout != 'skipped'/,
-	);
-});
-
-test("a scout command carrying --ad-hoc is refused", async () => {
-	const { shellSyntaxProblem }: typeof Scout = await import(SCRIPT.href);
-
-	for (const command of [
-		"node scripts/digests/digests.ts add site/digests.js items.json --ad-hoc",
-		"node scripts/scout/arxiv/arxiv.ts --append site/digests.js --ad-hoc -- 2507.11473",
-		"node scripts/scout/proceedings/proceedings.ts --append site/digests.js --crossref '--ad-hoc' -- 10.1/x",
-		'node scripts/scout/web/paper.ts --append site/digests.js "--ad-hoc" claim.json',
-		"node scripts/digests/digests.ts add site/digests.js items.json --ad''-hoc",
-		'node scripts/digests/digests.ts add site/digests.js items.json --ad""-hoc',
-		"node scripts/digests/digests.ts add site/digests.js items.json -'-ad-hoc'",
-		"node scripts/digests/digests.ts add site/digests.js items.json --ad-ho'c'",
-	]) {
-		assert.equal(shellSyntaxProblem(command), '"--ad-hoc"', command);
-	}
-	assert.equal(
-		shellSyntaxProblem(
-			"node scripts/scout/arxiv/arxiv.ts --append site/digests.js -- 2507.11473",
-		),
-		null,
 	);
 });
