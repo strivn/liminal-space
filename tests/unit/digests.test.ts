@@ -747,7 +747,11 @@ test("privacy: a line that doesn't load is named by its number and never quoted"
 	);
 	const cases: [what: string, lines: string, ...problems: unknown[]][] = [
 		["a comma after the last entry", extraComma, unloaded(2)],
-		["a \\' escape", `${start + story.replace("'", "\\'")}]});`, unloaded(2)],
+		[
+			"a \\' escape",
+			`${start + story.replace("Hinton's", "Hinton\\'s")}]});`,
+			unloaded(2),
+		],
 		["not a digest", "SECRET-7f3a(not a digest)", unloaded(2)],
 		[
 			"a line wrapped in two",
