@@ -47,14 +47,12 @@ export function candidateLines(
 	const others = unused.filter((paper) => !hasAcceptanceHint(paper));
 	const printed = withNote.concat(others).slice(0, maxLines);
 	const leftOut = found - alreadyIn - printed.length;
-	let header = `${label} (${found} found`;
-	if (alreadyIn > 0) {
-		header += `, ${alreadyIn} already in the digests`;
-	}
-	if (leftOut > 0) {
-		header += `, ${leftOut} left out`;
-	}
-	const lines = [`${header}):`];
+	const counts = countParts(
+		[alreadyIn, "already in the digests"],
+		[leftOut, "left out"],
+	);
+	const header = [`${found} found`, ...counts].join(", ");
+	const lines = [`${label} (${header}):`];
 	for (const paper of printed) {
 		lines.push(
 			candidateLine({
@@ -328,68 +326,54 @@ function candidateLine(record: {
 	return line;
 }
 
-function topicLines(result: TopicResult, maxLines: number): string[] {
-	const label = `topic ${result.topic}`;
-	const printed = result.candidates.slice(0, maxLines);
-	const parts = [];
+// The counts above zero, worded
+function countParts(...counts: [number, string][]): string[] {
+	return counts
+		.filter(([count]) => count > 0)
+		.map(([count, words]) => `${count} ${words}`);
+}
+
+function topicHeader(result: TopicResult, printed: number): string {
+	const sources: [number, string][] = [
+		[result.earlier, "from earlier searches"],
+		[result.listed, "from conference lists"],
+		[result.huggingFace, "from Hugging Face"],
+	];
 	if (result.notSearched !== null) {
-		const earlierParts = [];
-		if (result.earlier > 0) {
-			earlierParts.push(`${result.earlier} from earlier searches`);
-		}
-		if (result.listed > 0) {
-			earlierParts.push(`${result.listed} from conference lists`);
-		}
-		if (result.huggingFace > 0) {
-			earlierParts.push(`${result.huggingFace} from Hugging Face`);
-		}
-		const notPrinted =
-			result.earlier + result.listed + result.huggingFace - printed.length;
-		if (notPrinted > 0) {
-			earlierParts.push(`${notPrinted} left out`);
-		}
-		let header = `${label} (not searched today: ${result.notSearched}`;
-		if (earlierParts.length > 0) {
-			header += `; ${earlierParts.join(", ")}`;
-		}
-		parts.push(`${header}):`);
-	} else {
-		let header = `${label} (${result.found} found`;
-		if (result.alreadyIn > 0) {
-			header += `, ${result.alreadyIn} already in the digests`;
-		}
-		if (result.earlier > 0) {
-			header += `, ${result.earlier} from earlier searches`;
-		}
-		if (result.listed > 0) {
-			header += `, ${result.listed} from conference lists`;
-		}
-		if (result.huggingFace > 0) {
-			header += `, ${result.huggingFace} from Hugging Face`;
-		}
-		// Count a listed paper once
-		const listedOnly = result.candidates.filter(
-			(record) => record.listed !== undefined && !result.today.has(record.id),
-		).length;
 		const leftOut =
-			result.found -
-			result.alreadyIn +
-			result.earlier +
-			listedOnly +
-			result.huggingFace -
-			printed.length;
-		if (leftOut > 0) {
-			header += `, ${leftOut} left out`;
-		}
-		parts.push(`${header}):`);
+			result.earlier + result.listed + result.huggingFace - printed;
+		const parts = countParts(...sources, [leftOut, "left out"]).join(", ");
+		const reason = `not searched today: ${result.notSearched}`;
+		return parts === "" ? reason : `${reason}; ${parts}`;
 	}
-	for (const record of printed) {
-		parts.push(candidateLine(record));
-	}
+	// Count a listed paper once
+	const listedOnly = result.candidates.filter(
+		(record) => record.listed !== undefined && !result.today.has(record.id),
+	).length;
+	const leftOut =
+		result.found -
+		result.alreadyIn +
+		result.earlier +
+		listedOnly +
+		result.huggingFace -
+		printed;
+	const parts = countParts(
+		[result.alreadyIn, "already in the digests"],
+		...sources,
+		[leftOut, "left out"],
+	);
+	return [`${result.found} found`, ...parts].join(", ");
+}
+
+function topicLines(result: TopicResult, maxLines: number): string[] {
+	const printed = result.candidates.slice(0, maxLines);
+	const header = topicHeader(result, printed.length);
+	const lines = [`topic ${result.topic} (${header}):`];
+	lines.push(...printed.map(candidateLine));
 	if (printed.length === 0 && result.notSearched === null) {
-		parts.push("none");
+		lines.push("none");
 	}
-	return parts;
+	return lines;
 }
 
 export function outputText(results: TopicResult[], rest: string[]): string {
