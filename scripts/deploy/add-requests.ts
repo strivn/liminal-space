@@ -8,7 +8,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isArxivId, normalizeId } from "../../shared/arxiv-id.ts";
 import {
@@ -24,6 +24,7 @@ import {
 	type JsonObject,
 } from "../../shared/narrow.ts";
 import { type PaperClaim, paperClaimOf } from "../../shared/paper-claim.ts";
+import { OUTCOMES_FILE_NAME, readOutcomes } from "../lib/add-outcomes.ts";
 import {
 	askSite,
 	parseAnswer,
@@ -51,8 +52,18 @@ type Finished = RequestUpdate & {
 type ScriptRun = {
 	status: number | null;
 	stdout: string;
-	stderr: string;
 	timedOut: boolean;
+};
+
+type Outcome = Omit<AddItemResult, "id">;
+
+type AddRun = { outcomes: Map<string, Outcome>; unanswered: string };
+
+type Target = {
+	file: string;
+	folder: string;
+	requestId: string;
+	timeoutMs: number;
 };
 
 export function scriptTimeoutMs(value: string | undefined): number {
@@ -71,8 +82,6 @@ export function scriptTimeoutMs(value: string | undefined): number {
 const DEFAULT_SCRIPT_TIMEOUT_MS = 300000;
 // Longest timer: 32 bits
 const MAX_TIMER_MS = 2147483647;
-
-type Outcome = { outcome: AddItemResult["outcome"]; reason?: string };
 
 async function fetchQueued(headers: Record<string, string>): Promise<Queued[]> {
 	const answer = parseAnswer(
@@ -121,11 +130,12 @@ export function runScript(
 	script: string,
 	args: string[],
 	timeoutMs: number,
+	added: NodeJS.ProcessEnv = {},
 ): ScriptRun {
 	const path = fileURLToPath(new URL(script, import.meta.url));
 	const ran = spawnSync(process.execPath, [path].concat(args), {
 		encoding: "utf8",
-		env: scriptEnvironment(),
+		env: { ...scriptEnvironment(), ...added },
 		timeout: timeoutMs,
 		killSignal: "SIGKILL",
 	});
@@ -141,98 +151,64 @@ export function runScript(
 	return {
 		status: ran.status,
 		stdout: ran.stdout || "",
-		stderr: ran.stderr || "",
 		timedOut: timedOut,
 	};
 }
 
-function linesOf(text: string) {
-	return text.split("\n").filter((line) => line.trim() !== "");
-}
-
-function leftoverReason(script: string, run: ScriptRun, last: string | null) {
-	if (run.timedOut) {
-		return `${script} took longer than its time limit and was stopped`;
-	}
-	if (last !== null) {
-		return last;
-	}
-	return `${script} ended with exit code ${run.status} without naming it`;
-}
-
-// Read outcomes from script output
-function paperOutcomes(
+function unansweredReason(
 	script: string,
-	asked: string[],
 	run: ScriptRun,
-	idOf: (printed: string) => string | null,
+	stopped: string | undefined,
 ) {
-	const outcomes = new Map<string, Outcome>();
-	for (const line of linesOf(run.stdout)) {
-		const appended = line.match(/^appended (\S+) /);
-		const id = idOf(appended?.[1] ?? "");
-		if (id !== null) {
-			outcomes.set(id, { outcome: "added" });
-		}
+	const name = basename(script);
+	if (run.timedOut) {
+		return `${name} took longer than its time limit and was stopped`;
 	}
-	let last: string | null = null;
-	const prefix = `${script}: `;
-	for (const line of linesOf(run.stderr)) {
-		if (!line.startsWith(prefix)) {
-			continue;
-		}
-		const body = line.slice(prefix.length);
-		const oai = "not fetched because OAI-PMH ";
-		if (body.startsWith(oai)) {
-			const colon = body.indexOf(": ");
-			const what = body.slice(oai.length, colon);
-			for (const match of body.slice(colon + 2).matchAll(/([^\s,()]+) \(/g)) {
-				if (match[1] !== undefined) {
-					outcomes.set(match[1], {
-						outcome: "failed",
-						reason: `not fetched: OAI-PMH ${what}`,
-					});
-				}
-			}
-			continue;
-		}
-		// "<problem>: <id>, <id>" lines
-		const colon = body.lastIndexOf(": ");
-		let named: string[] = [];
-		if (colon > 0) {
-			named = body.slice(colon + 2).split(", ");
-		}
-		if (named.length === 0 || !named.every((id) => asked.includes(id))) {
-			last = body;
-			continue;
-		}
-		const problem = body.slice(0, colon);
-		for (const id of named) {
-			if (problem.startsWith("already in ") && problem.endsWith(", skipped")) {
-				outcomes.set(id, { outcome: "already there" });
-			} else {
-				outcomes.set(id, { outcome: "failed", reason: problem });
-			}
+	return (
+		stopped ?? `${name} ended with exit code ${run.status} without naming it`
+	);
+}
+
+// Outcomes for the asked ids
+export function runAddScript(
+	script: string,
+	args: string[],
+	asked: string[],
+	target: Pick<Target, "folder" | "timeoutMs">,
+): AddRun {
+	const file = join(
+		mkdtempSync(join(target.folder, "outcomes-")),
+		"outcomes.jsonl",
+	);
+	const run = runScript(script, args, target.timeoutMs, {
+		[OUTCOMES_FILE_NAME]: file,
+	});
+	const outcomes = new Map<string, Outcome>();
+	let stopped: string | undefined;
+	for (const { id, ...outcome } of readOutcomes(file)) {
+		if (id === null) {
+			stopped = outcome.reason;
+		} else if (asked.includes(id)) {
+			outcomes.set(id, outcome);
 		}
 	}
 	return {
 		outcomes: outcomes,
-		leftover: leftoverReason(script, run, last),
+		unanswered: unansweredReason(script, run, stopped),
 	};
 }
 
-function itemResult(
-	id: string,
-	found: Outcome | undefined,
-	leftover: string,
-): AddItemResult {
+function itemResult(id: string, run: AddRun, asked: string): AddItemResult {
+	const found = run.outcomes.get(asked);
 	if (found === undefined) {
-		return { id: id, outcome: "failed", reason: leftover };
+		return { id: id, outcome: "failed", reason: run.unanswered };
 	}
-	if (found.outcome === "failed") {
-		return { id: id, outcome: "failed", reason: found.reason || leftover };
-	}
-	return { id: id, outcome: found.outcome };
+	return { id: id, ...found };
+}
+
+function requestFile(target: Target, ending: string) {
+	const name = target.requestId.replace(/[^A-Za-z0-9-]/g, "_");
+	return join(target.folder, `${name}${ending}.json`);
 }
 
 function claimEntryId(claim: PaperClaim) {
@@ -263,231 +239,107 @@ function metadataOf(payload: AddPayload): (PaperClaim | string)[] {
 }
 
 function handleMetadata(
-	file: string,
+	target: Target,
 	metadata: (PaperClaim | string)[],
-	folder: string,
-	requestId: string,
-	timeoutMs: number,
 ): AddItemResult[] {
-	const items: AddItemResult[] = [];
-	for (let k = 0; k < metadata.length; k++) {
-		const claim = metadata[k];
-		if (claim === undefined) {
-			continue;
-		}
+	return metadata.map((claim, k) => {
 		if (typeof claim === "string") {
-			items.push({ id: `paper ${k + 1}`, outcome: "failed", reason: claim });
-			continue;
+			return { id: `paper ${k + 1}`, outcome: "failed", reason: claim };
 		}
-		const claimFile = join(
-			folder,
-			`${requestId.replace(/[^A-Za-z0-9-]/g, "_")}-paper-${k + 1}.json`,
-		);
+		const claimFile = requestFile(target, `-paper-${k + 1}`);
 		writeFileSync(claimFile, JSON.stringify(claim));
-		const run = runScript(
-			"../scout/web/paper.ts",
-			["--append", file, "--ad-hoc", claimFile],
-			timeoutMs,
-		);
 		const entryId = claimEntryId(claim);
-		const read = paperOutcomes("paper.ts", [entryId], run, (printed) =>
-			printed === entryId ? printed : null,
+		const run = runAddScript(
+			"../scout/web/paper.ts",
+			["--append", target.file, "--ad-hoc", claimFile],
+			[entryId],
+			target,
 		);
-		const item = itemResult(
-			claimId(claim),
-			read.outcomes.get(entryId),
-			read.leftover,
-		);
-		// Strip the redundant id prefix
-		if (item.reason?.startsWith(`refused ${entryId}: `)) {
-			item.reason = item.reason.slice(`refused ${entryId}: `.length);
-		}
-		items.push(item);
-	}
-	return items;
+		return itemResult(claimId(claim), run, entryId);
+	});
 }
 
 function handlePapers(
-	file: string,
+	target: Target,
 	given: string[],
 	metadata: (PaperClaim | string)[],
-	folder: string,
-	requestId: string,
-	timeoutMs: number,
 ): AddItemResult[] {
 	// Other ids never reach scripts
-	const items: AddItemResult[] = [];
-	const ids: string[] = [];
-	const dois: string[] = [];
-	for (const id of given) {
-		const normalized = normalizeId(id);
-		if (isArxivId(normalized)) {
-			ids.push(normalized);
-		} else if (isDoiId(id)) {
-			dois.push(id.toLowerCase());
-		}
-	}
-	let outcomes = new Map<string, Outcome>();
-	let leftover = "";
+	const ids = given.map(normalizeId).filter(isArxivId);
+	const dois = given
+		.filter((id) => !isArxivId(normalizeId(id)) && isDoiId(id))
+		.map((id) => id.toLowerCase());
+	const notRun: AddRun = { outcomes: new Map(), unanswered: "" };
+	let arxivRun = notRun;
 	// "--" ends the options
 	if (ids.length > 0) {
-		const run = runScript(
+		arxivRun = runAddScript(
 			"../scout/arxiv/arxiv.ts",
-			["--append", file, "--ad-hoc", "--"].concat(ids),
-			timeoutMs,
+			["--append", target.file, "--ad-hoc", "--"].concat(ids),
+			ids,
+			target,
 		);
-		const read = paperOutcomes("arxiv.ts", ids, run, (printed) =>
-			printed.startsWith("arxiv:") ? printed.slice("arxiv:".length) : null,
-		);
-		outcomes = read.outcomes;
-		leftover = read.leftover;
 	}
-	let doiOutcomes = new Map<string, Outcome>();
-	let doiLeftover = "";
+	let doiRun = notRun;
 	if (dois.length > 0) {
-		const run = runScript(
+		doiRun = runAddScript(
 			"../scout/proceedings/proceedings.ts",
-			["--append", file, "--crossref", "--ad-hoc", "--"].concat(dois),
-			timeoutMs,
+			["--append", target.file, "--crossref", "--ad-hoc", "--"].concat(dois),
+			dois,
+			target,
 		);
-		const read = paperOutcomes("proceedings.ts", dois, run, (printed) =>
-			printed.startsWith("doi:") ? printed : null,
-		);
-		doiOutcomes = read.outcomes;
-		doiLeftover = read.leftover;
 	}
+	const items: AddItemResult[] = [];
 	const added: string[] = [];
 	for (const id of given) {
 		const normalized = normalizeId(id);
 		if (isArxivId(normalized)) {
-			const item = itemResult(id, outcomes.get(normalized), leftover);
+			const item = itemResult(id, arxivRun, normalized);
 			items.push(item);
 			if (item.outcome === "added") {
 				added.push(normalized);
 			}
 		} else if (isDoiId(id)) {
-			items.push(
-				itemResult(id, doiOutcomes.get(id.toLowerCase()), doiLeftover),
-			);
+			items.push(itemResult(id, doiRun, id.toLowerCase()));
 		} else {
 			const kind = id.startsWith("doi:") ? "a DOI" : "an arXiv id";
 			items.push({ id: id, outcome: "failed", reason: `not ${kind}` });
 		}
 	}
-	items.push(...handleMetadata(file, metadata, folder, requestId, timeoutMs));
+	items.push(...handleMetadata(target, metadata));
 	// A missing figure is fine
 	if (added.length > 0) {
-		runScript("../scout/arxiv/figure.ts", [file].concat(added), timeoutMs);
+		runScript(
+			"../scout/arxiv/figure.ts",
+			[target.file].concat(added),
+			target.timeoutMs,
+		);
 	}
 	return items;
 }
 
-function linkNames(link: JsonObject, number: number) {
-	const names = [`entry ${number}`];
-	if (typeof link.url === "string") {
-		names.push(link.url, `url:${link.url}`);
-	}
-	if (typeof link.id === "string") {
-		names.push(link.id);
-	}
-	if (typeof link.title === "string") {
-		names.push(`"${link.title}"`);
-	}
-	return names;
-}
-
-function setOutcome(
-	outcomes: Map<number, Outcome>,
-	links: JsonObject[],
-	name: string,
-	outcome: Outcome,
-) {
-	for (let k = 0; k < links.length; k++) {
-		if (outcomes.has(k)) continue;
-		const link = links[k];
-		if (link !== undefined && linkNames(link, k + 1).includes(name)) {
-			outcomes.set(k, outcome);
-			return true;
-		}
-	}
-	return false;
-}
-
-export function linkOutcomes(
-	links: JsonObject[],
-	run: ScriptRun,
-): { outcomes: Map<number, Outcome>; leftover: string } {
-	const outcomes = new Map<number, Outcome>();
-	for (const line of linesOf(run.stdout)) {
-		const added = line.match(/^added (\S+)/);
-		if (added !== null && added[1] !== undefined) {
-			setOutcome(outcomes, links, added[1], { outcome: "added" });
-		}
-	}
-	let last: string | null = null;
-	const prefix = "digests.ts: ";
-	for (const line of linesOf(run.stderr)) {
-		if (!line.startsWith(prefix)) {
-			continue;
-		}
-		const body = line.slice(prefix.length);
-		const skipped = body.match(
-			/^already (?:in .+|added in this call), skipped: (.+)$/,
-		);
-		const refused = body.match(/^refused (.+?): (.+)$/);
-		let claimed = false;
-		if (skipped !== null && skipped[1] !== undefined) {
-			claimed = setOutcome(outcomes, links, skipped[1], {
-				outcome: "already there",
-			});
-		} else if (refused !== null && refused[1] !== undefined) {
-			claimed = setOutcome(outcomes, links, refused[1], {
-				outcome: "failed",
-				reason: `refused: ${refused[2]}`,
-			});
-		}
-		if (!claimed && body !== "nothing added") {
-			last = body;
-		}
-	}
-	return {
-		outcomes: outcomes,
-		leftover: leftoverReason("digests.ts", run, last),
-	};
-}
-
-function handleLinks(
-	file: string,
-	links: JsonObject[],
-	folder: string,
-	requestId: string,
-	timeoutMs: number,
-): AddItemResult[] {
+function handleLinks(target: Target, links: JsonObject[]): AddItemResult[] {
 	// Links go in a file
-	const itemsFile = join(
-		folder,
-		`${requestId.replace(/[^A-Za-z0-9-]/g, "_")}.json`,
-	);
+	const itemsFile = requestFile(target, "");
 	writeFileSync(itemsFile, JSON.stringify(links));
-	const run = runScript(
+	const places = links.map((_link, k) => `entry ${k + 1}`);
+	const run = runAddScript(
 		"../digests/digests.ts",
-		["add", file, itemsFile, "--ad-hoc"],
-		timeoutMs,
+		["add", target.file, itemsFile, "--ad-hoc"],
+		places,
+		target,
 	);
-	const read = linkOutcomes(links, run);
-	const items: AddItemResult[] = [];
-	const added: string[] = [];
-	for (let k = 0; k < links.length; k++) {
-		const id = linkId(links[k], k);
-		const item = itemResult(id, read.outcomes.get(k), read.leftover);
-		items.push(item);
-		if (item.outcome === "added") {
-			added.push(id);
-		}
-	}
+	const items = links.map((link, k) =>
+		itemResult(linkId(link, k), run, places[k] ?? ""),
+	);
+	const added = items.filter((item) => item.outcome === "added");
 	// Missing descriptions stay missing
 	if (added.length > 0) {
-		runScript("../scout/web/describe.ts", [file].concat(added), timeoutMs);
+		runScript(
+			"../scout/web/describe.ts",
+			[target.file].concat(added.map((item) => item.id)),
+			target.timeoutMs,
+		);
 	}
 	return items;
 }
@@ -556,6 +408,12 @@ async function run(file: string, resultsFile: string) {
 		saveResults(resultsFile, results);
 
 		console.log(`request ${request.id}: ${request.kind}`);
+		const target: Target = {
+			file: file,
+			folder: folder,
+			requestId: request.id,
+			timeoutMs: timeoutMs,
+		};
 		let items: AddItemResult[];
 		if (request.kind === "papers") {
 			const payload = request.payload;
@@ -563,21 +421,14 @@ async function run(file: string, resultsFile: string) {
 			if ("papers" in payload && Array.isArray(payload.papers)) {
 				ids = payload.papers.map((id) => String(id));
 			}
-			items = handlePapers(
-				file,
-				ids,
-				metadataOf(payload),
-				folder,
-				request.id,
-				timeoutMs,
-			);
+			items = handlePapers(target, ids, metadataOf(payload));
 		} else {
 			const payload = request.payload;
 			let links: JsonObject[] = [];
 			if ("links" in payload && Array.isArray(payload.links)) {
 				links = payload.links.filter((link) => isJsonObject(link));
 			}
-			items = handleLinks(file, links, folder, request.id, timeoutMs);
+			items = handleLinks(target, links);
 		}
 		result.status = statusOf(items);
 		result.result.items = items;
@@ -601,7 +452,9 @@ function pushRefusals(outputFile: string | null): Map<string, string> | null {
 	if (outputFile === null || !existsSync(outputFile)) {
 		return null;
 	}
-	const lines = linesOf(readFileSync(outputFile, "utf8"));
+	const lines = readFileSync(outputFile, "utf8")
+		.split("\n")
+		.filter((line) => line.trim() !== "");
 	const last = lines[lines.length - 1] || "";
 	if (!/^added \d+, filled \d+, already there \d+, refused \d+$/.test(last)) {
 		return null;

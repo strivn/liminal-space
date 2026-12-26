@@ -14,7 +14,13 @@ import {
 	idsInText,
 	readDigestsText,
 } from "../../digests/digests-file.ts";
-import { type Fail, failer } from "../../lib/cli.ts";
+import {
+	reportAdded,
+	reportAlreadyThere,
+	reportFailed,
+	reportingFailer,
+} from "../../lib/add-outcomes.ts";
+import type { Fail } from "../../lib/cli.ts";
 import CONSTANTS from "../../lib/constants.json" with { type: "json" };
 import { htmlToText } from "../../lib/html.ts";
 import { answerProblem, request } from "../../lib/http.ts";
@@ -32,7 +38,7 @@ import {
 	siteOf,
 } from "../proceedings/sites.ts";
 
-const fail: Fail = failer("paper.ts");
+const fail: Fail = reportingFailer("paper.ts");
 
 const USAGE =
 	"usage: node scripts/scout/web/paper.ts --append <digests file> [--date YYYY-MM-DD] " +
@@ -268,6 +274,12 @@ function readOptions(args: string[]) {
 	}
 }
 
+function refuse(id: string, problems: string[]): never {
+	const reason = problems.join("; ");
+	reportFailed([id], reason);
+	fail(`refused ${id}: ${reason}`);
+}
+
 async function main(args: string[]): Promise<void> {
 	const parsed = takeDateOption(args);
 	if (parsed === null || parsed.rest[0] !== "--append") {
@@ -306,12 +318,13 @@ async function main(args: string[]): Promise<void> {
 		known.toLowerCase(),
 	);
 	if (existing.includes(id.toLowerCase())) {
+		reportAlreadyThere([id]);
 		fail(`already in ${file}, skipped: ${id}`);
 	}
 
 	const { problems, crossref, publishedPdf } = await claimEvidence(claim);
 	if (problems.length > 0) {
-		fail(`refused ${id}: ${problems.join("; ")}`);
+		refuse(id, problems);
 	}
 	// Link to Crossref's address
 	let url = claim.url;
@@ -357,13 +370,14 @@ async function main(args: string[]): Promise<void> {
 	Object.assign(entry, marks);
 	const entryIssues = entryProblems(entry, "check");
 	if (entryIssues.length > 0) {
-		fail(`refused ${id}: ${entryIssues.join("; ")}`);
+		refuse(id, entryIssues);
 	}
 	try {
 		appendDigestLine(file, day, [entry]);
 	} catch (error) {
 		fail(`can't append to ${file} (${errorCode(error)})`);
 	}
+	reportAdded([id]);
 	console.log(`appended ${id} ${claim.title}`);
 	console.log(`checked against ${evidenceOf(claim)}`);
 	console.log(`appended 1 paper to ${file}`);
