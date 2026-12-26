@@ -1,6 +1,6 @@
 // The comment box
 
-import { withIcon } from "../buttons.ts";
+import { saveAndCancel } from "../buttons.ts";
 import type { CommentView } from "../comment-board.ts";
 import { el } from "../dom.ts";
 import {
@@ -30,15 +30,8 @@ export function createEditor(needs: EditorNeeds): {
 		if (draft === null) throw new Error("No comment box to draw");
 		const textarea = el("textarea", { rows: "3", "aria-label": "Comment" });
 		textarea.value = draft.text;
-		const save = withIcon(
-			el("button", { type: "submit", class: "comment-editor__save" }),
-			"Save",
-		);
+		const { save, cancel } = saveAndCancel(() => closeDraft(view));
 		save.append(el("kbd", { class: "keycap" }, "↵"));
-		const cancel = withIcon(
-			el("button", { type: "button", class: "comment-editor__cancel" }),
-			"Cancel",
-		);
 		// Layer shows the suggestion
 		const layer = el("div", {
 			class: "comment-editor__layer",
@@ -153,7 +146,6 @@ export function createEditor(needs: EditorNeeds): {
 			if (textarea.value.trim() === "") return;
 			saveDraft(view, textarea.value);
 		});
-		cancel.addEventListener("click", () => closeDraft(view));
 		drawLayer();
 		updateSave();
 		return form;

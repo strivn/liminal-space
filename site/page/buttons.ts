@@ -66,6 +66,24 @@ export function withIcon(button: HTMLButtonElement, text: ActionName) {
 	return button;
 }
 
+// A comment or takeaway editor's
+export function saveAndCancel(cancel: () => void) {
+	return {
+		save: withIcon(
+			el("button", { type: "submit", class: "comment-editor__save" }),
+			"Save",
+		),
+		cancel: withIcon(
+			el("button", {
+				type: "button",
+				class: "comment-editor__cancel",
+				click: cancel,
+			}),
+			"Cancel",
+		),
+	};
+}
+
 export function iconAction(text: ActionName, click: () => void) {
 	return withIcon(actionButton(text, click), text);
 }

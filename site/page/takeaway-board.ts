@@ -8,8 +8,8 @@ import {
 	actionButton,
 	iconAction,
 	railButton,
+	saveAndCancel,
 	showRailIcon,
-	withIcon,
 } from "./buttons.ts";
 import { commentTime } from "./comments.ts";
 import { el, status, withdraw } from "./dom.ts";
@@ -130,14 +130,10 @@ export function createTakeawayBoard(
 		text.value = draft.text;
 		const question = el("textarea", { id: QUESTION_ID, rows: "2" });
 		question.value = draft.question;
-		const save = withIcon(
-			el("button", { type: "submit", class: "comment-editor__save" }),
-			"Save",
-		);
-		const cancel = withIcon(
-			el("button", { type: "button", class: "comment-editor__cancel" }),
-			"Cancel",
-		);
+		const { save, cancel } = saveAndCancel(() => {
+			drafts.delete(entry.id);
+			draw();
+		});
 		const form = el(
 			"form",
 			{ class: "comment-editor takeaway-editor" },
@@ -161,10 +157,6 @@ export function createTakeawayBoard(
 			event.preventDefault();
 			if (text.value.trim() === "") return;
 			saveDraft(entry, draft);
-		});
-		cancel.addEventListener("click", () => {
-			drafts.delete(entry.id);
-			draw();
 		});
 		updateSave();
 		return form;
