@@ -483,6 +483,40 @@ test("typing in the subject box lists the topics and keywords that contain the t
 	expect(page.panel().hidden).toBe(true);
 	expect(page.changes).toHaveLength(changes + 1);
 });
+test("choosing a venue closes its choices and puts the focus back on the venue blank", () => {
+	const page = mount(ENTRIES);
+	blank("venue").click();
+	expect(page.panel().hidden).toBe(false);
+	word("ACL 2026").click();
+	expect(page.panel().hidden).toBe(true);
+	expect(document.activeElement).toBe(blank("venue"));
+});
+test("topics are listed from the most entries to the fewest, equal ones by name, and those with fewer than 5 under their field", () => {
+	const about = (name: string, count: number, field?: string) =>
+		Array.from({ length: count }, (_, i) =>
+			entry({ id: `${name}-${i}`, topic: topic(name, field) }),
+		);
+	mount([
+		...about("Speech", 1, "Linguistics"),
+		...about("Vision", 2),
+		...about("Audio", 2),
+		...about("Robustness", 5),
+		...about("Alignment", 5),
+		...about("Fairness", 6),
+	]);
+	blank("subject").click();
+	expect(labels()).toEqual([
+		"any subject",
+		"Fairness",
+		"Alignment",
+		"Robustness",
+		"anything in Computer Science",
+		"Audio",
+		"Vision",
+		"anything in Linguistics",
+		"Speech",
+	]);
+});
 // Loads that settle when told
 function heldLoads() {
 	const calls: {

@@ -303,6 +303,26 @@ test("the feed filter touches only entries whose visibility changes", async () =
 	).toEqual([]);
 });
 
+test("a Contents group with nothing to show is hidden with its heading, and comes back when the sentence shows it again", async () => {
+	const report = {
+		id: "url:https://example.com/report",
+		type: "report",
+		title: "A report",
+		url: "https://example.com/report",
+	};
+	await owner(siteOf([{ date: TODAY, entries: [...papers(2), report] }]));
+	const shownGroups = () =>
+		[...document.querySelectorAll<HTMLElement>(".contents__group")]
+			.filter((heading) => !heading.hidden)
+			.map((heading) => heading.textContent);
+	expect(shownGroups()).toEqual(["Papers", "News"]);
+	pick("kind", "papers");
+	expect(shownGroups()).toEqual(["Papers"]);
+	expect(listedTitles()).toEqual(["P1", "P2"]);
+	pick("kind", "everything");
+	expect(shownGroups()).toEqual(["Papers", "News"]);
+});
+
 test("a sentence that shows nothing says so, and the note's Reset brings the Feed back", async () => {
 	const site = siteOf([{ date: TODAY, entries: papers(2) }]);
 	await owner(site);
