@@ -4,7 +4,7 @@ import CONSTANTS from "./constants.json" with { type: "json" };
 import { fetchProblem } from "./fetch-problem.ts";
 import { FetchRefused, publicAddress } from "./public-address.ts";
 
-const MAX_REDIRECTS = 5;
+export const MAX_REDIRECTS = 5;
 // curl's limit
 const MAX_HEADER_BYTES = 300 * 1024;
 const SHARED_HEADERS = ["user-agent", "accept", "accept-encoding"];
@@ -28,6 +28,7 @@ export type HttpFailure = {
 };
 
 export class BodyTooLarge extends Error {}
+export class TooManyRedirects extends Error {}
 
 type HttpOptions = {
 	method?: string;
@@ -226,7 +227,7 @@ export async function request(
 			finalUrl: address,
 			status: status,
 			problem: `was sent through more than ${MAX_REDIRECTS} redirects`,
-			error: new Error(`more than ${MAX_REDIRECTS} redirects`),
+			error: new TooManyRedirects(`more than ${MAX_REDIRECTS} redirects`),
 		};
 	} catch (error) {
 		if (error instanceof FetchRefused) {
