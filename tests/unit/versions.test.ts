@@ -17,6 +17,7 @@ import {
 	startAccess,
 	workerEnv,
 } from "../fixtures/worker-in-node.ts";
+import { countedDb } from "../support/counted-db.ts";
 import { closeServers, serve } from "../support/local-server.ts";
 import { workerModule } from "../support/owner-worker.ts";
 
@@ -493,7 +494,6 @@ describe("checks", () => {
 		push(
 			db: unknown,
 			items: { date: string; entry: JsonObject }[],
-			count: (cost: { rowsRead: number; rowsWritten: number }) => void,
 		): Promise<{ results: Result[] }>;
 	};
 	let pushing: PushModule;
@@ -510,7 +510,7 @@ describe("checks", () => {
 
 	test("a stored paper gets the versions it lacks through the push's fill", async () => {
 		const sqlite = migratedDatabase();
-		const db = workerEnv(access, sqlite).DB;
+		const db = countedDb(workerEnv(access, sqlite).DB);
 		const stored = { ...KAFKA_PAPER, abstract: "An abstract." };
 		const versions = {
 			camera_ready: {
@@ -522,12 +522,10 @@ describe("checks", () => {
 				"https://scholarship.law.bu.edu/cgi/viewcontent.cgi?article=4797&context=faculty_scholarship",
 			preprint: SSRN_PREPRINT,
 		};
-		await pushing.push(db, [{ date: "2026-11-20", entry: stored }], () => {});
-		const answer = await pushing.push(
-			db,
-			[{ date: "2026-11-29", entry: { ...stored, ...versions } }],
-			() => {},
-		);
+		await pushing.push(db, [{ date: "2026-11-20", entry: stored }]);
+		const answer = await pushing.push(db, [
+			{ date: "2026-11-29", entry: { ...stored, ...versions } },
+		]);
 		expect(answer.results).toEqual([
 			{
 				id: "doi:10.2139/ssrn.4685553",

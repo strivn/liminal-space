@@ -36,11 +36,6 @@
 	display: block;
 	width: 20px;
 	height: 20px;
-	fill: none;
-	stroke: currentColor;
-	stroke-width: 2;
-	stroke-linecap: round;
-	stroke-linejoin: round;
 }
 
 @media (pointer: coarse) {
@@ -152,11 +147,6 @@
 	.phone-bar__crown {
 		width: 18px;
 		height: 18px;
-		fill: none;
-		stroke: currentColor;
-		stroke-width: 2;
-		stroke-linecap: round;
-		stroke-linejoin: round;
 		pointer-events: none;
 	}
 	.entry__arxiv,
@@ -234,11 +224,6 @@
 		display: block;
 		width: 18px;
 		height: 18px;
-		fill: none;
-		stroke: currentColor;
-		stroke-width: 2;
-		stroke-linecap: round;
-		stroke-linejoin: round;
 	}
 	.phone-bar .contents__count {
 		display: none;
@@ -307,9 +292,6 @@
 		border-bottom: 1px solid var(--border);
 		background: var(--bg);
 	}
-	.pinned-title[hidden] {
-		display: none;
-	}
 	.pinned-title__text {
 		display: block;
 		overflow: hidden;
@@ -334,7 +316,6 @@
 		border-top: 1px solid var(--border);
 		background: var(--bg);
 	}
-	.pinned-row[hidden],
 	body:has(> .selection-float--bar:not([hidden])) .pinned-row {
 		display: none;
 	}
@@ -405,9 +386,6 @@
 		-webkit-touch-callout: none;
 		user-select: none;
 		-webkit-user-select: none;
-	}
-	.rail-button::before {
-		border-radius: 999px;
 	}
 	.rail-label,
 	.rail-button:hover .rail-label,
@@ -482,11 +460,6 @@
 		flex: none;
 		width: 24px;
 		height: 24px;
-		fill: none;
-		stroke: currentColor;
-		stroke-width: 2;
-		stroke-linecap: round;
-		stroke-linejoin: round;
 	}
 
 	.comment-panel--sheet {
@@ -539,10 +512,5 @@
 		justify-content: center;
 		border-radius: 8px;
 		font: 600 16px / 1 var(--font-sans);
-	}
-	.comment-panel--sheet .comment-editor__save:enabled {
-		border-color: var(--data);
-		background: var(--data);
-		color: var(--on-data);
 	}
 }

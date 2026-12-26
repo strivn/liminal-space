@@ -21,10 +21,6 @@ textarea:focus-visible {
 	width: 16px;
 	height: 16px;
 	flex: none;
-	fill: none;
-	stroke-width: 2;
-	stroke-linecap: round;
-	stroke-linejoin: round;
 }
 .status--warning svg {
 	stroke: var(--warning);

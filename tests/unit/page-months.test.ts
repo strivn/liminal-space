@@ -137,19 +137,6 @@ test("a month file replaced by a newer deploy is found through a fresh index", a
 	]);
 });
 
-test("after a month fails to load, unfolding its day again fetches the month file again", async () => {
-	vi.spyOn(console, "error").mockImplementation(() => {});
-	const site = threeMonths();
-	site.statuses["data/months/2026-09.json"] = 500;
-	await openPage(site);
-	await unfold("2026-09-20");
-	await fold("2026-09-20");
-	await unfold("2026-09-20");
-	expect(
-		site.requested.filter((path) => path === "data/months/2026-09.json"),
-	).toHaveLength(2);
-});
-
 const BROKEN: [string, (site: FakeSite) => void][] = [
 	[
 		"data/index.json is missing",

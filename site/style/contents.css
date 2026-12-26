@@ -30,9 +30,6 @@
 .contents__collapse:hover {
 	background: var(--surface);
 }
-.contents__collapse[hidden] {
-	display: none;
-}
 .contents__list {
 	overflow-y: auto;
 	overscroll-behavior-y: contain;
@@ -41,19 +38,8 @@
 	padding: 4px;
 	margin: 0 -4px;
 }
-/* display outranks [hidden] */
-.contents ul[hidden],
-.contents li[hidden],
-.contents__day[hidden] {
-	display: none;
-}
 .contents__group {
 	margin: 12px 0 4px;
-	font-size: 12px;
-	line-height: 16px;
-	font-weight: 600;
-	letter-spacing: 2px;
-	text-transform: uppercase;
 	color: var(--text-secondary);
 }
 .contents ul {
@@ -93,11 +79,6 @@
 .contents__tag--icon svg {
 	width: 14px;
 	height: 14px;
-	fill: none;
-	stroke: currentColor;
-	stroke-width: 2;
-	stroke-linecap: round;
-	stroke-linejoin: round;
 }
 .contents__day {
 	display: block;
@@ -112,8 +93,8 @@
 	text-align: left;
 	cursor: pointer;
 	transition:
-		background 0.15s cubic-bezier(0.2, 0, 0.2, 1),
-		box-shadow 0.15s cubic-bezier(0.2, 0, 0.2, 1);
+		background 0.15s var(--ease),
+		box-shadow 0.15s var(--ease);
 }
 .contents__day:hover {
 	box-shadow: 0 8px 0 var(--surface);
@@ -134,11 +115,6 @@
 	font-family: inherit;
 	text-align: left;
 	cursor: pointer;
-	font-size: 12px;
-	line-height: 16px;
-	font-weight: 600;
-	letter-spacing: 2px;
-	text-transform: uppercase;
 }
 .shelf__body {
 	margin-top: 8px;

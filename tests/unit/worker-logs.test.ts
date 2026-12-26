@@ -6,30 +6,21 @@ import {
 	startAccess,
 	workerEnv,
 } from "../fixtures/worker-in-node.ts";
-import { ignoreCost, workerModule } from "../support/owner-worker.ts";
+import type { RequestLog } from "../support/cloud.ts";
+import { countedDb } from "../support/counted-db.ts";
+import { workerModule } from "../support/owner-worker.ts";
+import { newLog } from "../support/request-log.ts";
 
-type Log = {
-	method: string;
-	path: string;
-	status: number;
-	reason?: string;
-	queries: number;
-	rowsRead: number;
-	rowsWritten: number;
-};
 type Run = { id: string; date: string; log: string };
 type LogsModule = {
 	logOf(body: unknown): Run;
-	saveLog(db: unknown, run: Run, count: typeof ignoreCost): Promise<void>;
-	readLogs(
-		db: unknown,
-		count: typeof ignoreCost,
-	): Promise<{ logs: (Run & { updated: string })[] }>;
+	saveLog(db: unknown, run: Run): Promise<void>;
+	readLogs(db: unknown): Promise<{ logs: (Run & { updated: string })[] }>;
 	answerLogs(
 		request: Request,
 		env: unknown,
 		ctx: unknown,
-		log: Log,
+		log: RequestLog,
 	): Promise<Response>;
 };
 
@@ -64,14 +55,7 @@ function site() {
 }
 
 async function post(env: unknown, body: unknown) {
-	const log: Log = {
-		method: "POST",
-		path: "/liminal-space/api/sync/logs",
-		status: 0,
-		queries: 0,
-		rowsRead: 0,
-		rowsWritten: 0,
-	};
+	const log = newLog("POST", "/liminal-space/api/sync/logs");
 	const answer = await logs.answerLogs(
 		new Request("https://ivan.wiryadi.com/liminal-space/api/sync/logs", {
 			method: "POST",
@@ -106,7 +90,7 @@ test("security: a log of 65,536 bytes is stored and one of 65,537 bytes is refus
 	assert.equal(atLimit.status, 200);
 	const over = await post(env, { ...RUN, id: "2", log: "x".repeat(65_537) });
 	assert.equal(over.status, 413);
-	assert.match(over.text, /larger than 65536 bytes/);
+	assert.match(over.log.reason ?? "", /larger than 65536 bytes/);
 	const count = sqlite.prepare("SELECT COUNT(*) AS n FROM scout_logs").get();
 	assert.equal(count?.n, 1);
 });
@@ -165,7 +149,7 @@ test("the stored runs are listed newest date first, and runs on the same date wi
 	await post(env, { ...RUN, id: "a", date: "2026-10-27" });
 	await post(env, { ...RUN, id: "b", date: "2026-10-28" });
 	await post(env, { ...RUN, id: "c", date: "2026-10-28" });
-	const listed = await logs.readLogs(env.DB, ignoreCost);
+	const listed = await logs.readLogs(countedDb(env.DB));
 	assert.deepEqual(
 		listed.logs.map((run) => run.id),
 		["c", "b", "a"],
@@ -229,7 +213,7 @@ test("the owner's log list holds at most the newest 200 runs", async () => {
 		const date = `2026-10-${String(10 + (n % 18)).padStart(2, "0")}`;
 		insert.run(`run-${n}`, date, "x", `2026-10-28T00:00:${n}`);
 	}
-	const listed = await logs.readLogs(env.DB, ignoreCost);
+	const listed = await logs.readLogs(countedDb(env.DB));
 	assert.equal(listed.logs.length, 200);
 	const all = sqlite
 		.prepare("SELECT id FROM scout_logs ORDER BY date DESC, updated DESC")

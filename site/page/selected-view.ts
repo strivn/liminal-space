@@ -1,6 +1,7 @@
 import { isJsonObject } from "../../shared/narrow.ts";
 import { OWNER_TEXT_CHARS } from "../../shared/owner-protocol.ts";
 import { hasText } from "../../shared/text.ts";
+import { actionButton } from "./buttons.ts";
 import { jakartaToday, SHORT_MONTHS } from "./days.ts";
 import { el, status } from "./dom.ts";
 import { titleLinksOf } from "./entry.ts";
@@ -133,17 +134,15 @@ function noteCard(
 	);
 	const warning = notes.warning(paper.entry.id);
 	if (warning !== undefined) {
-		const shownWarning = status("warning", warning);
-		shownWarning.classList.add("note__warning");
-		const retry = el(
-			"button",
-			{ type: "button", class: "comment-action" },
-			"Retry",
+		card.append(
+			status("warning", warning, "note__warning"),
+			el(
+				"div",
+				{ class: "comment__actions" },
+				actionButton("Retry", save),
+				needsSignIn(warning) && reloadButton(),
+			),
 		);
-		retry.addEventListener("click", save);
-		const actions = el("div", { class: "comment__actions" }, retry);
-		if (needsSignIn(warning)) actions.append(reloadButton());
-		card.append(shownWarning, actions);
 	}
 	return card;
 }
@@ -157,13 +156,14 @@ function paperRow(
 ) {
 	const entry = paper.entry;
 	const url = titleLinksOf(entry).title;
-	let titleContent: string | HTMLElement = entry.title;
-	if (url !== null) titleContent = el("a", { href: url }, entry.title);
-	const title = el("h3", { class: "standout__title" }, titleContent);
+	const title = el(
+		"h3",
+		{ class: "standout__title" },
+		url === null ? entry.title : el("a", { href: url }, entry.title),
+	);
 	const text = [entry.abstract, entry.description].find(hasText);
-	let abstract: HTMLElement | null = null;
-	if (text !== undefined)
-		abstract = el("p", { class: "standout__abstract" }, text);
+	const abstract =
+		text === undefined ? null : el("p", { class: "standout__abstract" }, text);
 	if (entry.type === "paper") {
 		typeset(title);
 		if (abstract !== null) typeset(abstract);
@@ -209,12 +209,7 @@ export function createSelectedView(
 	let refocusRetry = false;
 
 	function failure(retry: () => void): HTMLElement[] {
-		const button = el(
-			"button",
-			{ type: "button", class: "comment-action" },
-			SELECTED_TEXT.retry,
-		);
-		button.addEventListener("click", () => {
+		const button = actionButton(SELECTED_TEXT.retry, () => {
 			refocusRetry = document.activeElement === button;
 			retry();
 		});
@@ -248,23 +243,23 @@ export function createSelectedView(
 		const labels = topicLabels(shown);
 		if (!labels.some((one) => one.label === picked)) picked = null;
 		const buttons = labels.map((one, position) => {
-			const button = el(
+			const click = () => {
+				picked = one.label === picked ? null : one.label;
+				draw(shown, retry);
+				// The redraw replaced the button
+				root.querySelectorAll<HTMLElement>(".labels button")[position]?.focus();
+			};
+			return el(
 				"button",
 				{
 					type: "button",
 					class: "label",
 					"aria-pressed": String(one.label === picked),
+					click,
 				},
 				one.label,
 				el("span", { class: "label__n" }, String(one.count)),
 			);
-			button.addEventListener("click", () => {
-				picked = one.label === picked ? null : one.label;
-				draw(shown, retry);
-				// The redraw replaced the button
-				root.querySelectorAll<HTMLElement>(".labels button")[position]?.focus();
-			});
-			return button;
 		});
 		const today = jakartaToday(new Date());
 		const notes = notesNow();
@@ -273,38 +268,31 @@ export function createSelectedView(
 			.map((paper, position) =>
 				paperRow(paper, position, today, notes, typing),
 			);
-		let list: HTMLElement[] = [el("div", { class: "standouts" }, ...rows)];
-		if (shown.length === 0 && retry === null)
-			list = [el("p", { class: "empty" }, SELECTED_TEXT.none)];
-		const filter: HTMLElement[] = [];
-		if (buttons.length > 0)
-			filter.push(
-				el(
-					"div",
-					{ class: "filter" },
-					el(
-						"p",
-						{ class: "filter__heading", id: "topic-filter" },
-						SELECTED_TEXT.filterByTopic,
-					),
-					el(
-						"div",
-						{
-							class: "labels",
-							role: "group",
-							"aria-labelledby": "topic-filter",
-						},
-						...buttons,
-					),
-				),
-			);
+		const list =
+			shown.length === 0 && retry === null
+				? el("p", { class: "empty" }, SELECTED_TEXT.none)
+				: el("div", { class: "standouts" }, ...rows);
+		const filter = el(
+			"div",
+			{ class: "filter" },
+			el(
+				"p",
+				{ class: "filter__heading", id: "topic-filter" },
+				SELECTED_TEXT.filterByTopic,
+			),
+			el(
+				"div",
+				{ class: "labels", role: "group", "aria-labelledby": "topic-filter" },
+				...buttons,
+			),
+		);
 		const failing = retry === null ? [] : failure(retry);
 		typing.redrawing = true;
 		root.replaceChildren(
 			el("h2", null, VIEW_NAMES.selected),
 			...failing,
-			...filter,
-			...list,
+			...(buttons.length > 0 ? [filter] : []),
+			list,
 		);
 		typing.redrawing = false;
 		if (refocusRetry) failing[1]?.querySelector("button")?.focus();

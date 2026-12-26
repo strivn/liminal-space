@@ -1,9 +1,9 @@
 // Asks Claude about a thread
 
 import { ASK_MESSAGES, openQuestion } from "../../../shared/owner-protocol.ts";
+import { actionButton } from "../buttons.ts";
 import { askClaude } from "../claude-ask.ts";
 import type { Ask, CommentStore } from "../comment-board.ts";
-import { usableThreads } from "../comments.ts";
 import { el, status } from "../dom.ts";
 import { loadOwnerState, reloadButton } from "../owner.ts";
 import type { AllComments, Thread } from "../types.ts";
@@ -14,7 +14,7 @@ const ANSWER_CHECK_MS = 3000;
 const MAX_FAILED_CHECKS = 50;
 
 function threadsIn(comments: AllComments): Thread[] {
-	return Object.values(comments).flatMap(usableThreads);
+	return Object.values(comments).flat();
 }
 
 type AsksNeeds = {
@@ -188,27 +188,19 @@ export function createAsks(needs: AsksNeeds): {
 		node.replaceChildren();
 		if (ask.kind === "refused") {
 			if (ask.text) appendReply(node, threadId, ask.text, true);
-			const note = status("warning", ASK_MESSAGES[ask.refusal]);
-			note.classList.add("comment-ask__note");
-			node.append(note);
-			if (ask.refusal === "failed") {
-				const retry = el(
-					"button",
-					{ type: "button", class: "comment-action" },
-					"Retry",
-				);
-				retry.addEventListener("click", () => retryAsk(entryId, threadId));
-				node.append(el("div", { class: "comment__actions" }, retry));
-			}
-			if (ask.refusal === "signedOut")
-				node.append(el("div", { class: "comment__actions" }, reloadButton()));
+			const message = ASK_MESSAGES[ask.refusal];
+			node.append(status("warning", message, "comment-ask__note"));
+			let wayOut: HTMLElement | null = null;
+			if (ask.refusal === "failed")
+				wayOut = actionButton("Retry", () => retryAsk(entryId, threadId));
+			if (ask.refusal === "signedOut") wayOut = reloadButton();
+			if (wayOut !== null)
+				node.append(el("div", { class: "comment__actions" }, wayOut));
 			return;
 		}
 		if (ask.kind === "awaiting" && ask.broke) {
 			appendReply(node, threadId, ask.text, true);
-			const note = status("warning", ASK_MESSAGES.broke);
-			note.classList.add("comment-ask__note");
-			node.append(note);
+			node.append(status("warning", ASK_MESSAGES.broke, "comment-ask__note"));
 			return;
 		}
 		const done = ask.kind === "answering" && ask.done;

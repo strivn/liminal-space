@@ -144,21 +144,31 @@ afterEach(() => {
 	document.getSelection()?.removeAllRanges();
 });
 
-function start(page: PhonePage) {
+function startedPage(): PhonePage {
+	const page = phonePage();
 	startPhoneGestures(page);
+	return page;
 }
+
+function paperOf(page: PhonePage) {
+	const entry = page.main.querySelector("#paper") as HTMLElement;
+	return { entry, body: entry.querySelector(".entry__body") as Element };
+}
+
+// One frame of a swipe
+function dragTo(body: Element, x: number) {
+	touch(body, "pointerdown", 300, 100);
+	touch(body, "pointermove", x, 100);
+	vi.advanceTimersToNextFrame();
+}
+
+const boxOf = (top: number, height: number) => () =>
+	({ top, bottom: top + height, left: 16, right: 424, height }) as DOMRect;
 
 // Pins the paper as being read
 function pinPaper(page: PhonePage): HTMLElement {
-	const entry = page.main.querySelector("#paper") as HTMLElement;
-	entry.getBoundingClientRect = () =>
-		({
-			top: -100,
-			bottom: 3000,
-			left: 16,
-			right: 424,
-			height: 3100,
-		}) as DOMRect;
+	const { entry } = paperOf(page);
+	entry.getBoundingClientRect = boxOf(-100, 3100);
 	page.bar.style.top = "0px";
 	window.dispatchEvent(new Event("resize"));
 	return entry;
@@ -177,13 +187,17 @@ async function landSprings() {
 }
 
 describe("holding a rail button", () => {
-	test("holding a rail button for 500 ms shows its name until the finger lifts, and the click after the hold is dropped", () => {
-		vi.useFakeTimers();
-		const page = phonePage();
-		start(page);
+	function learnFirst(page: PhonePage) {
 		const button = page.main.querySelector("#learn") as HTMLElement;
 		const pressed = vi.fn();
 		button.addEventListener("click", pressed);
+		return { button, pressed };
+	}
+
+	test("holding a rail button for 500 ms shows its name until the finger lifts, and the click after the hold is dropped", () => {
+		vi.useFakeTimers();
+		const page = startedPage();
+		const { button, pressed } = learnFirst(page);
 
 		touch(button, "pointerdown", 10, 10);
 		vi.advanceTimersByTime(499);
@@ -199,11 +213,8 @@ describe("holding a rail button", () => {
 
 	test("a tap shorter than 500 ms shows no name and its click goes through", () => {
 		vi.useFakeTimers();
-		const page = phonePage();
-		start(page);
-		const button = page.main.querySelector("#learn") as HTMLElement;
-		const pressed = vi.fn();
-		button.addEventListener("click", pressed);
+		const page = startedPage();
+		const { button, pressed } = learnFirst(page);
 
 		touch(button, "pointerdown", 10, 10);
 		vi.advanceTimersByTime(300);
@@ -216,11 +227,8 @@ describe("holding a rail button", () => {
 
 	test("a click that comes long after a hold is a new tap and goes through", () => {
 		vi.useFakeTimers();
-		const page = phonePage();
-		start(page);
-		const button = page.main.querySelector("#learn") as HTMLElement;
-		const pressed = vi.fn();
-		button.addEventListener("click", pressed);
+		const page = startedPage();
+		const { button, pressed } = learnFirst(page);
 		touch(button, "pointerdown", 10, 10);
 		vi.advanceTimersByTime(500);
 		touch(button, "pointerup", 10, 10);
@@ -230,8 +238,7 @@ describe("holding a rail button", () => {
 	});
 
 	test("the browser's own menu never opens on a rail button", () => {
-		const page = phonePage();
-		start(page);
+		const page = startedPage();
 		const menu = new MouseEvent("contextmenu", {
 			bubbles: true,
 			cancelable: true,
@@ -266,32 +273,28 @@ describe("swiping an entry left", () => {
 	};
 
 	test("swiping an unread paper left presses its Abstract button, as a tap would", () => {
-		const page = phonePage();
-		start(page);
+		const page = startedPage();
 		const clicks = toggles(page);
-		swipe(page.main.querySelector("#paper .entry__body") as Element, -120, 10);
+		swipe(paperOf(page).body, -120, 10);
 		expect(clicks.abstract).toHaveBeenCalledTimes(1);
 		expect(clicks.paper).not.toHaveBeenCalled();
 	});
 
 	test("swiping a read paper left presses the button it is marked with, which marks it unread", () => {
-		const page = phonePage();
-		start(page);
+		const page = startedPage();
 		page.main
 			.querySelector('[data-depth="paper"]')
 			?.setAttribute("aria-pressed", "true");
 		const clicks = toggles(page);
-		swipe(page.main.querySelector("#paper .entry__body") as Element, -120, 10);
+		swipe(paperOf(page).body, -120, 10);
 		expect(clicks.paper).toHaveBeenCalledTimes(1);
 		expect(clicks.abstract).not.toHaveBeenCalled();
 	});
 
 	test("during a swipe the entry follows the finger with the button's name behind it, and letting go puts it back", async () => {
 		vi.useFakeTimers();
-		const page = phonePage();
-		start(page);
-		const entry = page.main.querySelector("#paper") as HTMLElement;
-		const body = entry.querySelector(".entry__body") as Element;
+		const page = startedPage();
+		const { entry, body } = paperOf(page);
 		touch(body, "pointerdown", 300, 100);
 		touch(body, "pointermove", 220, 104);
 		vi.advanceTimersToNextFrame();
@@ -307,10 +310,8 @@ describe("swiping an entry left", () => {
 
 	test("the entry moves to the finger's latest position once per frame, however many moves the frame holds", () => {
 		vi.useFakeTimers();
-		const page = phonePage();
-		start(page);
-		const entry = page.main.querySelector("#paper") as HTMLElement;
-		const body = entry.querySelector(".entry__body") as Element;
+		const page = startedPage();
+		const { entry, body } = paperOf(page);
 		const frame = vi.spyOn(window, "requestAnimationFrame");
 		touch(body, "pointerdown", 300, 100);
 		touch(body, "pointermove", 280, 100);
@@ -326,13 +327,10 @@ describe("swiping an entry left", () => {
 
 	test("the pinned title and the pinned row slide with the entry they belong to", () => {
 		vi.useFakeTimers();
-		const page = phonePage();
-		start(page);
+		const page = startedPage();
 		const entry = pinPaper(page);
 		const body = entry.querySelector(".entry__body") as Element;
-		touch(body, "pointerdown", 300, 100);
-		touch(body, "pointermove", 180, 100);
-		vi.advanceTimersToNextFrame();
+		dragTo(body, 180);
 		expect(pinnedCopy(".pinned-title").style.translate).toBe("-120px");
 		expect(pinnedCopy(".pinned-row").style.translate).toBe("-120px");
 	});
@@ -347,13 +345,11 @@ describe("swiping an entry left", () => {
 				<div class="entry__rail"><button type="button" data-depth="abstract" aria-pressed="false" aria-label="Abstract"></button></div>
 			</article>`,
 		);
-		start(page);
+		startPhoneGestures(page);
 		pinPaper(page);
 		const other = page.main.querySelector("#other") as HTMLElement;
 		const body = other.querySelector(".entry__body") as Element;
-		touch(body, "pointerdown", 300, 100);
-		touch(body, "pointermove", 180, 100);
-		vi.advanceTimersToNextFrame();
+		dragTo(body, 180);
 		expect(other.style.translate).toBe("-120px");
 		expect(pinnedCopy(".pinned-title").style.translate).toBe("");
 		expect(pinnedCopy(".pinned-row").style.translate).toBe("");
@@ -361,12 +357,9 @@ describe("swiping an entry left", () => {
 
 	test("the name behind the entry stays at the height the finger started", () => {
 		vi.useFakeTimers();
-		const page = phonePage();
-		start(page);
-		const entry = page.main.querySelector("#paper") as HTMLElement;
-		entry.getBoundingClientRect = () =>
-			({ top: 40, bottom: 640, left: 16, right: 424, height: 600 }) as DOMRect;
-		const body = entry.querySelector(".entry__body") as Element;
+		const page = startedPage();
+		const { entry, body } = paperOf(page);
+		entry.getBoundingClientRect = boxOf(40, 600);
 		touch(body, "pointerdown", 300, 340);
 		touch(body, "pointermove", 220, 360);
 		const label = page.main.querySelector<HTMLElement>(".entry__swipe-label");
@@ -378,12 +371,9 @@ describe("swiping an entry left", () => {
 
 	test("the panel behind the entry covers the whole entry from the start and keeps its size for the whole swipe", () => {
 		vi.useFakeTimers();
-		const page = phonePage();
-		start(page);
-		const entry = page.main.querySelector("#paper") as HTMLElement;
-		entry.getBoundingClientRect = () =>
-			({ top: 40, bottom: 640, left: 16, right: 424, height: 600 }) as DOMRect;
-		const body = entry.querySelector(".entry__body") as Element;
+		const page = startedPage();
+		const { entry, body } = paperOf(page);
+		entry.getBoundingClientRect = boxOf(40, 600);
 		touch(body, "pointerdown", 300, 340);
 		touch(body, "pointermove", 280, 340);
 		vi.advanceTimersToNextFrame();
@@ -399,8 +389,7 @@ describe("swiping an entry left", () => {
 
 	test("the name behind the entry rides the entry's moving edge until it reaches its place, then stays there", () => {
 		vi.useFakeTimers();
-		const page = phonePage();
-		start(page);
+		const page = startedPage();
 		vi.stubGlobal("innerWidth", 440);
 		const measured = HTMLElement.prototype.getBoundingClientRect;
 		vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
@@ -410,7 +399,7 @@ describe("swiping an entry left", () => {
 				return measured.call(this);
 			},
 		);
-		const body = page.main.querySelector("#paper .entry__body") as Element;
+		const { body } = paperOf(page);
 		touch(body, "pointerdown", 400, 100);
 		const shiftAt = (x: number) => {
 			touch(body, "pointermove", x, 100);
@@ -426,13 +415,10 @@ describe("swiping an entry left", () => {
 
 	test("letting go springs the entry, its pinned title and its pinned row back together, and the panel goes once they are back", async () => {
 		vi.useFakeTimers();
-		const page = phonePage();
-		start(page);
+		const page = startedPage();
 		const entry = pinPaper(page);
 		const body = entry.querySelector(".entry__body") as Element;
-		touch(body, "pointerdown", 300, 100);
-		touch(body, "pointermove", 200, 100);
-		vi.advanceTimersToNextFrame();
+		dragTo(body, 200);
 		touch(body, "pointerup", 200, 100);
 		for (const element of [
 			entry,
@@ -452,13 +438,9 @@ describe("swiping an entry left", () => {
 	test("with reduced motion, letting go puts the entry back at once", () => {
 		vi.useFakeTimers();
 		reducedMotion = true;
-		const page = phonePage();
-		start(page);
-		const entry = page.main.querySelector("#paper") as HTMLElement;
-		const body = entry.querySelector(".entry__body") as Element;
-		touch(body, "pointerdown", 300, 100);
-		touch(body, "pointermove", 200, 100);
-		vi.advanceTimersToNextFrame();
+		const page = startedPage();
+		const { entry, body } = paperOf(page);
+		dragTo(body, 200);
 		touch(body, "pointerup", 200, 100);
 		expect(springs).toHaveLength(0);
 		expect(entry.style.translate).toBe("");
@@ -467,13 +449,9 @@ describe("swiping an entry left", () => {
 
 	test("a new touch while the entry springs back puts it back at once and starts a new swipe", () => {
 		vi.useFakeTimers();
-		const page = phonePage();
-		start(page);
-		const entry = page.main.querySelector("#paper") as HTMLElement;
-		const body = entry.querySelector(".entry__body") as Element;
-		touch(body, "pointerdown", 300, 100);
-		touch(body, "pointermove", 200, 100);
-		vi.advanceTimersToNextFrame();
+		const page = startedPage();
+		const { entry, body } = paperOf(page);
+		dragTo(body, 200);
 		touch(body, "pointerup", 200, 100);
 		const spring = springOf(entry);
 		touch(body, "pointerdown", 300, 100);
@@ -486,12 +464,11 @@ describe("swiping an entry left", () => {
 	});
 
 	test("the name behind a read paper being swiped says Unread", () => {
-		const page = phonePage();
-		start(page);
+		const page = startedPage();
 		page.main
 			.querySelector('[data-depth="abstract"]')
 			?.setAttribute("aria-pressed", "true");
-		const body = page.main.querySelector("#paper .entry__body") as Element;
+		const { body } = paperOf(page);
 		touch(body, "pointerdown", 300, 100);
 		touch(body, "pointermove", 200, 100);
 		expect(page.main.querySelector("#paper + .entry__swipe")?.textContent).toBe(
@@ -505,8 +482,7 @@ describe("swiping an entry left", () => {
 		["a swipe that is mostly vertical", "#paper", -80, 120],
 		["a swipe that is too short", "#paper", -40, 0],
 	])("%s marks nothing", async (_name, entry, dx, dy) => {
-		const page = phonePage();
-		start(page);
+		const page = startedPage();
 		const clicks = toggles(page);
 		swipe(page.main.querySelector(`${entry} .entry__body`) as Element, dx, dy);
 		expect(clicks.abstract).not.toHaveBeenCalled();
@@ -516,10 +492,9 @@ describe("swiping an entry left", () => {
 	});
 
 	test("with text selected, a swipe left marks nothing", () => {
-		const page = phonePage();
-		start(page);
+		const page = startedPage();
 		const clicks = toggles(page);
-		const body = page.main.querySelector("#paper .entry__body") as Element;
+		const { body } = paperOf(page);
 		const range = document.createRange();
 		range.selectNodeContents(body);
 		document.getSelection()?.addRange(range);
@@ -528,10 +503,9 @@ describe("swiping an entry left", () => {
 	});
 
 	test("dragging with a mouse marks nothing", () => {
-		const page = phonePage();
-		start(page);
+		const page = startedPage();
 		const clicks = toggles(page);
-		const body = page.main.querySelector("#paper .entry__body") as Element;
+		const { body } = paperOf(page);
 		for (const [type, x] of [
 			["pointerdown", 300],
 			["pointermove", 180],
@@ -551,10 +525,8 @@ describe("swiping an entry left", () => {
 	});
 
 	test("leaving the phone layout mid-swipe puts the entry back", () => {
-		const page = phonePage();
-		start(page);
-		const entry = page.main.querySelector("#paper") as HTMLElement;
-		const body = entry.querySelector(".entry__body") as Element;
+		const page = startedPage();
+		const { entry, body } = paperOf(page);
 		touch(body, "pointerdown", 300, 100);
 		touch(body, "pointermove", 180, 100);
 		expect(entry.classList.contains("entry--swiping")).toBe(true);
@@ -567,8 +539,7 @@ describe("swiping an entry left", () => {
 
 describe("closing the sheet and the contents by dragging", () => {
 	test("the sheet follows a downward drag, springs back short of 100 px, and closes past 100 px", () => {
-		const page = phonePage();
-		start(page);
+		const page = startedPage();
 		touch(page.sheetHandle, "pointerdown", 100, 100);
 		touch(page.sheetHandle, "pointermove", 100, 160);
 		expect(page.sheet.style.translate).toBe("0px 60px");
@@ -583,8 +554,7 @@ describe("closing the sheet and the contents by dragging", () => {
 	});
 
 	test("the sheet does not follow a finger moving up", () => {
-		const page = phonePage();
-		start(page);
+		const page = startedPage();
 		touch(page.sheetHandle, "pointerdown", 100, 300);
 		touch(page.sheetHandle, "pointermove", 100, 100);
 		expect(page.sheet.style.translate).toBe("0px");
@@ -593,8 +563,7 @@ describe("closing the sheet and the contents by dragging", () => {
 	});
 
 	test("the unfolded contents close when their grip is dragged up past 100 px, and stay open short of it", () => {
-		const page = phonePage();
-		start(page);
+		const page = startedPage();
 		page.contents.open = true;
 		const grip = page.contents.querySelector(".contents__grip") as HTMLElement;
 		touch(grip, "pointerdown", 100, 500);
@@ -609,9 +578,9 @@ describe("closing the sheet and the contents by dragging", () => {
 });
 
 describe("a paper's title", () => {
-	function tappedTitle(page: PhonePage) {
+	function tappedTitle(page: PhonePage, className = "entry__title") {
 		const title = document.createElement("h3");
-		title.className = "entry__title";
+		title.className = className;
 		const link = document.createElement("a");
 		link.href = "https://example.org/paper.pdf";
 		title.append(link);
@@ -624,25 +593,13 @@ describe("a paper's title", () => {
 	}
 
 	test("on a phone, a title in Selected opens in a new tab over the page too", () => {
-		const page = phonePage();
-		start(page);
-		const title = document.createElement("h3");
-		title.className = "standout__title";
-		const link = document.createElement("a");
-		link.href = "https://example.org/paper.pdf";
-		title.append(link);
-		document.body.append(title);
-		document.addEventListener("click", (event) => event.preventDefault(), {
-			once: true,
-		});
-		link.click();
+		const link = tappedTitle(startedPage(), "standout__title");
 		expect(link.target).toBe("_blank");
 		expect(link.rel).toBe("noopener");
 	});
 
 	test("on a phone, a paper's title opens in a new tab over the page, and on a desktop window in the same tab", () => {
-		const page = phonePage();
-		start(page);
+		const page = startedPage();
 		const onPhone = tappedTitle(page);
 		expect(onPhone.target).toBe("_blank");
 		expect(onPhone.rel).toBe("noopener");
@@ -656,8 +613,7 @@ describe("the gestures switch on and off with the phone layout", () => {
 	test("on a desktop window nothing is attached: no grip, no hold, no swipe", () => {
 		vi.useFakeTimers();
 		isPhone = false;
-		const page = phonePage();
-		start(page);
+		const page = startedPage();
 		expect(page.contents.querySelector(".contents__grip")).toBeNull();
 		const button = page.main.querySelector("#learn") as HTMLElement;
 		touch(button, "pointerdown", 10, 10);
@@ -667,7 +623,7 @@ describe("the gestures switch on and off with the phone layout", () => {
 		page.main
 			.querySelector('[data-depth="abstract"]')
 			?.addEventListener("click", abstract);
-		const body = page.main.querySelector("#paper .entry__body") as Element;
+		const { body } = paperOf(page);
 		touch(body, "pointerdown", 300, 100);
 		touch(body, "pointermove", 180, 100);
 		touch(body, "pointerup", 180, 100);
@@ -677,8 +633,7 @@ describe("the gestures switch on and off with the phone layout", () => {
 	test("switching to the phone layout turns the gestures on once, and switching back turns them off", () => {
 		vi.useFakeTimers();
 		isPhone = false;
-		const page = phonePage();
-		start(page);
+		const page = startedPage();
 		becomePhone(true);
 		expect(page.contents.querySelectorAll(".contents__grip")).toHaveLength(1);
 		const button = page.main.querySelector("#learn") as HTMLElement;
@@ -737,7 +692,7 @@ describe("the gestures switch on and off with the phone layout", () => {
 				(date) => `<button class="heatmap__day" data-date="${date}"></button>`,
 			)
 			.join("")}</div>`;
-		start(page);
+		startPhoneGestures(page);
 		const dayWatcher = watchers.find((one) =>
 			one.observed.some((node) => node.classList.contains("day")),
 		);
@@ -827,7 +782,7 @@ describe("the views above the bar", () => {
 	const settle = () => new Promise((done) => setTimeout(done));
 
 	test("on a phone, the views show above the bar with the last 7 days when the page scrolls up, and hide when it scrolls down", () => {
-		start(phonePage());
+		startedPage();
 		scrollTo(400);
 		expect(viewsShow()).toBe(false);
 		scrollTo(390);
@@ -839,8 +794,7 @@ describe("the views above the bar", () => {
 	});
 
 	test("the views stay hidden above the bar while the comment sheet or Contents is open", async () => {
-		const page = phonePage();
-		start(page);
+		const page = startedPage();
 		scrollTo(400);
 		scrollTo(300);
 		expect(viewsShow()).toBe(true);
@@ -858,7 +812,7 @@ describe("the views above the bar", () => {
 	});
 
 	test("a scroll the page makes itself, or the bounce past the end of the page, leaves the views hidden", () => {
-		start(phonePage());
+		startedPage();
 		moveTo(900);
 		moveTo(300);
 		expect(viewsShow()).toBe(false);
@@ -872,7 +826,7 @@ describe("the views above the bar", () => {
 
 	test("a window with a mouse never shows the views above the bar", () => {
 		becomePhone(false);
-		start(phonePage());
+		startedPage();
 		scrollTo(400);
 		scrollTo(300);
 		expect(viewsShow()).toBe(false);
