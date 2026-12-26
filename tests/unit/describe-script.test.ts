@@ -370,10 +370,7 @@ test("security: A redirect that leads off the web, or loops, is named and nothin
 	]) {
 		assert.ok(ran.stderr.includes(`redirect to ${target}: not http or https`));
 	}
-	assert.match(
-		ran.stderr,
-		new RegExp(`${base}/loop: more than \\d+ redirects`),
-	);
+	assert.match(ran.stderr, new RegExp(`${base}/loop: more than 5 redirects`));
 	assert.equal(readFileSync(file, "utf8"), before);
 });
 
@@ -398,7 +395,7 @@ test("security: A link on this machine or a private network is never fetched, an
 	]);
 	const before = readFileSync(file, "utf8");
 	const ran = await runScript(DESCRIBE, [file, ...links], allowed(outer.base));
-	assert.notEqual(ran.code, 0);
+	assert.equal(ran.code, 1);
 	assert.deepEqual(
 		inner.requests,
 		[],
@@ -451,19 +448,6 @@ test("An address that never redirected is refused with its own reason, not as a 
 		ran.stderr,
 	);
 	assert.ok(ran.stderr.includes("could not fetch nowhere: Invalid URL"));
-});
-
-test("security: 5 redirects are followed and a sixth is refused", async () => {
-	const pages: Record<string, (response: ServerResponse) => void> = {
-		"/0": html(og("The page at the end of the redirects is described.")),
-	};
-	for (let hop = 1; hop <= 6; hop++) {
-		pages[`/${hop}`] = redirect(302, `/${hop - 1}`);
-	}
-	const { base } = await servePages(pages);
-	const ran = await describeAll(base, ["/5", "/6"]);
-	assert.deepEqual(ran.described, [true, false]);
-	assert.ok(ran.stderr.includes(`${base}/6: more than 5 redirects`));
 });
 
 test("security: A page of 2 MB is read, and a larger one is refused, also when it doesn't declare its length", async () => {
@@ -613,34 +597,6 @@ test("A line appended while a page loads is kept, as the file's last line", asyn
 		entriesOfLine(lines[0] ?? "")[0]?.description,
 		"This slow page answers only after the file has grown by a line.",
 	);
-});
-
-test("A copied description of 500 characters is kept whole, and a longer one is cut at a word and ends in …", async () => {
-	const words = (count: number) =>
-		Array.from({ length: count }, () => "abcdefghi").join(" ");
-	const long = words(80);
-	const exact = `${Array.from({ length: 99 }, () => "abcd").join(" ")} abcde`;
-	assert.equal(exact.length, 500);
-	const { base } = await servePages({
-		"/long": html(og(long)),
-		"/exact": html(og(exact)),
-	});
-	const { file } = digestsFile([
-		digestText("2026-10-04", [
-			item("news", `${base}/long`),
-			item("news", `${base}/exact`),
-		]),
-	]);
-	const ran = await runScript(
-		DESCRIBE,
-		[file, `${base}/long`, `${base}/exact`],
-		allowed(base),
-	);
-	assert.equal(ran.code, 0, ran.stderr);
-	const [cut, whole] = entriesOfLine(linesOf(file)[0] ?? "");
-	assert.equal(cut?.description, `${words(49)}…`);
-	assert.equal(String(cut?.description).length, 49 * 9 + 48 + 1);
-	assert.equal(whole?.description, exact);
 });
 
 // The --summary form

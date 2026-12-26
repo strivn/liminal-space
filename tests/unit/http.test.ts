@@ -226,13 +226,14 @@ test("a redirect to another origin sends on only the user agent and accept heade
 	expect(same.headers).toContain("x-api-key");
 });
 
-test("a chain of more than 5 redirects is a failure", async () => {
+test("5 redirects are followed and a sixth is a failure", async () => {
 	const base = await serve((incoming, out) => {
-		const step = Number(incoming.url?.slice(1));
-		out.writeHead(302, { location: `/${step + 1}` });
-		out.end();
+		const left = Number(incoming.url?.slice(1));
+		if (left > 0) out.writeHead(302, { location: `/${left - 1}` });
+		out.end("the page");
 	});
-	const result = await request(`${base}/0`);
+	expect(answerOf(await request(`${base}/5`)).text()).toBe("the page");
+	const result = await request(`${base}/6`);
 	assert.ok("problem" in result);
 	expect(result.problem).toBe("was sent through more than 5 redirects");
 });
