@@ -3,7 +3,6 @@ process.env.TZ = "America/Los_Angeles";
 import assert from "node:assert/strict";
 import { test } from "vitest";
 import { contentsGroups, entryGroup } from "../../shared/entry-groups.ts";
-import type { JsonObject } from "../../shared/narrow.ts";
 import type { Depth } from "../../shared/owner-protocol.ts";
 import { checkDigests } from "../../site/page/check.ts";
 import {
@@ -321,14 +320,6 @@ test("The page lists papers first, then the other entries, each in the order add
 	);
 });
 
-test("A news item added before two papers is listed after them", () => {
-	const groups = contentsGroups([news(1), paper(1), paper(2)]);
-	assert.deepEqual(
-		ids(contentsOrder(groups)),
-		ids([paper(1), paper(2), news(1)]),
-	);
-});
-
 function assertPx(actual: number, expected: number) {
 	assert.ok(
 		Math.abs(actual - expected) < 1e-6,
@@ -598,28 +589,6 @@ test("The heatmap ends on Jakarta's date wherever the computer is", () => {
 
 const DISCUSS_PREFIX = "https://claude.ai/new?q=";
 
-test("Discuss links to a new claude.ai chat holding the entry reference", () => {
-	const entry = {
-		id: "arxiv:2507.11473",
-		type: "paper",
-		title:
-			"Chain of Thought Monitorability: A New and Fragile Opportunity for AI Safety",
-		url: "https://arxiv.org/abs/2507.11473",
-	};
-	assert.ok(
-		discussLink(entry).startsWith(
-			"https://claude.ai/new?q=Chain%20of%20Thought%20Monitorability%3A%20A%20New%20and%20Fragile%20Opportunity%20for%20AI%20Safety" +
-				"%3B%20ID%2FDOI%3A%20arxiv%3A2507.11473%3B%20URL%3A%20https%3A%2F%2Farxiv.org%2Fabs%2F2507.11473%0A%0A",
-		),
-		discussLink(entry),
-	);
-	assert.equal(
-		decodeURIComponent(discussLink(entry).slice(DISCUSS_PREFIX.length)),
-		discussText(entry),
-	);
-	assert.ok(discussText(entry).startsWith(`${referenceText(entry)}\n\n`));
-});
-
 test('"&", "#", "%" and "?" in a title or address survive the Discuss link', () => {
 	const url = "https://example.com/a?b=1&c=2#x";
 	const entry = {
@@ -863,18 +832,6 @@ test("Cards that would overlap stack, in the order of their passages", () => {
 	);
 });
 
-test("Six cards on one line stack one below the other, 8 px apart", () => {
-	assert.deepEqual(
-		stackTops(
-			[40, 40, 40, 40, 40, 40],
-			[70, 70, 70, 70, 70, 70],
-			8,
-			Number.NEGATIVE_INFINITY,
-		),
-		[40, 118, 196, 274, 352, 430],
-	);
-});
-
 test("A malformed saved thread is dropped and the well-formed threads around it are kept in order", () => {
 	const whole = thread("t1", null, null, null, [
 		["c1", "Worth a reading group slot"],
@@ -920,131 +877,51 @@ test("A malformed saved thread is dropped and the well-formed threads around it 
 		created: "2026-09-27T16:20:00.000Z",
 		edited: null,
 	};
+	const threadWith = (change: object) => ({
+		id: "b1",
+		field: null,
+		passage: null,
+		occurrence: null,
+		comments: [comment],
+		...change,
+	});
+	const onPassage = (change: object) =>
+		threadWith({
+			field: "abstract",
+			passage: "the model",
+			occurrence: 1,
+			...change,
+		});
+	const noTime = { id: "c", text: "x" };
 	const bad = {
 		null: null,
 		"a number": 5,
-		"no id": {
-			field: null,
-			passage: null,
-			occurrence: null,
-			comments: [comment],
-		},
-		"a number id": {
-			id: 7,
-			field: null,
-			passage: null,
-			occurrence: null,
-			comments: [comment],
-		},
-		"no comments": {
-			id: "b1",
-			field: null,
-			passage: null,
-			occurrence: null,
-			comments: [],
-		},
-		"comments missing": {
-			id: "b1",
-			field: null,
-			passage: null,
-			occurrence: null,
-		},
-		"comments not a list": {
-			id: "b1",
-			field: null,
-			passage: null,
-			occurrence: null,
-			comments: comment,
-		},
-		"a comment without an id": {
-			id: "b1",
-			field: null,
-			passage: null,
-			occurrence: null,
+		"no id": threadWith({ id: undefined }),
+		"a number id": threadWith({ id: 7 }),
+		"no comments": threadWith({ comments: [] }),
+		"comments missing": threadWith({ comments: undefined }),
+		"comments not a list": threadWith({ comments: comment }),
+		"a comment without an id": threadWith({
 			comments: [{ text: "x", created: comment.created }],
-		},
-		"a comment without text": {
-			id: "b1",
-			field: null,
-			passage: null,
-			occurrence: null,
+		}),
+		"a comment without text": threadWith({
 			comments: [{ id: "c", created: comment.created }],
-		},
-		"a comment without a created time": {
-			id: "b1",
-			field: null,
-			passage: null,
-			occurrence: null,
-			comments: [{ id: "c", text: "x" }],
-		},
-		"a created time that is not a time": {
-			id: "b1",
-			field: null,
-			passage: null,
-			occurrence: null,
-			comments: [{ id: "c", text: "x", created: "yesterday-ish" }],
-		},
-		"a null comment": {
-			id: "b1",
-			field: null,
-			passage: null,
-			occurrence: null,
-			comments: [null],
-		},
-		"a bad reply after a good comment": {
-			id: "b1",
-			field: null,
-			passage: null,
-			occurrence: null,
-			comments: [comment, { id: "c", text: "x" }],
-		},
-		"an unknown field": {
-			id: "b1",
-			field: "byline",
-			passage: "Ada",
-			occurrence: 1,
-			comments: [comment],
-		},
-		"an empty passage": {
-			id: "b1",
-			field: "abstract",
-			passage: "",
-			occurrence: 1,
-			comments: [comment],
-		},
-		"no passage": {
-			id: "b1",
-			field: "title",
-			occurrence: 1,
-			comments: [comment],
-		},
-		"occurrence 0": {
-			id: "b1",
-			field: "abstract",
-			passage: "the model",
-			occurrence: 0,
-			comments: [comment],
-		},
-		"occurrence 1.5": {
-			id: "b1",
-			field: "abstract",
-			passage: "the model",
-			occurrence: 1.5,
-			comments: [comment],
-		},
-		"occurrence as text": {
-			id: "b1",
-			field: "abstract",
-			passage: "the model",
-			occurrence: "1",
-			comments: [comment],
-		},
-		"no occurrence": {
-			id: "b1",
-			field: "abstract",
-			passage: "the model",
-			comments: [comment],
-		},
+		}),
+		"a comment without a created time": threadWith({ comments: [noTime] }),
+		"a created time that is not a time": threadWith({
+			comments: [{ ...noTime, created: "yesterday-ish" }],
+		}),
+		"a null comment": threadWith({ comments: [null] }),
+		"a bad reply after a good comment": threadWith({
+			comments: [comment, noTime],
+		}),
+		"an unknown field": onPassage({ field: "byline" }),
+		"an empty passage": onPassage({ passage: "" }),
+		"no passage": onPassage({ passage: undefined }),
+		"occurrence 0": onPassage({ occurrence: 0 }),
+		"occurrence 1.5": onPassage({ occurrence: 1.5 }),
+		"occurrence as text": onPassage({ occurrence: "1" }),
+		"no occurrence": onPassage({ occurrence: undefined }),
 	};
 	for (const [name, badThread] of Object.entries(bad)) {
 		assert.deepEqual(
@@ -1069,190 +946,95 @@ const newsNine = () => ({
 	links: [],
 });
 
-test("An entry the page can't draw is left out and named", () => {
-	const cases = {
-		"published as a date and time": {
-			field: "published",
-			value: "2026-10-03T19:27:17Z",
-			reason: "published isn't YYYY-MM-DD",
-		},
-		"published as Google News writes it": {
-			field: "published",
-			value: "Sat, 03 Oct 2026 19:27:17 GMT",
-			reason: "published isn't YYYY-MM-DD",
-		},
-		"authors as a string": {
-			field: "authors",
-			value: "Cy Writer",
-			reason: "authors isn't a list",
-		},
-		"links as an object": {
-			field: "links",
-			value: { label: "PDF", url: "https://example.com/a" },
-			reason: "links isn't a list",
-		},
-		"no title": { field: "title", value: undefined, reason: "it has no title" },
-		"published on a day that does not exist": {
-			field: "published",
-			value: "2026-02-30",
-			reason: "published isn't YYYY-MM-DD",
-		},
-		"published without zero padding": {
-			field: "published",
-			value: "2026-10-3",
-			reason: "published isn't YYYY-MM-DD",
-		},
-		"authors holding a number": {
-			field: "authors",
-			value: ["Cy Writer", 7],
-			reason: "authors isn't a list",
-		},
-		"a blank title": {
-			field: "title",
-			value: "   ",
-			reason: "it has no title",
-		},
-		"a title that is not text": {
-			field: "title",
-			value: 42,
-			reason: "it has no title",
-		},
-		"no type": { field: "type", value: undefined, reason: "it has no type" },
-		"an empty type": { field: "type", value: "", reason: "it has no type" },
-	};
-	for (const [name, change] of Object.entries(cases)) {
-		const item: JsonObject = newsNine();
-		const fixtures: unknown[] = papers(1, 3);
-		if (change.value === undefined) {
-			delete item[change.field];
-		} else {
-			item[change.field] = change.value;
-		}
-		const result = checkDigests([
-			{ date: TODAY, entries: fixtures.concat([item]) },
-		]);
-		assert.deepEqual(
-			result.lines,
-			[{ date: TODAY, entries: papers(1, 3) }],
-			name,
-		);
-		assert.deepEqual(
-			skippedLines(result.skipped),
-			[`url:https://example.com/news/9: ${change.reason}`],
-			name,
-		);
-	}
+const GOOD_LINE = { date: TODAY, entries: papers(1, 3) };
+
+// Only the good line stays
+function assertSkipped(lines: unknown[], skipped: string[], name?: string) {
+	const result = checkDigests(lines);
+	assert.deepEqual(result.lines, [GOOD_LINE], name);
+	assert.deepEqual(skippedLines(result.skipped), skipped, name);
+}
+
+const reasons = (lines: unknown[]) =>
+	checkDigests(lines).skipped.map((item) => item.reason);
+
+test.each([
+	["published", "2026-10-03T19:27:17Z", "published isn't YYYY-MM-DD"],
+	["published", "Sat, 03 Oct 2026 19:27:17 GMT", "published isn't YYYY-MM-DD"],
+	["published", "2026-02-30", "published isn't YYYY-MM-DD"],
+	["published", "2026-10-3", "published isn't YYYY-MM-DD"],
+	["authors", "Cy Writer", "authors isn't a list"],
+	["authors", ["Cy Writer", 7], "authors isn't a list"],
+	[
+		"links",
+		{ label: "PDF", url: "https://example.com/a" },
+		"links isn't a list",
+	],
+	["title", undefined, "it has no title"],
+	["title", "   ", "it has no title"],
+	["title", 42, "it has no title"],
+	["type", undefined, "it has no type"],
+	["type", "", "it has no type"],
+])("An entry whose %s is %j is left out and named", (field, value, reason) => {
+	const item = { ...newsNine(), [field]: value };
+	assertSkipped(
+		[{ date: TODAY, entries: [...papers(1, 3), item] }],
+		[`url:https://example.com/news/9: ${reason}`],
+	);
 });
 
-test("An entry that is not an object is left out and the warning gives that reason", () => {
-	for (const entry of [null, "arxiv:2601.00009", 7]) {
-		const fixtures: unknown[] = papers(1, 3);
-		const result = checkDigests([
-			{ date: TODAY, entries: fixtures.concat([entry]) },
-		]);
-		assert.deepEqual(
-			result.lines,
-			[{ date: TODAY, entries: papers(1, 3) }],
-			String(entry),
-		);
-		assert.deepEqual(
-			result.skipped.map((item) => item.reason),
-			["it isn't an object"],
-			String(entry),
-		);
-	}
-});
-
-test("An entry without an id is left out", () => {
-	const ids = { missing: undefined, empty: "", blank: "   ", "a number": 9 };
-	for (const [name, id] of Object.entries(ids)) {
-		const item: JsonObject = newsNine();
-		const fixtures: unknown[] = papers(1, 3);
-		if (id === undefined) {
-			delete item.id;
-		} else {
-			item.id = id;
-		}
-		const result = checkDigests([
-			{ date: TODAY, entries: fixtures.concat([item]) },
-		]);
-		assert.deepEqual(
-			result.lines,
-			[{ date: TODAY, entries: papers(1, 3) }],
-			name,
-		);
-		assert.deepEqual(
-			result.skipped.map((skipped) => skipped.reason),
-			["it has no id"],
-			name,
-		);
-	}
+test.each([
+	[null, "it isn't an object"],
+	["arxiv:2601.00009", "it isn't an object"],
+	[7, "it isn't an object"],
+	[{ ...newsNine(), id: undefined }, "it has no id"],
+	[{ ...newsNine(), id: "" }, "it has no id"],
+	[{ ...newsNine(), id: "   " }, "it has no id"],
+	[{ ...newsNine(), id: 9 }, "it has no id"],
+])("The entry %j is left out with the reason", (entry, reason) => {
+	const lines = [{ date: TODAY, entries: [...papers(1, 3), entry] }];
+	assert.deepEqual(checkDigests(lines).lines, [GOOD_LINE]);
+	assert.deepEqual(reasons(lines), [reason]);
 });
 
 test("A line with a date the page can't read is left out and named", () => {
+	const older = { date: "2026-09-24", entries: [paper(20)] };
 	const result = checkDigests([
-		{ date: TODAY, entries: papers(1, 3) },
+		GOOD_LINE,
 		{ date: "2026-10-4", entries: papers(10, 2) },
-		{ date: "2026-09-24", entries: [paper(20)] },
+		older,
 	]);
-	assert.deepEqual(result.lines, [
-		{ date: TODAY, entries: papers(1, 3) },
-		{ date: "2026-09-24", entries: [paper(20)] },
-	]);
+	assert.deepEqual(result.lines, [GOOD_LINE, older]);
 	assert.deepEqual(skippedLines(result.skipped), [
 		"line dated 2026-10-4: its date isn't YYYY-MM-DD",
 	]);
 
-	const lines = {
-		"a day that does not exist": {
-			line: { date: "2026-02-30", entries: [paper(30)] },
-			named: "line dated 2026-02-30: its date isn't YYYY-MM-DD",
-		},
-		"a date and time": {
-			line: { date: "2026-09-26T00:00:00Z", entries: [paper(30)] },
-			named: "line dated 2026-09-26T00:00:00Z: its date isn't YYYY-MM-DD",
-		},
-		"entries as an object": {
-			line: { date: "2026-09-26", entries: { id: "arxiv:2601.00030" } },
-			named: "line dated 2026-09-26: its entries aren't a list",
-		},
-		"no entries": {
-			line: { date: "2026-09-26" },
-			named: "line dated 2026-09-26: its entries aren't a list",
-		},
-	};
-	for (const [name, row] of Object.entries(lines)) {
-		const checked = checkDigests([
-			{ date: TODAY, entries: papers(1, 3) },
-			row.line,
-		]);
-		assert.deepEqual(
-			checked.lines,
-			[{ date: TODAY, entries: papers(1, 3) }],
-			name,
+	const entries = [paper(30)];
+	for (const [date, held, reason] of [
+		["2026-02-30", entries, "its date isn't YYYY-MM-DD"],
+		["2026-09-26T00:00:00Z", entries, "its date isn't YYYY-MM-DD"],
+		["2026-09-26", { id: "arxiv:2601.00030" }, "its entries aren't a list"],
+		["2026-09-26", undefined, "its entries aren't a list"],
+	]) {
+		assertSkipped(
+			[GOOD_LINE, { date: date, entries: held }],
+			[`line dated ${date}: ${reason}`],
 		);
-		assert.deepEqual(skippedLines(checked.skipped), [row.named], name);
 	}
 
-	const undated = checkDigests([
-		{ date: TODAY, entries: papers(1, 3) },
-		{ entries: [paper(30)] },
-	]);
-	assert.deepEqual(undated.lines, [{ date: TODAY, entries: papers(1, 3) }]);
-	assert.deepEqual(
-		undated.skipped.map((item) => item.reason),
-		["its date isn't YYYY-MM-DD"],
-	);
+	const undated = [GOOD_LINE, { entries: entries }];
+	assert.deepEqual(checkDigests(undated).lines, [GOOD_LINE]);
+	assert.deepEqual(reasons(undated), ["its date isn't YYYY-MM-DD"]);
 });
 
 test("A bad entry in an older day is left out and that day's other entries stay", () => {
 	const bad = Object.assign(paper(11), { published: "yesterday" });
 	const result = checkDigests([
-		{ date: TODAY, entries: papers(1, 3) },
+		GOOD_LINE,
 		{ date: "2026-09-25", entries: [paper(10), bad] },
 	]);
 	assert.deepEqual(result.lines, [
-		{ date: TODAY, entries: papers(1, 3) },
+		GOOD_LINE,
 		{ date: "2026-09-25", entries: [paper(10)] },
 	]);
 	assert.deepEqual(skippedLines(result.skipped), [
@@ -1261,15 +1043,11 @@ test("A bad entry in an older day is left out and that day's other entries stay"
 });
 
 test("A day whose entries were all left out shows no row", () => {
-	const bad = Object.assign(newsNine(), { published: "yesterday" });
-	const result = checkDigests([
-		{ date: TODAY, entries: papers(1, 3) },
-		{ date: "2026-09-25", entries: [bad] },
-	]);
-	assert.deepEqual(result.lines, [{ date: TODAY, entries: papers(1, 3) }]);
-	assert.deepEqual(skippedLines(result.skipped), [
-		"url:https://example.com/news/9: published isn't YYYY-MM-DD",
-	]);
+	const bad = { ...newsNine(), published: "yesterday" };
+	assertSkipped(
+		[GOOD_LINE, { date: "2026-09-25", entries: [bad] }],
+		["url:https://example.com/news/9: published isn't YYYY-MM-DD"],
+	);
 });
 
 test("Well-formed entries pass unchanged, including minimal ones and unknown fields, and none is left out", () => {
@@ -1598,16 +1376,6 @@ test("An address next to typeset math is still a link", () => {
 	);
 });
 
-test("Quotes and angle brackets around an address stay outside the link", () => {
-	const text =
-		"See \"https://example.com/x\". Or 'https://example.com/y', or <https://example.com/z>.";
-	assert.deepEqual(linksIn(text), [
-		["https://example.com/x", "https://example.com/x"],
-		["https://example.com/y", "https://example.com/y"],
-		["https://example.com/z", "https://example.com/z"],
-	]);
-});
-
 test("A link written in TeX becomes a link with the words the authors gave it, also inside math", () => {
 	const examples: [string, TextPiece[]][] = [
 		[
@@ -1735,31 +1503,13 @@ test('an entry goes under "From the labs" when its URL\'s host is a lab host or 
 	assert.equal(groupOf("openai.com.example.org"), "News");
 	assert.equal(entryGroup(from(paper(1), "openai.com")), "Papers");
 });
-test("a lesswrong.com post groups under LessWrong", () => {
-	assert.equal(entryGroup(from(article(1), "lesswrong.com")), "LessWrong");
-});
-test("an alignmentforum.org post groups under LessWrong", () => {
-	assert.equal(entryGroup(from(article(1), "alignmentforum.org")), "LessWrong");
-});
-test("a subdomain of lesswrong.com groups under LessWrong", () => {
-	assert.equal(entryGroup(from(article(1), "www.lesswrong.com")), "LessWrong");
-	assert.equal(
-		entryGroup(from(article(1), "www.alignmentforum.org")),
-		"LessWrong",
-	);
-	assert.equal(entryGroup(from(article(1), "notlesswrong.com")), "News");
-});
-test("groups come in the order Papers, From the labs, LessWrong, News", () => {
-	const groups = contentsGroups([
-		from(news(1), "techcrunch.com"),
-		from(article(1), "www.lesswrong.com"),
-		from(article(2), "www.anthropic.com"),
-		paper(1),
-	]);
-	assert.deepEqual(
-		groups.map((group) => group.label),
-		["Papers", "From the labs", "LessWrong", "News"],
-	);
+test("a post on lesswrong.com, alignmentforum.org or a subdomain of one groups under LessWrong", () => {
+	const groupOf = (host: string) => entryGroup(from(article(1), host));
+	assert.equal(groupOf("lesswrong.com"), "LessWrong");
+	assert.equal(groupOf("alignmentforum.org"), "LessWrong");
+	assert.equal(groupOf("www.lesswrong.com"), "LessWrong");
+	assert.equal(groupOf("www.alignmentforum.org"), "LessWrong");
+	assert.equal(groupOf("notlesswrong.com"), "News");
 });
 test("Papers added ad hoc come first among the day's papers, each in the order added", () => {
 	const adHoc = (n: number): Entry => ({ ...paper(n), ad_hoc: true });

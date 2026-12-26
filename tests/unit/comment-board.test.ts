@@ -50,39 +50,6 @@ class StillObserver {
 	disconnect() {}
 }
 
-function wideBoard(
-	resizeObserver: new (callback: () => void) => StillObserver = StillObserver,
-): {
-	view: CommentView;
-	drawAgain: () => void;
-} {
-	vi.stubGlobal("matchMedia", (query: string) => ({
-		matches: query === "(min-width: 1386px)",
-		media: query,
-		addEventListener: () => {},
-		removeEventListener: () => {},
-	}));
-	vi.stubGlobal("ResizeObserver", resizeObserver);
-	const board = createCommentBoard(
-		structuredClone(SAVED),
-		createSender(),
-		() => {},
-		async () => true,
-	);
-	const article = document.createElement("article");
-	const title = document.createElement("h3");
-	article.append(title);
-	document.body.append(article);
-	const view = board.entryView(
-		{ id: ENTRY_ID, type: "paper", title: "A paper" },
-		{ title: title, abstract: null },
-	);
-	board.attach(view, article);
-	const drawAgain = () => board.drawIn(document.body);
-	drawAgain();
-	return { view, drawAgain };
-}
-
 function reply(view: CommentView): { text: Element; fold: HTMLButtonElement } {
 	const comments = view.column.querySelectorAll(".comment");
 	const last = comments[comments.length - 1];
@@ -100,7 +67,7 @@ afterEach(() => {
 });
 
 test("a saved reply from Claude shows as plain text first, then as formatted Markdown once the Markdown renderer loads", async () => {
-	const { view } = wideBoard();
+	const { view } = openPage({ saved: SAVED });
 	expect(reply(view).text.querySelector("strong")).toBeNull();
 	await vi.waitFor(() => {
 		expect(reply(view).text.querySelector("strong")).not.toBeNull();
@@ -108,13 +75,13 @@ test("a saved reply from Claude shows as plain text first, then as formatted Mar
 });
 
 test("a reply from Claude that the reader expanded with Show more stays expanded when the comments are drawn again", async () => {
-	const { view, drawAgain } = wideBoard();
+	const { view, board } = openPage({ saved: SAVED });
 	await vi.waitFor(() => {
 		expect(reply(view).text.querySelector("strong")).not.toBeNull();
 	});
 	expect(reply(view).fold.getAttribute("aria-expanded")).toBe("false");
 	reply(view).fold.click();
-	drawAgain();
+	board.drawIn(document.body);
 	const drawn = reply(view);
 	expect(drawn.fold.getAttribute("aria-expanded")).toBe("true");
 	expect(drawn.text.classList.contains("comment__text--folded")).toBe(false);
@@ -129,6 +96,7 @@ const ABSTRACT =
 type Posted = { url: string; headers: unknown; body: unknown };
 type Page = {
 	board: CommentBoard;
+	view: CommentView;
 	views: CommentView[];
 	articles: HTMLElement[];
 	posted: Posted[];
@@ -166,6 +134,14 @@ const highlightOn = (id: string, passage: string, occurrence = 1): Thread => ({
 	...passageThread(id, passage, occurrence),
 	highlight: true,
 });
+const HIGHLIGHTED = {
+	[ENTRY_ID]: [highlightOn("h1", "steering vectors fail")],
+};
+const COMMENTED = {
+	[ENTRY_ID]: [
+		passageThread("t1", "steering vectors fail", 1, comment("c1", "A")),
+	],
+};
 
 function openPage(
 	options: {
@@ -174,6 +150,7 @@ function openPage(
 		ids?: string[];
 		day?: HTMLDetailsElement;
 		readAgain?: () => Promise<boolean>;
+		resizeObserver?: new (callback: () => void) => StillObserver;
 	} = {},
 ): Page {
 	let screen: Screen = options.screen || "wide";
@@ -195,7 +172,7 @@ function openPage(
 		},
 		removeEventListener: () => {},
 	}));
-	vi.stubGlobal("ResizeObserver", StillObserver);
+	vi.stubGlobal("ResizeObserver", options.resizeObserver ?? StillObserver);
 	vi.stubGlobal("visualViewport", null);
 	Object.defineProperty(document, "fonts", {
 		value: { ready: Promise.resolve() },
@@ -246,6 +223,7 @@ function openPage(
 	board.start();
 	return {
 		board,
+		view: views[0] as CommentView,
 		views,
 		articles,
 		posted,
@@ -260,7 +238,10 @@ function openPage(
 	};
 }
 
-function box(page: Page, view: CommentView): HTMLTextAreaElement {
+function box(
+	page: Pick<Page, "board">,
+	view: CommentView,
+): HTMLTextAreaElement {
 	const found =
 		view.column.querySelector("textarea") ||
 		page.board.sheet.querySelector("textarea");
@@ -271,8 +252,8 @@ function type(textarea: HTMLTextAreaElement, text: string) {
 	textarea.value = text;
 	textarea.dispatchEvent(new Event("input"));
 }
-function press(scope: Element, name: string): HTMLButtonElement {
-	const found = Array.from(scope.querySelectorAll("button")).find(
+function press(scope: Element | null, name: string): HTMLButtonElement {
+	const found = Array.from(scope?.querySelectorAll("button") ?? []).find(
 		(button) => button.textContent?.trim() === name,
 	);
 	if (found === undefined) throw new Error(`no "${name}" button`);
@@ -281,21 +262,25 @@ function press(scope: Element, name: string): HTMLButtonElement {
 }
 const saveBox = (textarea: HTMLTextAreaElement) =>
 	textarea.form?.requestSubmit();
+function write(page: Pick<Page, "board">, view: CommentView, text: string) {
+	type(box(page, view), text);
+	saveBox(box(page, view));
+}
 const cardTexts = (view: CommentView) =>
 	Array.from(
 		view.column.querySelectorAll(".comment__text"),
 		(node) => node.textContent,
 	);
-const changes = (page: Page) =>
+const changes = (page: Pick<Page, "posted">) =>
 	page.posted.map((one) => one.body as Record<string, unknown>);
 
 function select(
-	article: HTMLElement,
+	article: HTMLElement | null,
 	field: "title" | "abstract",
 	words: string,
 	nth = 1,
 ) {
-	const element = article.querySelector(
+	const element = article?.querySelector(
 		field === "title" ? ".entry__title" : ".entry__abstract",
 	);
 	const text = element?.firstChild;
@@ -314,6 +299,8 @@ function select(
 }
 const floatButtons = () =>
 	document.querySelector<HTMLElement>(".selection-float");
+const highlightMenu = () =>
+	document.querySelector(".highlight-menu") as HTMLElement;
 
 beforeEach(() => {
 	HTMLDialogElement.prototype.showModal = function () {
@@ -331,11 +318,9 @@ beforeEach(() => {
 
 describe("writing a comment", () => {
 	test("a comment on the whole entry shows as a card and is posted under the entry's id, without an author", async () => {
-		const page = openPage();
-		const view = page.views[0] as CommentView;
+		const { view, ...page } = openPage();
 		view.addButton.click();
-		type(box(page, view), "Worth a reading group slot");
-		saveBox(box(page, view));
+		write(page, view, "Worth a reading group slot");
 
 		expect(cardTexts(view)).toEqual(["Worth a reading group slot"]);
 		expect(view.article?.querySelector("mark")).toBeNull();
@@ -365,7 +350,7 @@ describe("writing a comment", () => {
 			...comment("c2", "An answer"),
 			author: "claude" as const,
 		};
-		const page = openPage({
+		const { view, ...page } = openPage({
 			saved: {
 				[ENTRY_ID]: [
 					{
@@ -375,10 +360,8 @@ describe("writing a comment", () => {
 				],
 			},
 		});
-		const view = page.views[0] as CommentView;
 		press(view.column, "Reply");
-		type(box(page, view), "Thanks");
-		saveBox(box(page, view));
+		write(page, view, "Thanks");
 		await vi.waitFor(() => expect(page.posted).toHaveLength(1));
 		const saved = changes(page)[0]?.save as Record<string, unknown>[];
 		expect(saved.map((one) => one.text)).toEqual(["Thanks"]);
@@ -386,8 +369,7 @@ describe("writing a comment", () => {
 	});
 
 	test("an empty or blank comment can't be saved", () => {
-		const page = openPage();
-		const view = page.views[0] as CommentView;
+		const { view, ...page } = openPage();
 		view.addButton.click();
 		const textarea = box(page, view);
 		const save = view.column.querySelector<HTMLButtonElement>(
@@ -404,8 +386,7 @@ describe("writing a comment", () => {
 	});
 
 	test("Cancel leaves no comment and posts nothing", () => {
-		const page = openPage();
-		const view = page.views[0] as CommentView;
+		const { view, ...page } = openPage();
 		view.addButton.click();
 		type(box(page, view), "draft");
 		press(view.column, "Cancel");
@@ -414,33 +395,8 @@ describe("writing a comment", () => {
 		expect(page.posted).toHaveLength(0);
 	});
 
-	test.each([
-		["Meta+Enter saves", { metaKey: true }, true],
-		["Control+Enter saves", { ctrlKey: true }, true],
-		["Shift+Enter only adds a line", { shiftKey: true }, false],
-	])("in a comment box, %s", async (_name, modifiers, saves) => {
-		const page = openPage();
-		const view = page.views[0] as CommentView;
-		view.addButton.click();
-		const textarea = box(page, view);
-		type(textarea, "Worth a reading group slot");
-		textarea.dispatchEvent(
-			new KeyboardEvent("keydown", {
-				key: "Enter",
-				bubbles: true,
-				cancelable: true,
-				...modifiers,
-			}),
-		);
-		if (saves) await vi.waitFor(() => expect(page.posted).toHaveLength(1));
-		expect(cardTexts(view)).toEqual(
-			saves ? ["Worth a reading group slot"] : [],
-		);
-	});
-
 	test("Escape in a comment box cancels the comment and does not also close the side panel", () => {
-		const page = openPage({ screen: "narrow" });
-		const view = page.views[0] as CommentView;
+		const { view, ...page } = openPage({ screen: "narrow" });
 		view.addButton.click();
 		const textarea = box(page, view);
 		type(textarea, "draft");
@@ -459,8 +415,7 @@ describe("writing a comment", () => {
 	});
 
 	test("cancelling the only draft in an empty comment panel closes the panel", () => {
-		const page = openPage({ screen: "narrow" });
-		const view = page.views[0] as CommentView;
+		const { view, ...page } = openPage({ screen: "narrow" });
 		view.addButton.click();
 		expect(page.board.sheet.hasAttribute("open")).toBe(true);
 		press(page.board.sheet, "Cancel");
@@ -468,11 +423,10 @@ describe("writing a comment", () => {
 	});
 
 	test("cancelling a draft in a panel with other comments keeps the panel open", () => {
-		const page = openPage({
+		const { view, ...page } = openPage({
 			screen: "narrow",
 			saved: { [ENTRY_ID]: [wholeThread("t1", comment("c1", "Kept"))] },
 		});
-		const view = page.views[0] as CommentView;
 		view.addButton.click();
 		press(page.board.sheet, "Cancel");
 		expect(page.board.sheet.hasAttribute("open")).toBe(true);
@@ -483,9 +437,7 @@ describe("writing a comment", () => {
 		const page = openPage({
 			saved: { [ENTRY_ID]: [wholeThread("t1", comment("c1", text))] },
 		});
-		const shown = (page.views[0] as CommentView).column.querySelector(
-			".comment__text",
-		);
+		const shown = page.view.column.querySelector(".comment__text");
 		expect(shown?.textContent).toBe(text);
 		expect(shown?.querySelector("b")).toBeNull();
 		const links = shown?.querySelectorAll("a") || [];
@@ -497,9 +449,8 @@ describe("writing a comment", () => {
 
 describe("a comment on a passage", () => {
 	test("selecting words in an abstract offers Highlight and Comment, and a comment posts and marks that occurrence of the words", async () => {
-		const page = openPage();
-		const view = page.views[0] as CommentView;
-		select(page.articles[0] as HTMLElement, "abstract", "the model", 2);
+		const { view, ...page } = openPage();
+		select(view.article, "abstract", "the model", 2);
 		const buttons = floatButtons();
 		expect(buttons?.hidden).toBe(false);
 		expect(
@@ -512,8 +463,7 @@ describe("a comment on a passage", () => {
 		press(buttons as HTMLElement, "Comment");
 		expect(buttons?.hidden).toBe(true);
 		expect(document.getSelection()?.isCollapsed).toBe(true);
-		type(box(page, view), "Which model?");
-		saveBox(box(page, view));
+		write(page, view, "Which model?");
 		await vi.waitFor(() => expect(page.posted).toHaveLength(1));
 		expect(changes(page)[0]?.thread).toMatchObject({
 			field: "abstract",
@@ -530,12 +480,10 @@ describe("a comment on a passage", () => {
 	});
 
 	test("a comment on words selected in a title is posted as a passage of the title", async () => {
-		const page = openPage();
-		select(page.articles[0] as HTMLElement, "title", "probes");
-		press(floatButtons() as HTMLElement, "Comment");
-		const view = page.views[0] as CommentView;
-		type(box(page, view), "why");
-		saveBox(box(page, view));
+		const { view, ...page } = openPage();
+		select(view.article, "title", "probes");
+		press(floatButtons(), "Comment");
+		write(page, view, "why");
 		await vi.waitFor(() => expect(page.posted).toHaveLength(1));
 		expect(changes(page)[0]?.thread).toMatchObject({
 			field: "title",
@@ -546,7 +494,7 @@ describe("a comment on a passage", () => {
 
 	test("Highlight and Comment go away when the selection is cleared", () => {
 		const page = openPage();
-		select(page.articles[0] as HTMLElement, "abstract", "the model");
+		select(page.view.article, "abstract", "the model");
 		expect(floatButtons()?.hidden).toBe(false);
 		document.getSelection()?.removeAllRanges();
 		document.dispatchEvent(new Event("selectionchange"));
@@ -554,10 +502,9 @@ describe("a comment on a passage", () => {
 	});
 
 	test("Cancel after a passage comment leaves no highlight behind", () => {
-		const page = openPage();
-		const view = page.views[0] as CommentView;
-		select(page.articles[0] as HTMLElement, "abstract", "the model");
-		press(floatButtons() as HTMLElement, "Comment");
+		const { view, ...page } = openPage();
+		select(view.article, "abstract", "the model");
+		press(floatButtons(), "Comment");
 		expect(
 			view.article?.querySelector('mark[data-thread="new"]'),
 		).not.toBeNull();
@@ -568,14 +515,13 @@ describe("a comment on a passage", () => {
 	});
 
 	test("a comment whose passage is no longer in the text shows 'Passage not found' and the quote, and nothing is highlighted", () => {
-		const page = openPage({
+		const { view } = openPage({
 			saved: {
 				[ENTRY_ID]: [
 					passageThread("t1", "words that are gone", 1, comment("c1", "A")),
 				],
 			},
 		});
-		const view = page.views[0] as CommentView;
 		expect(view.article?.querySelector("mark")).toBeNull();
 		const card = view.column.querySelector(".comment-thread");
 		expect(card?.querySelector(".comment-thread__missing")?.textContent).toBe(
@@ -593,11 +539,9 @@ describe("replies, edits and deletes", () => {
 	});
 
 	test("a reply shows under its thread, and only the reply is posted, with the thread's id", async () => {
-		const page = openPage({ saved: saved() });
-		const view = page.views[0] as CommentView;
+		const { view, ...page } = openPage({ saved: saved() });
 		press(view.column, "Reply");
-		type(box(page, view), "Table 4 too");
-		saveBox(box(page, view));
+		write(page, view, "Table 4 too");
 		expect(cardTexts(view)).toEqual(["Contradicts Table 3", "Table 4 too"]);
 		await vi.waitFor(() => expect(page.posted).toHaveLength(1));
 		const body = changes(page)[0] as Record<string, unknown>;
@@ -608,12 +552,10 @@ describe("replies, edits and deletes", () => {
 	});
 
 	test("an edit keeps the created time, sets an edited time and marks the card edited", async () => {
-		const page = openPage({ saved: saved() });
-		const view = page.views[0] as CommentView;
+		const { view, ...page } = openPage({ saved: saved() });
 		press(view.column, "Edit");
 		expect(box(page, view).value).toBe("Contradicts Table 3");
-		type(box(page, view), "Contradicts Table 4");
-		saveBox(box(page, view));
+		write(page, view, "Contradicts Table 4");
 		expect(cardTexts(view)).toEqual(["Contradicts Table 4"]);
 		expect(view.column.querySelector(".comment__meta")?.textContent).toMatch(
 			/· edited$/,
@@ -634,13 +576,11 @@ describe("replies, edits and deletes", () => {
 			...comment("c1", "Contradicts Table 3"),
 			author: "owner" as const,
 		};
-		const page = openPage({
+		const { view, ...page } = openPage({
 			saved: { [ENTRY_ID]: [{ ...wholeThread("t1"), comments: [stored] }] },
 		});
-		const view = page.views[0] as CommentView;
 		press(view.column, "Edit");
-		type(box(page, view), "Contradicts Table 4");
-		saveBox(box(page, view));
+		write(page, view, "Contradicts Table 4");
 		await vi.waitFor(() => expect(page.posted).toHaveLength(1));
 		const body = changes(page)[0] as Record<string, unknown>;
 		const sent = (body.save as Record<string, unknown>[])[0];
@@ -649,8 +589,7 @@ describe("replies, edits and deletes", () => {
 	});
 
 	test("cancelling an edit keeps the old text and posts nothing", () => {
-		const page = openPage({ saved: saved() });
-		const view = page.views[0] as CommentView;
+		const { view, ...page } = openPage({ saved: saved() });
 		press(view.column, "Edit");
 		type(box(page, view), "Contradicts Table 4");
 		press(view.column, "Cancel");
@@ -662,8 +601,7 @@ describe("replies, edits and deletes", () => {
 	});
 
 	test("deleting asks first, and declining keeps the comment and posts nothing", () => {
-		const page = openPage({ saved: saved() });
-		const view = page.views[0] as CommentView;
+		const { view, ...page } = openPage({ saved: saved() });
 		vi.mocked(window.confirm).mockReturnValue(false);
 		press(view.column, "Delete");
 		expect(window.confirm).toHaveBeenCalledWith("Delete this comment?");
@@ -678,8 +616,7 @@ describe("replies, edits and deletes", () => {
 			comment("c2", "B"),
 			comment("c3", "C"),
 		);
-		const page = openPage({ saved: { [ENTRY_ID]: [thread] } });
-		const view = page.views[0] as CommentView;
+		const { view, ...page } = openPage({ saved: { [ENTRY_ID]: [thread] } });
 		const second = view.column.querySelectorAll(".comment")[1] as HTMLElement;
 		press(second, "Delete");
 		expect(window.confirm).toHaveBeenLastCalledWith("Delete this reply?");
@@ -697,8 +634,7 @@ describe("replies, edits and deletes", () => {
 	});
 
 	test("a delete the site refuses puts the comment back and says so under it", async () => {
-		const page = openPage({ saved: saved() });
-		const view = page.views[0] as CommentView;
+		const { view, ...page } = openPage({ saved: saved() });
 		page.answerWith(500);
 		press(view.column, "Delete");
 		expect(view.column.querySelector(".comment-thread")).toBeNull();
@@ -711,12 +647,10 @@ describe("replies, edits and deletes", () => {
 	});
 
 	test("a comment the site refuses stays with a 'Not saved' warning, and is sent again with the next save in its thread", async () => {
-		const page = openPage({ saved: saved() });
-		const view = page.views[0] as CommentView;
+		const { view, ...page } = openPage({ saved: saved() });
 		page.answerWith(500);
 		press(view.column, "Reply");
-		type(box(page, view), "my reply");
-		saveBox(box(page, view));
+		write(page, view, "my reply");
 		await vi.waitFor(() =>
 			expect(
 				view.column.querySelector(".comment__warning")?.textContent,
@@ -726,8 +660,7 @@ describe("replies, edits and deletes", () => {
 
 		page.answerWith(200);
 		press(view.column, "Reply");
-		type(box(page, view), "second reply");
-		saveBox(box(page, view));
+		write(page, view, "second reply");
 		await vi.waitFor(() => expect(page.posted).toHaveLength(2));
 		const second = (changes(page)[1] as Record<string, unknown>).save as {
 			text: string;
@@ -811,10 +744,9 @@ describe("an answer the page isn't streaming", () => {
 	const wait = () => vi.advanceTimersByTimeAsync(3000);
 
 	function ask(page: Page) {
-		const view = page.views[0] as CommentView;
+		const view = page.view;
 		press(view.column, "Reply");
-		type(box(page, view), question.text);
-		saveBox(box(page, view));
+		write(page, view, question.text);
 	}
 
 	beforeEach(() => {
@@ -916,13 +848,12 @@ describe("a comment being written is not lost", () => {
 	});
 
 	test("starting a different comment on the same entry asks before dropping the text, and declining keeps it", () => {
-		const page = openPage();
-		const view = page.views[0] as CommentView;
+		const { view, ...page } = openPage();
 		view.addButton.click();
 		type(box(page, view), "half-written thought");
 		vi.mocked(window.confirm).mockReturnValue(false);
-		select(page.articles[0] as HTMLElement, "abstract", "the model");
-		press(floatButtons() as HTMLElement, "Comment");
+		select(view.article, "abstract", "the model");
+		press(floatButtons(), "Comment");
 		expect(window.confirm).toHaveBeenCalledWith(
 			"Discard the comment you started?",
 		);
@@ -930,8 +861,8 @@ describe("a comment being written is not lost", () => {
 		expect(view.draft).toMatchObject({ kind: "new", passage: null });
 
 		vi.mocked(window.confirm).mockReturnValue(true);
-		select(page.articles[0] as HTMLElement, "abstract", "the model");
-		press(floatButtons() as HTMLElement, "Comment");
+		select(view.article, "abstract", "the model");
+		press(floatButtons(), "Comment");
 		expect(view.draft).toMatchObject({
 			kind: "new",
 			passage: "the model",
@@ -940,8 +871,7 @@ describe("a comment being written is not lost", () => {
 	});
 
 	test("a comment being written moves between the column and the side panel when the window crosses 1386 pixels wide", () => {
-		const page = openPage();
-		const view = page.views[0] as CommentView;
+		const { view, ...page } = openPage();
 		view.addButton.click();
 		type(box(page, view), "half-written thought");
 		page.moveTo("narrow");
@@ -957,10 +887,9 @@ describe("a comment being written is not lost", () => {
 	});
 
 	test("a reply to a thread another device deleted keeps its text as a comment on the entry", () => {
-		const page = openPage({
+		const { view, ...page } = openPage({
 			saved: { [ENTRY_ID]: [wholeThread("t1", comment("c1", "A"))] },
 		});
-		const view = page.views[0] as CommentView;
 		press(view.column, "Reply");
 		type(box(page, view), "my reply");
 		page.board.replace({});
@@ -974,8 +903,7 @@ describe("a comment being written is not lost", () => {
 	});
 
 	test("a comment another device added shows when the site's state is read again, and the box keeps its text", () => {
-		const page = openPage();
-		const view = page.views[0] as CommentView;
+		const { view, ...page } = openPage();
 		view.addButton.click();
 		type(box(page, view), "half-written thought");
 		page.board.replace({
@@ -986,12 +914,10 @@ describe("a comment being written is not lost", () => {
 	});
 
 	test("reading the site's state again keeps a comment the site never got", async () => {
-		const page = openPage();
-		const view = page.views[0] as CommentView;
+		const { view, ...page } = openPage();
 		page.answerWith(500);
 		view.addButton.click();
-		type(box(page, view), "Worth a reading group slot");
-		saveBox(box(page, view));
+		write(page, view, "Worth a reading group slot");
 		await vi.waitFor(() =>
 			expect(view.column.querySelector(".comment__warning")).not.toBeNull(),
 		);
@@ -1008,7 +934,7 @@ describe("a comment being written is not lost", () => {
 				[OTHER_ID]: [wholeThread("t2", comment("c2", "Fine"))],
 			}),
 		});
-		expect(cardTexts(page.views[0] as CommentView)).toEqual([]);
+		expect(cardTexts(page.view)).toEqual([]);
 		expect(cardTexts(page.views[1] as CommentView)).toEqual(["Fine"]);
 		expect(warn).toHaveBeenCalled();
 	});
@@ -1028,10 +954,9 @@ describe("highlights", () => {
 		);
 
 	test("Highlight marks the selected passage, adds no card, and posts a thread flagged as a highlight", async () => {
-		const page = openPage();
-		const view = page.views[0] as CommentView;
-		select(page.articles[0] as HTMLElement, "abstract", "the model", 2);
-		press(floatButtons() as HTMLElement, "Highlight");
+		const { view, ...page } = openPage();
+		select(view.article, "abstract", "the model", 2);
+		press(floatButtons(), "Highlight");
 		expect(marks(view)).toEqual(["the model"]);
 		expect(view.column.children).toHaveLength(0);
 		await vi.waitFor(() => expect(page.posted).toHaveLength(1));
@@ -1045,25 +970,19 @@ describe("highlights", () => {
 	});
 
 	test("a highlight the site refuses is taken off again, and the page says why", async () => {
-		const page = openPage();
-		const view = page.views[0] as CommentView;
+		const { view, ...page } = openPage();
 		page.answerWith(500);
-		select(page.articles[0] as HTMLElement, "abstract", "the model");
-		press(floatButtons() as HTMLElement, "Highlight");
+		select(view.article, "abstract", "the model");
+		press(floatButtons(), "Highlight");
 		expect(marks(view)).toEqual(["the model"]);
 		await vi.waitFor(() => expect(marks(view)).toEqual([]));
 		expect(page.notices).toEqual([`Not saved: ${UNREACHABLE}`]);
 	});
 
 	test("a click on a highlight offers Comment and Remove highlight, and Remove takes it away without asking", async () => {
-		const page = openPage({
-			saved: { [ENTRY_ID]: [highlightOn("h1", "steering vectors fail")] },
-		});
-		const view = page.views[0] as CommentView;
+		const { view, ...page } = openPage({ saved: HIGHLIGHTED });
 		markIn(view).click();
-		const menu = document.querySelector<HTMLElement>(
-			".highlight-menu",
-		) as HTMLElement;
+		const menu = highlightMenu();
 		expect(menu.hidden).toBe(false);
 		expect(
 			Array.from(
@@ -1083,16 +1002,10 @@ describe("highlights", () => {
 	});
 
 	test("a highlight the site would not remove comes back at its place, and the page says why", async () => {
-		const page = openPage({
-			saved: { [ENTRY_ID]: [highlightOn("h1", "steering vectors fail")] },
-		});
-		const view = page.views[0] as CommentView;
+		const { view, ...page } = openPage({ saved: HIGHLIGHTED });
 		page.answerWith(500);
 		markIn(view).click();
-		press(
-			document.querySelector(".highlight-menu") as HTMLElement,
-			"Remove highlight",
-		);
+		press(highlightMenu(), "Remove highlight");
 		expect(marks(view)).toEqual([]);
 		await vi.waitFor(() =>
 			expect(marks(view)).toEqual(["steering vectors fail"]),
@@ -1101,14 +1014,10 @@ describe("highlights", () => {
 	});
 
 	test("Comment on a highlight makes a thread on the same passage, and deleting that comment leaves the highlight", async () => {
-		const page = openPage({
-			saved: { [ENTRY_ID]: [highlightOn("h1", "steering vectors fail")] },
-		});
-		const view = page.views[0] as CommentView;
+		const { view, ...page } = openPage({ saved: HIGHLIGHTED });
 		markIn(view).click();
-		press(document.querySelector(".highlight-menu") as HTMLElement, "Comment");
-		type(box(page, view), "Contradicts Table 3");
-		saveBox(box(page, view));
+		press(highlightMenu(), "Comment");
+		write(page, view, "Contradicts Table 3");
 		expect(cardTexts(view)).toEqual(["Contradicts Table 3"]);
 		expect(marks(view)).toEqual(["steering vectors fail"]);
 		await vi.waitFor(() => expect(page.posted).toHaveLength(1));
@@ -1120,12 +1029,9 @@ describe("highlights", () => {
 	});
 
 	test("cancelling a comment on a highlight keeps the highlight and shows no card", () => {
-		const page = openPage({
-			saved: { [ENTRY_ID]: [highlightOn("h1", "steering vectors fail")] },
-		});
-		const view = page.views[0] as CommentView;
+		const { view, ...page } = openPage({ saved: HIGHLIGHTED });
 		markIn(view).click();
-		press(document.querySelector(".highlight-menu") as HTMLElement, "Comment");
+		press(highlightMenu(), "Comment");
 		expect(view.column.querySelector(".comment-thread")).not.toBeNull();
 		type(box(page, view), "draft");
 		press(view.column, "Cancel");
@@ -1134,16 +1040,10 @@ describe("highlights", () => {
 	});
 
 	test("Escape closes the highlight menu and puts focus back on the highlight", () => {
-		const page = openPage({
-			saved: { [ENTRY_ID]: [highlightOn("h1", "steering vectors fail")] },
-		});
-		const mark = (page.views[0] as CommentView).article?.querySelector(
-			"mark",
-		) as HTMLElement;
+		const page = openPage({ saved: HIGHLIGHTED });
+		const mark = page.view.article?.querySelector("mark") as HTMLElement;
 		mark.click();
-		const menu = document.querySelector<HTMLElement>(
-			".highlight-menu",
-		) as HTMLElement;
+		const menu = highlightMenu();
 		menu.dispatchEvent(
 			new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
 		);
@@ -1152,19 +1052,14 @@ describe("highlights", () => {
 	});
 
 	test("Tab reaches a highlight, it has a name, and Enter opens its menu", () => {
-		const page = openPage({
-			saved: { [ENTRY_ID]: [highlightOn("h1", "steering vectors fail")] },
-		});
-		const view = page.views[0] as CommentView;
+		const { view } = openPage({ saved: HIGHLIGHTED });
 		const mark = markIn(view);
 		expect(mark.tabIndex).toBe(0);
 		expect(mark.getAttribute("role")).toBe("button");
 		expect(mark.getAttribute("aria-label")).toBe(
 			"Highlight: steering vectors fail",
 		);
-		const menu = document.querySelector<HTMLElement>(
-			".highlight-menu",
-		) as HTMLElement;
+		const menu = highlightMenu();
 		for (const key of ["Enter", " "]) {
 			mark.focus();
 			const down = new KeyboardEvent("keydown", {
@@ -1183,28 +1078,17 @@ describe("highlights", () => {
 	});
 
 	test("a commented passage is named as commented", () => {
-		const page = openPage({
-			saved: {
-				[ENTRY_ID]: [
-					passageThread("t1", "steering vectors fail", 1, comment("c1", "A")),
-				],
-			},
-		});
-		expect(
-			markIn(page.views[0] as CommentView).getAttribute("aria-label"),
-		).toBe("Commented: steering vectors fail");
+		const page = openPage({ saved: COMMENTED });
+		expect(markIn(page.view).getAttribute("aria-label")).toBe(
+			"Commented: steering vectors fail",
+		);
 	});
 
 	test("closing the panel a commented passage opened puts the focus back on it", () => {
-		const page = openPage({
+		const { view, ...page } = openPage({
 			screen: "narrow",
-			saved: {
-				[ENTRY_ID]: [
-					passageThread("t1", "steering vectors fail", 1, comment("c1", "A")),
-				],
-			},
+			saved: COMMENTED,
 		});
-		const view = page.views[0] as CommentView;
 		markIn(view).focus();
 		markIn(view).dispatchEvent(
 			new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
@@ -1215,54 +1099,36 @@ describe("highlights", () => {
 	});
 
 	test("after Remove highlight the focus stays on the entry's title", () => {
-		const page = openPage({
-			saved: { [ENTRY_ID]: [highlightOn("h1", "steering vectors fail")] },
-		});
-		const view = page.views[0] as CommentView;
+		const { view } = openPage({ saved: HIGHLIGHTED });
 		const link = document.createElement("a");
 		link.href = "https://example.org/paper";
 		view.article?.querySelector(".entry__title")?.append(link);
 		markIn(view).click();
-		press(
-			document.querySelector(".highlight-menu") as HTMLElement,
-			"Remove highlight",
-		);
+		press(highlightMenu(), "Remove highlight");
 		expect(document.activeElement).toBe(link);
 	});
 
 	test("a click outside the highlight menu closes it", () => {
-		const page = openPage({
-			saved: { [ENTRY_ID]: [highlightOn("h1", "steering vectors fail")] },
-		});
-		(page.views[0] as CommentView).article
+		const page = openPage({ saved: HIGHLIGHTED });
+		page.view.article
 			?.querySelector("mark")
 			?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-		const menu = document.querySelector<HTMLElement>(
-			".highlight-menu",
-		) as HTMLElement;
+		const menu = highlightMenu();
 		expect(menu.hidden).toBe(false);
 		document.body.click();
 		expect(menu.hidden).toBe(true);
 	});
 
 	test("a click on a comment's highlight puts focus on its card in the column, and opens the panel at it on a narrow window", () => {
-		const saved = {
-			[ENTRY_ID]: [
-				passageThread("t1", "steering vectors fail", 1, comment("c1", "A")),
-			],
-		};
+		const saved = COMMENTED;
 		const wide = openPage({ saved: saved });
-		(wide.views[0] as CommentView).article
-			?.querySelector<HTMLElement>("mark")
-			?.click();
+		wide.view.article?.querySelector<HTMLElement>("mark")?.click();
 		expect((document.activeElement as HTMLElement).dataset.thread).toBe("t1");
 		expect(wide.board.sheet.open).toBe(false);
 
 		document.body.replaceChildren();
 		const narrow = openPage({ saved: saved, screen: "narrow" });
-		(narrow.views[0] as CommentView).article
-			?.querySelector<HTMLElement>("mark")
-			?.click();
+		narrow.view.article?.querySelector<HTMLElement>("mark")?.click();
 		expect(narrow.board.sheet.open).toBe(true);
 		expect((document.activeElement as HTMLElement).dataset.thread).toBe("t1");
 	});
@@ -1270,10 +1136,10 @@ describe("highlights", () => {
 	test("on a narrow window a highlight's Comment opens the panel with a new comment box quoting the passage", () => {
 		const page = openPage({
 			screen: "narrow",
-			saved: { [ENTRY_ID]: [highlightOn("h1", "steering vectors fail")] },
+			saved: HIGHLIGHTED,
 		});
-		markIn(page.views[0] as CommentView).click();
-		press(document.querySelector(".highlight-menu") as HTMLElement, "Comment");
+		markIn(page.view).click();
+		press(highlightMenu(), "Comment");
 		expect(page.board.sheet.open).toBe(true);
 		expect(page.board.sheet.querySelector("blockquote")?.textContent).toBe(
 			"steering vectors fail",
@@ -1282,7 +1148,7 @@ describe("highlights", () => {
 	});
 
 	test("hovering or focusing a card darkens its own highlight only", () => {
-		const page = openPage({
+		const { view } = openPage({
 			saved: {
 				[ENTRY_ID]: [
 					passageThread("t1", "the model", 1, comment("c1", "A")),
@@ -1290,7 +1156,6 @@ describe("highlights", () => {
 				],
 			},
 		});
-		const view = page.views[0] as CommentView;
 		const active = () =>
 			Array.from(
 				view.article?.querySelectorAll("mark.comment-mark--active") || [],
@@ -1339,11 +1204,10 @@ describe("the side panel and the phone sheet", () => {
 	];
 
 	test("on a narrow window an entry shows a count of its comment threads instead of cards, and highlights are not counted", () => {
-		const page = openPage({
+		const { view } = openPage({
 			screen: "narrow",
 			saved: { [ENTRY_ID]: [...THREADS, highlightOn("h1", "the model")] },
 		});
-		const view = page.views[0] as CommentView;
 		expect(view.column.children).toHaveLength(0);
 		expect(view.countButton.hidden).toBe(false);
 		expect(view.countButton.textContent).toBe("2");
@@ -1354,9 +1218,7 @@ describe("the side panel and the phone sheet", () => {
 			saved: { [OTHER_ID]: [highlightOn("h1", "the model")] },
 			ids: [OTHER_ID],
 		});
-		expect((onlyHighlights.views[0] as CommentView).countButton.hidden).toBe(
-			true,
-		);
+		expect(onlyHighlights.view.countButton.hidden).toBe(true);
 	});
 
 	test("opening an entry's comments from a link opens the panel on a narrow window and leaves a wide one as it is", () => {
@@ -1379,8 +1241,10 @@ describe("the side panel and the phone sheet", () => {
 	});
 
 	test("the comment count opens the panel with whole-entry comments first, then passage comments under their quotes", () => {
-		const page = openPage({ screen: "narrow", saved: { [ENTRY_ID]: THREADS } });
-		const view = page.views[0] as CommentView;
+		const { view, ...page } = openPage({
+			screen: "narrow",
+			saved: { [ENTRY_ID]: THREADS },
+		});
 		view.countButton.click();
 		expect(page.board.sheet.open).toBe(true);
 		const cards = Array.from(
@@ -1394,28 +1258,22 @@ describe("the side panel and the phone sheet", () => {
 	});
 
 	test("on a narrow window, Comment opens an empty comment box in focus, and Comment on a selection quotes the selected passage", () => {
-		const page = openPage({ screen: "narrow" });
-		const view = page.views[0] as CommentView;
+		const { view, ...page } = openPage({ screen: "narrow" });
 		view.addButton.click();
 		expect(page.board.sheet.open).toBe(true);
 		expect(document.activeElement).toBe(box(page, view));
 		expect(box(page, view).value).toBe("");
 		press(page.board.sheet, "Cancel");
 
-		select(
-			page.articles[0] as HTMLElement,
-			"abstract",
-			"steering vectors fail",
-		);
-		press(floatButtons() as HTMLElement, "Comment");
+		select(view.article, "abstract", "steering vectors fail");
+		press(floatButtons(), "Comment");
 		expect(
 			page.board.sheet.querySelector(".comment-draft blockquote")?.textContent,
 		).toBe("steering vectors fail");
 	});
 
 	test("the panel's × closes it, and Comment opens the same box again with its text", () => {
-		const page = openPage({ screen: "narrow" });
-		const view = page.views[0] as CommentView;
+		const { view, ...page } = openPage({ screen: "narrow" });
 		view.addButton.click();
 		type(box(page, view), "half-written thought");
 		page.board.sheet
@@ -1429,8 +1287,7 @@ describe("the side panel and the phone sheet", () => {
 	});
 
 	test("closing the sheet the way a swipe down does keeps the comment being written", () => {
-		const page = openPage({ screen: "phone" });
-		const view = page.views[0] as CommentView;
+		const { view, ...page } = openPage({ screen: "phone" });
 		view.addButton.click();
 		type(box(page, view), "half-written thought");
 		page.board.dismissSheet();
@@ -1441,7 +1298,7 @@ describe("the side panel and the phone sheet", () => {
 	test("only a phone's panel is a sheet, and its comment box takes focus without scrolling the page", () => {
 		const focus = vi.spyOn(HTMLTextAreaElement.prototype, "focus");
 		const desktop = openPage({ screen: "narrow" });
-		(desktop.views[0] as CommentView).addButton.click();
+		desktop.view.addButton.click();
 		expect(desktop.board.sheet.classList.contains("comment-panel--sheet")).toBe(
 			false,
 		);
@@ -1449,7 +1306,7 @@ describe("the side panel and the phone sheet", () => {
 
 		document.body.replaceChildren();
 		const phone = openPage({ screen: "phone" });
-		(phone.views[0] as CommentView).addButton.click();
+		phone.view.addButton.click();
 		expect(phone.board.sheet.classList.contains("comment-panel--sheet")).toBe(
 			true,
 		);
@@ -1457,21 +1314,17 @@ describe("the side panel and the phone sheet", () => {
 	});
 
 	test("on a phone, saving a comment closes the sheet", async () => {
-		const page = openPage({ screen: "phone" });
-		const view = page.views[0] as CommentView;
+		const { view, ...page } = openPage({ screen: "phone" });
 		view.addButton.click();
-		type(box(page, view), "Worth a reading group slot");
-		saveBox(box(page, view));
+		write(page, view, "Worth a reading group slot");
 		expect(page.board.sheet.open).toBe(false);
 		await vi.waitFor(() => expect(page.posted).toHaveLength(1));
 	});
 
 	test("on a narrow desktop window, saving leaves the panel open on the thread", () => {
-		const page = openPage({ screen: "narrow" });
-		const view = page.views[0] as CommentView;
+		const { view, ...page } = openPage({ screen: "narrow" });
 		view.addButton.click();
-		type(box(page, view), "Worth a reading group slot");
-		saveBox(box(page, view));
+		write(page, view, "Worth a reading group slot");
 		expect(page.board.sheet.open).toBe(true);
 		expect(page.board.sheet.querySelector(".comment__text")?.textContent).toBe(
 			"Worth a reading group slot",
@@ -1483,7 +1336,7 @@ describe("the side panel and the phone sheet", () => {
 describe("the buttons beside a selection", () => {
 	test("with a mouse the buttons float just below the selection, and on a touch screen they sit in a bar", () => {
 		const mouse = openPage();
-		select(mouse.articles[0] as HTMLElement, "abstract", "the model");
+		select(mouse.view.article, "abstract", "the model");
 		expect(floatButtons()?.classList.contains("selection-float--bar")).toBe(
 			false,
 		);
@@ -1491,7 +1344,7 @@ describe("the buttons beside a selection", () => {
 
 		document.body.replaceChildren();
 		const touch = openPage({ screen: "phone" });
-		select(touch.articles[0] as HTMLElement, "abstract", "the model");
+		select(touch.view.article, "abstract", "the model");
 		expect(floatButtons()?.classList.contains("selection-float--bar")).toBe(
 			true,
 		);
@@ -1501,7 +1354,7 @@ describe("the buttons beside a selection", () => {
 
 	test("pressing a button does not clear the selection, with a mouse or a finger", () => {
 		const page = openPage({ screen: "phone" });
-		select(page.articles[0] as HTMLElement, "abstract", "the model");
+		select(page.view.article, "abstract", "the model");
 		const highlight = document.querySelector(".highlight-float") as HTMLElement;
 		const mouseDown = new MouseEvent("mousedown", {
 			bubbles: true,
@@ -1520,9 +1373,8 @@ describe("the buttons beside a selection", () => {
 	});
 
 	test("Highlight still takes the passage when the browser clears the selection between the touch and the click", async () => {
-		const page = openPage({ screen: "phone" });
-		const view = page.views[0] as CommentView;
-		select(page.articles[0] as HTMLElement, "abstract", "the model");
+		const { view, ...page } = openPage({ screen: "phone" });
+		select(view.article, "abstract", "the model");
 		const highlight = document.querySelector<HTMLElement>(
 			".highlight-float",
 		) as HTMLElement;
@@ -1548,7 +1400,7 @@ describe("the buttons beside a selection", () => {
 
 	test("after a cancelled touch on the bar, the bar goes away when the selection is cleared", () => {
 		const page = openPage({ screen: "phone" });
-		select(page.articles[0] as HTMLElement, "abstract", "the model");
+		select(page.view.article, "abstract", "the model");
 		const bar = floatButtons() as HTMLElement;
 		bar.dispatchEvent(
 			new PointerEvent("pointerdown", {
@@ -1597,21 +1449,24 @@ describe("the buttons beside a selection", () => {
 
 test("places the cards again when a card's height changes", async () => {
 	const resized: (() => void)[] = [];
-	const { view } = wideBoard(
-		class extends StillObserver {
+	const { view } = openPage({
+		saved: SAVED,
+		resizeObserver: class extends StillObserver {
 			constructor(callback: () => void) {
 				super();
 				resized.push(callback);
 			}
 		},
-	);
-	const card = () => view.column.querySelector<HTMLElement>(".comment-thread");
-	await vi.waitFor(() => expect(card()?.style.top).toBe("0px"));
-	const title = view.fields.title;
-	title.getBoundingClientRect = () => new DOMRect(0, 40, 100, 26);
+	});
+	const top = () =>
+		view.column.querySelector<HTMLElement>(".comment-thread")?.style.top;
+	await vi.waitFor(() => expect(top()).toBeTruthy());
+	expect(top()).not.toBe("40px");
+	view.fields.title.style.marginTop = "40px";
 	for (const callback of resized) callback();
-	expect(card()?.style.top).toBe("40px");
+	expect(top()).toBe("40px");
 });
+
 describe("cards beside their passage", () => {
 	const saved = {
 		[ENTRY_ID]: [passageThread("t1", "the model", 1, comment("c1", "Which?"))],
@@ -1674,8 +1529,7 @@ test("Show more shows on a comment that is cut off, and is hidden once the comme
 
 describe("folded threads", () => {
 	test("Reply sits on its own row at the end of a thread, under the latest comment", () => {
-		const page = openPage({ saved: structuredClone(ASKED) });
-		const view = page.views[0] as CommentView;
+		const { view } = openPage({ saved: ASKED });
 		const card = view.column.querySelector(".comment-thread") as HTMLElement;
 		const row = card.lastElementChild as HTMLElement;
 		expect(row.textContent).toBe("Reply");
@@ -1711,8 +1565,7 @@ describe("folded threads", () => {
 		scope.querySelector<HTMLButtonElement>('button[aria-label="Fold thread"]');
 
 	test("a folded thread shows its first comment, the count of the hidden replies and its latest reply", () => {
-		const page = openPage({ saved: structuredClone(ASKED) });
-		const view = page.views[0] as CommentView;
+		const { view } = openPage({ saved: ASKED });
 		expect(cardTexts(view)).toEqual(FOLDED);
 		const card = view.column.querySelector(".comment-thread") as HTMLElement;
 		expect(
@@ -1736,12 +1589,11 @@ describe("folded threads", () => {
 				],
 			},
 		});
-		expect(cardTexts(short.views[0] as CommentView)).toEqual(["A", "B", "C"]);
+		expect(cardTexts(short.view)).toEqual(["A", "B", "C"]);
 	});
 
 	test("every comment, the owner's too, shows 3 lines until Show more", () => {
-		const page = openPage({ saved: structuredClone(ASKED) });
-		const view = page.views[0] as CommentView;
+		const { view } = openPage({ saved: ASKED });
 		const texts = view.column.querySelectorAll(".comment__text");
 		expect(texts).toHaveLength(2);
 		for (const text of texts)
@@ -1756,8 +1608,7 @@ describe("folded threads", () => {
 	});
 
 	test("an open thread folds with an icon button named Fold thread", () => {
-		const page = openPage({ saved: structuredClone(ASKED) });
-		const view = page.views[0] as CommentView;
+		const { view } = openPage({ saved: ASKED });
 		expect(foldIcon(view.column)).toBeNull();
 		press(view.column, "2 more replies");
 		const fold = foldIcon(view.column);
@@ -1766,16 +1617,14 @@ describe("folded threads", () => {
 	});
 
 	test("a thread the reader opened stays open when the comments are drawn again", () => {
-		const page = openPage({ saved: structuredClone(ASKED) });
-		const view = page.views[0] as CommentView;
+		const { view, ...page } = openPage({ saved: ASKED });
 		press(view.column, "2 more replies");
 		page.board.drawIn(document.body);
 		expect(cardTexts(view)).toEqual(WHOLE);
 	});
 
 	test("a thread's fold button folds it until it is opened again", () => {
-		const page = openPage({ saved: structuredClone(ASKED) });
-		const view = page.views[0] as CommentView;
+		const { view, ...page } = openPage({ saved: ASKED });
 		press(view.column, "2 more replies");
 		foldIcon(view.column)?.click();
 		page.board.drawIn(document.body);
@@ -1783,11 +1632,9 @@ describe("folded threads", () => {
 	});
 
 	test("a thread the owner replies in opens", async () => {
-		const page = openPage();
-		const view = page.views[0] as CommentView;
+		const { view, ...page } = openPage();
 		view.addButton.click();
-		type(box(page, view), "@Claude what is the loss?");
-		saveBox(box(page, view));
+		write(page, view, "@Claude what is the loss?");
 		const id = view.column.querySelector<HTMLElement>(".comment-thread")
 			?.dataset.thread as string;
 		await vi.waitFor(() => expect(page.posted.length).toBeGreaterThan(0));
@@ -1800,27 +1647,22 @@ describe("folded threads", () => {
 		});
 	});
 
-	test("the count opens a folded thread in place in the side panel", () => {
-		const page = openPage({ screen: "narrow", saved: structuredClone(ASKED) });
-		const view = page.views[0] as CommentView;
-		view.countButton.click();
-		const sheet = page.board.sheet;
-		expect(sheet.querySelectorAll(".comment")).toHaveLength(2);
-		press(sheet, "2 more replies");
-		expect(sheet.open).toBe(true);
-		expect(sheet.querySelectorAll(".comment")).toHaveLength(4);
-	});
-
-	test("the count opens a folded thread in place in the phone sheet", () => {
-		const page = openPage({ screen: "phone", saved: structuredClone(ASKED) });
-		const view = page.views[0] as CommentView;
-		view.countButton.click();
-		const sheet = page.board.sheet;
-		expect(sheet.classList.contains("comment-panel--sheet")).toBe(true);
-		press(sheet, "2 more replies");
-		expect(sheet.open).toBe(true);
-		expect(sheet.querySelectorAll(".comment")).toHaveLength(4);
-	});
+	test.each([
+		["side panel", "narrow", false],
+		["phone sheet", "phone", true],
+	] as const)(
+		"the count opens a folded thread in place in the %s",
+		(_name, screen, isSheet) => {
+			const { view, board } = openPage({ screen: screen, saved: ASKED });
+			view.countButton.click();
+			const sheet = board.sheet;
+			expect(sheet.classList.contains("comment-panel--sheet")).toBe(isSheet);
+			expect(sheet.querySelectorAll(".comment")).toHaveLength(2);
+			press(sheet, "2 more replies");
+			expect(sheet.open).toBe(true);
+			expect(sheet.querySelectorAll(".comment")).toHaveLength(4);
+		},
+	);
 });
 
 describe("Enter in a comment box", () => {
@@ -1838,45 +1680,28 @@ describe("Enter in a comment box", () => {
 		return event;
 	}
 
-	test("Enter in a comment box saves the comment", async () => {
-		const page = openPage();
-		const view = page.views[0] as CommentView;
+	test.each([
+		["Enter saves", {}, true],
+		["Meta+Enter saves", { metaKey: true }, true],
+		["Control+Enter saves", { ctrlKey: true }, true],
+		["Shift+Enter only adds a line", { shiftKey: true }, false],
+		["Enter only confirms a composed character", { isComposing: true }, false],
+	])("in a comment box, %s", async (_name, init, saves) => {
+		const { view, ...page } = openPage();
 		view.addButton.click();
 		const textarea = box(page, view);
 		type(textarea, "Worth a reading group slot");
-		const event = pressEnter(textarea);
-		expect(event.defaultPrevented).toBe(true);
-		await vi.waitFor(() => expect(page.posted).toHaveLength(1));
-		expect(cardTexts(view)).toEqual(["Worth a reading group slot"]);
-	});
-
-	test("Shift+Enter in a comment box adds a new line and saves nothing", () => {
-		const page = openPage();
-		const view = page.views[0] as CommentView;
-		view.addButton.click();
-		const textarea = box(page, view);
-		type(textarea, "first line");
-		const event = pressEnter(textarea, { shiftKey: true });
-		expect(event.defaultPrevented).toBe(false);
-		expect(page.posted).toHaveLength(0);
-		expect(cardTexts(view)).toEqual([]);
-	});
-
-	test("Enter while a Chinese character is being composed confirms it and saves nothing", () => {
-		const page = openPage();
-		const view = page.views[0] as CommentView;
-		view.addButton.click();
-		const textarea = box(page, view);
-		type(textarea, "你好");
-		const event = pressEnter(textarea, { isComposing: true });
-		expect(event.defaultPrevented).toBe(false);
-		expect(page.posted).toHaveLength(0);
-		expect(cardTexts(view)).toEqual([]);
+		const event = pressEnter(textarea, init);
+		expect(event.defaultPrevented).toBe(saves);
+		if (saves) await vi.waitFor(() => expect(page.posted).toHaveLength(1));
+		expect(page.posted).toHaveLength(saves ? 1 : 0);
+		expect(cardTexts(view)).toEqual(
+			saves ? ["Worth a reading group slot"] : [],
+		);
 	});
 
 	test("On a touch screen Return adds a new line and only the Save button saves", async () => {
-		const page = openPage({ screen: "phone" });
-		const view = page.views[0] as CommentView;
+		const { view, ...page } = openPage({ screen: "phone" });
 		view.addButton.click();
 		const textarea = box(page, view);
 		type(textarea, "from the phone");
@@ -1888,8 +1713,7 @@ describe("Enter in a comment box", () => {
 	});
 
 	test("Enter with the @Claude suggestion showing saves the text as typed", async () => {
-		const page = openPage();
-		const view = page.views[0] as CommentView;
+		const { view, ...page } = openPage();
 		view.addButton.click();
 		const textarea = box(page, view);
 		type(textarea, "Is this right @Cl");
