@@ -90,11 +90,6 @@
 }
 .filter__heading {
 	margin: 0;
-	font-size: 12px;
-	line-height: 16px;
-	font-weight: 600;
-	letter-spacing: 2px;
-	text-transform: uppercase;
 	color: var(--text-secondary);
 }
 .labels {
@@ -185,11 +180,6 @@
 .note .kicker {
 	display: block;
 	margin: 0;
-	font-size: 12px;
-	line-height: 16px;
-	font-weight: 600;
-	letter-spacing: 2px;
-	text-transform: uppercase;
 	color: var(--text-secondary);
 }
 .note__hint {
