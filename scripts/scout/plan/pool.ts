@@ -71,6 +71,28 @@ export function candidateLines(
 	return lines;
 }
 
+// Found facts replace known ones
+export function putInPool(pool: Pool, found: PoolRecord): void {
+	const known = pool[found.id];
+	if (known === undefined) {
+		pool[found.id] = found;
+		return;
+	}
+	const newTopics = found.topics.filter(
+		(topic) => !known.topics.includes(topic),
+	);
+	let firstSeen = found.firstSeen;
+	if (known.firstSeen < firstSeen) {
+		firstSeen = known.firstSeen;
+	}
+	pool[found.id] = {
+		...known,
+		...found,
+		topics: known.topics.concat(newTopics),
+		firstSeen: firstSeen,
+	};
+}
+
 export function addToPool(
 	pool: Pool,
 	papers: Paper[],
@@ -78,28 +100,15 @@ export function addToPool(
 	day: string,
 ): void {
 	for (const paper of papers) {
-		const id = normalizeId(paper.id);
-		const known = pool[id];
-		let topics = [topic];
-		let firstSeen = day;
-		if (known !== undefined) {
-			topics = known.topics;
-			if (!topics.includes(topic)) {
-				topics = topics.concat([topic]);
-			}
-			if (known.firstSeen < day) {
-				firstSeen = known.firstSeen;
-			}
-		}
-		pool[id] = Object.assign({}, known, {
-			id: id,
+		putInPool(pool, {
+			id: normalizeId(paper.id),
 			title: paper.title,
 			abstract: paper.abstract || "",
 			authors: paper.authors,
 			published: paper.published,
 			note: venueNote(paper),
-			topics: topics,
-			firstSeen: firstSeen,
+			topics: [topic],
+			firstSeen: day,
 		});
 	}
 }
@@ -234,30 +243,15 @@ export function addListedToPool(
 			if (kept === undefined || kept.abstract === undefined) {
 				continue;
 			}
-			const known = pool[found.id];
-			let paperTopics = topicsOf(names, topics);
-			let firstSeen = day;
-			let paperNote = note;
-			if (known !== undefined) {
-				paperTopics = known.topics.concat(
-					paperTopics.filter((topic) => !known.topics.includes(topic)),
-				);
-				if (known.firstSeen < day) {
-					firstSeen = known.firstSeen;
-				}
-				if (known.note !== null) {
-					paperNote = known.note;
-				}
-			}
-			pool[found.id] = Object.assign({}, known, {
+			putInPool(pool, {
 				id: found.id,
 				title: kept.title || found.name,
 				abstract: kept.abstract,
 				authors: kept.authors || [],
 				published: found.arxivDate,
-				note: paperNote,
-				topics: paperTopics,
-				firstSeen: firstSeen,
+				note: pool[found.id]?.note ?? note,
+				topics: topicsOf(names, topics),
+				firstSeen: day,
 				listed: list.venue,
 			});
 		}
