@@ -9,31 +9,26 @@ import type {
 	TakeawaySource,
 } from "../../../shared/owner-protocol.ts";
 import {
-	countOne,
+	chunksOf,
+	type Db,
 	MAX_BOUND_VALUES,
 	MAX_STATEMENTS,
-	type QueryCost,
-	runBatch,
+	type Statement,
 } from "../d1.ts";
 import { BodyProblem } from "../respond.ts";
 
 function multiRowInserts(
-	db: D1Database,
 	head: string,
 	tail: string,
 	width: number,
 	rows: unknown[][],
-): D1PreparedStatement[] {
+): Statement[] {
 	const perStatement = Math.floor(MAX_BOUND_VALUES / width);
 	const marks = `(${new Array(width).fill("?").join(", ")})`;
-	const statements: D1PreparedStatement[] = [];
-	for (let start = 0; start < rows.length; start += perStatement) {
-		const chunk = rows.slice(start, start + perStatement);
-		const values = chunk.flat();
-		const sql = `${head} VALUES ${new Array(chunk.length).fill(marks).join(", ")} ${tail}`;
-		statements.push(db.prepare(sql).bind(...values));
-	}
-	return statements;
+	return chunksOf(rows, perStatement).map((chunk) => [
+		`${head} VALUES ${chunk.map(() => marks).join(", ")} ${tail}`,
+		...chunk.flat(),
+	]);
 }
 
 const UPSERT_READ =
@@ -87,149 +82,93 @@ const DELETE_EMPTY_THREAD =
 const COMMENT_WIDTH = 6;
 
 function commentRows(threadId: string, comments: PageComment[]): unknown[][] {
-	const rows: unknown[][] = [];
-	for (const comment of comments) {
-		rows.push([
-			comment.id,
-			threadId,
-			comment.text,
-			comment.created,
-			comment.edited,
-			"owner",
+	return comments.map(({ id, text, created, edited }) => [
+		id,
+		threadId,
+		text,
+		created,
+		edited,
+		"owner",
+	]);
+}
+
+export async function saveRead(db: Db, change: ReadChange): Promise<void> {
+	const { id, depth, date } = change;
+	if (depth === null) {
+		await db.batch([
+			[DELETE_READ, id],
+			[DELETE_OK, id],
 		]);
-	}
-	return rows;
-}
-
-function tagValue(on: boolean | undefined) {
-	if (on) {
-		return 1;
-	}
-	return 0;
-}
-
-export async function saveRead(
-	db: D1Database,
-	change: ReadChange,
-	count: (cost: QueryCost) => void,
-): Promise<void> {
-	if (change.depth === null) {
-		await runBatch(
-			db,
-			[
-				db.prepare(DELETE_READ).bind(change.id),
-				db.prepare(DELETE_OK).bind(change.id),
-			],
-			count,
-		);
 		return;
 	}
-	await runBatch(
-		db,
-		[
-			db.prepare(UPSERT_READ).bind(change.id, change.depth, change.date),
-			db.prepare(OK_IF_NO_MARK).bind(change.id, change.date),
-		],
-		count,
-	);
+	await db.batch([
+		[UPSERT_READ, id, depth, date],
+		[OK_IF_NO_MARK, id, date],
+	]);
 }
 
-export async function saveTags(
-	db: D1Database,
-	change: TagsChange,
-	count: (cost: QueryCost) => void,
-): Promise<void> {
-	let upsert = UPSERT_TO_READ;
-	if (change.tag === "learnFirst") {
-		upsert = UPSERT_LEARN_FIRST;
-	}
-	await runBatch(
-		db,
-		[
-			db.prepare(upsert).bind(change.id, tagValue(change.on)),
-			db.prepare(DELETE_TAGS_OFF).bind(change.id),
-		],
-		count,
-	);
+export async function saveTags(db: Db, change: TagsChange): Promise<void> {
+	const upsert =
+		change.tag === "learnFirst" ? UPSERT_LEARN_FIRST : UPSERT_TO_READ;
+	await db.batch([
+		[upsert, change.id, change.on ? 1 : 0],
+		[DELETE_TAGS_OFF, change.id],
+	]);
 }
 
 export async function saveFeedback(
-	db: D1Database,
-	change: FeedbackChange,
-	count: (cost: QueryCost) => void,
+	db: Db,
+	{ id, mark, date }: FeedbackChange,
 ): Promise<void> {
-	if (change.mark === null) {
-		await runBatch(
-			db,
-			[
-				db.prepare(DELETE_FEEDBACK).bind(change.id),
-				db.prepare(OK_IF_READ).bind(change.id, change.date),
-			],
-			count,
-		);
-		return;
+	if (mark === null) {
+		await db.batch([
+			[DELETE_FEEDBACK, id],
+			[OK_IF_READ, id, date],
+		]);
+	} else {
+		await db.run(UPSERT_FEEDBACK, id, mark, date);
 	}
-	await countOne(
-		db.prepare(UPSERT_FEEDBACK).bind(change.id, change.mark, change.date).run(),
-		count,
-	);
 }
 
 export async function saveStandout(
-	db: D1Database,
+	db: Db,
 	change: StandoutChange,
-	count: (cost: QueryCost) => void,
 ): Promise<void> {
 	if ("note" in change) {
-		const answer = await countOne(
-			db.prepare(SET_NOTE).bind(change.id, change.note).run(),
-			count,
-		);
+		const answer = await db.run(SET_NOTE, change.id, change.note);
 		if (answer.meta.changes === 0) {
 			throw new BodyProblem("the paper is not marked");
 		}
 		return;
 	}
 	if (!change.marked) {
-		await countOne(db.prepare(UNMARK_STANDOUT).bind(change.id).run(), count);
+		await db.run(UNMARK_STANDOUT, change.id);
 		return;
 	}
-	const answer = await countOne(
-		db.prepare(MARK_STANDOUT).bind(change.id, change.date).run(),
-		count,
-	);
+	const answer = await db.run(MARK_STANDOUT, change.id, change.date);
 	if (answer.meta.changes === 0) {
 		throw new BodyProblem("no stored entry has that id");
 	}
 }
 
 export async function saveTakeaway(
-	db: D1Database,
+	db: Db,
 	change: TakeawayChange,
-	count: (cost: QueryCost) => void,
 ): Promise<void> {
 	if ("delete" in change) {
-		await countOne(
-			db.prepare(DELETE_TAKEAWAY).bind(change.delete, change.entryId).run(),
-			count,
-		);
+		await db.run(DELETE_TAKEAWAY, change.delete, change.entryId);
 		return;
 	}
-	const takeaway = change.save;
-	const answer = await countOne(
-		db
-			.prepare(UPSERT_TAKEAWAY)
-			.bind(
-				takeaway.id,
-				change.entryId,
-				takeaway.text,
-				takeaway.question,
-				takeaway.created,
-				takeaway.edited,
-				"page",
-			)
-			.run(),
-		count,
+	const { id, text, question, created, edited } = change.save;
+	const answer = await db.run(
+		UPSERT_TAKEAWAY,
+		id,
+		change.entryId,
+		text,
+		question,
+		created,
+		edited,
+		"page",
 	);
 	if (answer.meta.changes === 0) {
 		throw new BodyProblem("the takeaway belongs to another entry");
@@ -237,115 +176,77 @@ export async function saveTakeaway(
 }
 
 export async function proposeTakeaway(
-	db: D1Database,
+	db: Db,
 	entryId: string,
 	text: string,
 	question: string,
 	source: TakeawaySource,
-	count: (cost: QueryCost) => void,
 ): Promise<string | null> {
-	const answers = await runBatch<{ title: unknown }>(
-		db,
+	const [, found] = await db.batch<{ title: unknown }>([
 		[
-			db
-				.prepare(
-					"INSERT INTO takeaways (id, entry_id, takeaway, recall_question, created, edited, source) " +
-						"SELECT ?1, id, ?3, ?4, ?5, NULL, ?6 FROM entries WHERE id = ?2",
-				)
-				.bind(
-					crypto.randomUUID(),
-					entryId,
-					text,
-					question,
-					new Date().toISOString(),
-					source,
-				),
-			db
-				.prepare(
-					"SELECT json_extract(json, '$.title') AS title FROM entries WHERE id = ?1",
-				)
-				.bind(entryId),
+			"INSERT INTO takeaways (id, entry_id, takeaway, recall_question, created, edited, source) " +
+				"SELECT ?1, id, ?3, ?4, ?5, NULL, ?6 FROM entries WHERE id = ?2",
+			crypto.randomUUID(),
+			entryId,
+			text,
+			question,
+			new Date().toISOString(),
+			source,
 		],
-		count,
-	);
-	const found = answers[1];
-	if (found === undefined) {
-		throw new Error("D1 answered fewer statements than it was given");
-	}
-	const row = found.results[0];
-	if (row === undefined) {
-		return null;
-	}
-	return String(row.title);
+		[
+			"SELECT json_extract(json, '$.title') AS title FROM entries WHERE id = ?1",
+			entryId,
+		],
+	]);
+	const row = found?.results[0];
+	return row === undefined ? null : String(row.title);
 }
 
 export async function saveComments(
-	db: D1Database,
+	db: Db,
 	change: CommentsChange,
-	count: (cost: QueryCost) => void,
 ): Promise<void> {
 	const thread = change.thread;
-	const stored = await countOne(
-		db.prepare(THREAD_ENTRY).bind(thread.id).all<{ entry_id: string }>(),
-		count,
-	);
+	const stored = await db.run<{ entry_id: string }>(THREAD_ENTRY, thread.id);
 	const row = stored.results[0];
 	if (row !== undefined && row.entry_id !== change.entryId) {
 		throw new BodyProblem("the thread belongs to another entry");
 	}
-	const statements: D1PreparedStatement[] = [];
-
-	const first = change.save[0];
-	let created: string | null = null;
-	if (first !== undefined) {
-		created = first.created;
-	} else if (change.highlight === true) {
-		created = new Date().toISOString();
-	}
+	const statements: Statement[] = [];
+	const created =
+		change.save[0]?.created ??
+		(change.highlight === true ? new Date().toISOString() : null);
 	if (created !== null) {
-		statements.push(
-			db
-				.prepare(INSERT_THREAD)
-				.bind(
-					thread.id,
-					change.entryId,
-					thread.field,
-					thread.passage,
-					thread.occurrence,
-					created,
-				),
-		);
+		statements.push([
+			INSERT_THREAD,
+			thread.id,
+			change.entryId,
+			thread.field,
+			thread.passage,
+			thread.occurrence,
+			created,
+		]);
 	}
 	if (change.highlight !== undefined) {
-		let flag = 0;
-		if (change.highlight) {
-			flag = 1;
-		}
-		statements.push(db.prepare(SET_HIGHLIGHT).bind(thread.id, flag));
+		statements.push([SET_HIGHLIGHT, thread.id, change.highlight ? 1 : 0]);
 	}
-
-	const saves = multiRowInserts(
-		db,
-		INSERT_COMMENTS_HEAD,
-		SAVE_COMMENTS_TAIL,
-		COMMENT_WIDTH,
-		commentRows(thread.id, change.save),
+	statements.push(
+		...multiRowInserts(
+			INSERT_COMMENTS_HEAD,
+			SAVE_COMMENTS_TAIL,
+			COMMENT_WIDTH,
+			commentRows(thread.id, change.save),
+		),
 	);
-	statements.push(...saves);
-
-	const perDelete = MAX_BOUND_VALUES - 1;
-	for (let start = 0; start < change.delete.length; start += perDelete) {
-		const ids = change.delete.slice(start, start + perDelete);
-		const marks = new Array(ids.length).fill("?").join(", ");
-		statements.push(
-			db
-				.prepare(
-					`DELETE FROM comments WHERE thread_id = ? AND id IN (${marks})`,
-				)
-				.bind(thread.id, ...ids),
-		);
+	for (const ids of chunksOf(change.delete, MAX_BOUND_VALUES - 1)) {
+		const marks = ids.map(() => "?").join(", ");
+		statements.push([
+			`DELETE FROM comments WHERE thread_id = ? AND id IN (${marks})`,
+			thread.id,
+			...ids,
+		]);
 	}
-	statements.push(db.prepare(DELETE_EMPTY_THREAD).bind(thread.id));
+	statements.push([DELETE_EMPTY_THREAD, thread.id]);
 
 	if (statements.length + 1 > MAX_STATEMENTS) {
 		throw new BodyProblem(
@@ -353,5 +254,5 @@ export async function saveComments(
 			413,
 		);
 	}
-	await runBatch(db, statements, count);
+	await db.batch(statements);
 }

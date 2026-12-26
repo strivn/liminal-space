@@ -1,30 +1,37 @@
+/* Scripts read a computed colour */
+@property --mark-muted {
+	syntax: "<color>";
+	inherits: true;
+	initial-value: #d8d2cc;
+}
 :root {
-	--bg: #faf7f5;
-	--surface: #f1edea;
-	--border: #e5e0dc;
-	--claude: #a6492a;
-	--text: #141414;
-	--text-secondary: #6a6a6a;
-	--highlight: #f1edea;
-	--accent: #a32020;
+	color-scheme: light dark;
+	--bg: light-dark(#faf7f5, #2e2e2e);
+	--surface: light-dark(#f1edea, #262626);
+	--border: light-dark(#e5e0dc, #4a4a4a);
+	--claude: light-dark(#a6492a, #d97757);
+	--text: light-dark(#141414, #f5f2ef);
+	--text-secondary: light-dark(#6a6a6a, #b8b8b8);
+	--highlight: light-dark(#f1edea, #1f1f1f);
+	--accent: light-dark(#a32020, #fe1e29);
 	--red: #a32020;
-	--on-red: #faf7f5;
-	--link: #141414;
-	--link-hover: #a32020;
-	--mark-muted: #d8d2cc;
-	--danger: #c2410c;
-	--warning: #8a6100;
-	--data: #00243d;
-	--on-data: #faf7f5;
-	--pressed: #141414;
-	--on-pressed: #faf7f5;
-	/* navy-400, navy-500, navy-700 */
-	--heat-some: #4da3e0;
-	--heat-most: #1a73e8;
-	--heat-all: #0a4a78;
-	--backdrop: rgba(20, 20, 20, 0.4);
-	--shadow-hover: 0 6px 20px #14141414;
-	--focus-ring: 0 0 0 2px #faf7f5, 0 0 0 4px #a32020;
+	--link: light-dark(#141414, #f5f2ef);
+	--link-hover: light-dark(#a32020, #f5f2ef);
+	--mark-muted: light-dark(#d8d2cc, #4a4a4a);
+	--danger: light-dark(#c2410c, #fb923c);
+	--warning: light-dark(#8a6100, #ffe14d);
+	--data: light-dark(#00243d, #1a73e8);
+	/* 4.51:1 with white */
+	--on-data: light-dark(#faf7f5, #ffffff);
+	--pressed: light-dark(#141414, #f5f2ef);
+	--on-pressed: light-dark(#faf7f5, #2e2e2e);
+	/* navy-400/200, navy-500/400, navy-700/500 */
+	--heat-some: light-dark(#4da3e0, #8fc5ec);
+	--heat-most: light-dark(#1a73e8, #4da3e0);
+	--heat-all: light-dark(#0a4a78, #1a73e8);
+	--backdrop: light-dark(rgba(20, 20, 20, 0.4), rgba(0, 0, 0, 0.55));
+	--shadow-hover: 0 6px 20px light-dark(#14141414, #00000059);
+	--focus-ring: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent);
 	--figure-bg: #faf7f5;
 	--font-sans: Manrope, "Segoe UI", -apple-system, Arial, sans-serif;
 	--ease: cubic-bezier(0.2, 0, 0.2, 1);
@@ -38,33 +45,4 @@
 	--z-selection: 10;
 	--z-menu: 20;
 	--z-notice: 21;
-}
-@media (prefers-color-scheme: dark) {
-	:root {
-		--bg: #2e2e2e;
-		--surface: #262626;
-		--border: #4a4a4a;
-		--claude: #d97757;
-		--text: #f5f2ef;
-		--text-secondary: #b8b8b8;
-		--highlight: #1f1f1f;
-		--accent: #fe1e29;
-		--link: #f5f2ef;
-		--link-hover: #f5f2ef;
-		--mark-muted: #4a4a4a;
-		--danger: #fb923c;
-		--warning: #ffe14d;
-		--data: #1a73e8;
-		/* 4.51:1 with white */
-		--on-data: #ffffff;
-		--pressed: #f5f2ef;
-		--on-pressed: #2e2e2e;
-		/* navy-200, navy-400, navy-500 */
-		--heat-some: #8fc5ec;
-		--heat-most: #4da3e0;
-		--heat-all: #1a73e8;
-		--backdrop: rgba(0, 0, 0, 0.55);
-		--shadow-hover: 0 6px 20px #00000059;
-		--focus-ring: 0 0 0 2px #2e2e2e, 0 0 0 4px #fe1e29;
-	}
 }

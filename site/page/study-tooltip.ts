@@ -49,50 +49,45 @@ function marksOf(word: StudyWord): HTMLElement | null {
 }
 
 function bodyOf(character: string, file: CharFile): HTMLElement {
-	const body = el(
+	const parts = file.parts.map((part) => {
+		const details = [part.pinyin?.[0], part.definition]
+			.filter((text) => text !== undefined && text !== "")
+			.join(" · ");
+		const tag = part.role === "semantic" ? "meaning" : "sound";
+		return el(
+			"div",
+			{ class: "study-part" },
+			el("b", null, part.character),
+			details,
+			part.role !== undefined &&
+				el("span", { class: `study-tag study-tag--${tag}` }, tag),
+		);
+	});
+	const hint = file.dictionary?.etymology?.hint;
+	return el(
 		"div",
 		{ class: "study-char__body" },
 		el(
 			"div",
 			{ class: "study-char__name" },
 			el("b", null, character),
-			file.dictionary?.definition ?? "",
+			file.dictionary?.definition,
 		),
+		...parts,
+		hint && el("div", { class: "study-note" }, `Make Me a Hanzi: ${hint}`),
 	);
-	for (const part of file.parts) {
-		const details = [part.pinyin?.[0], part.definition]
-			.filter((text) => text !== undefined && text !== "")
-			.join(" · ");
-		const line = el(
-			"div",
-			{ class: "study-part" },
-			el("b", null, part.character),
-			details,
-		);
-		if (part.role !== undefined) {
-			const tag = part.role === "semantic" ? "meaning" : "sound";
-			line.append(el("span", { class: `study-tag study-tag--${tag}` }, tag));
-		}
-		body.append(line);
-	}
-	const hint = file.dictionary?.etymology?.hint;
-	if (hint !== undefined && hint !== "") {
-		body.append(el("div", { class: "study-note" }, `Make Me a Hanzi: ${hint}`));
-	}
-	return body;
 }
 
 export function createTooltip(word: StudyWord, env: TooltipEnv): Tooltip {
 	const animate = !matchMedia?.(REDUCED_MOTION).matches;
-	const meaning = el("span", {
-		class: "study-tip__meaning",
-		"data-waiting": "",
-	});
-	if (word.meaning !== "") {
-		meaning.append(word.meaning);
-		if (word.meaningFrom === "model")
-			meaning.append(el("span", { class: "study-tip__by" }, "by Claude"));
-	}
+	const meaning = el(
+		"span",
+		{ class: "study-tip__meaning", "data-waiting": "" },
+		word.meaning,
+		word.meaning !== "" &&
+			word.meaningFrom === "model" &&
+			el("span", { class: "study-tip__by" }, "by Claude"),
+	);
 	const element = el(
 		"div",
 		{ class: "study-tip", role: "tooltip" },
@@ -119,8 +114,7 @@ export function createTooltip(word: StudyWord, env: TooltipEnv): Tooltip {
 	if (!word.name) {
 		[...word.text].forEach((character, index) => {
 			if (!HAN.test(character)) return;
-			const block = el("div", { class: "study-char" });
-			block.hidden = true;
+			const block = el("div", { class: "study-char", hidden: "" });
 			element.append(block);
 			void env.charFile(character).then(async (file) => {
 				if (closed || file === null) return;
@@ -136,12 +130,8 @@ export function createTooltip(word: StudyWord, env: TooltipEnv): Tooltip {
 					el(
 						"div",
 						{ class: "study-char__drawing" },
-						drawing === null ? null : box,
-						el(
-							"span",
-							{ class: "study-char__pinyin" },
-							word.syllables[index] ?? "",
-						),
+						drawing !== null && box,
+						el("span", { class: "study-char__pinyin" }, word.syllables[index]),
 					),
 					bodyOf(character, file),
 				);

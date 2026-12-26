@@ -1,11 +1,13 @@
 // Contents sidebar and its links
+
+import { contentsGroups } from "../../shared/entry-groups.ts";
+import { withIcon } from "./buttons.ts";
 import { readingLine } from "./comments.ts";
 import { dayLabel, itemCount, shortDayLabel } from "./days.ts";
-import { el, targetElement } from "./dom.ts";
-import { iconSvg, menuIcon, withIcon } from "./icons.ts";
+import { byId, el, targetElement } from "./dom.ts";
+import { iconSvg } from "./icons.ts";
 import { hrefId, type OlderDay, olderDayEntries } from "./older-day.ts";
 import { type FeedView, feedViewOf, isEntryAddress } from "./selected.ts";
-import { contentsGroups } from "./text.ts";
 import type { Day, Entry } from "./types.ts";
 import { typeset } from "./typeset.ts";
 
@@ -30,7 +32,7 @@ function contentsItem(entry: Entry) {
 					"aria-label": "Ad hoc",
 					title: "Ad hoc",
 				},
-				iconSvg("adhoc"),
+				iconSvg("square-kanban-plus"),
 			),
 		);
 	return item;
@@ -114,12 +116,16 @@ export function renderContents(
 	bringFirst: (pair: OlderDay) => void,
 ): HTMLDetailsElement {
 	const collapse = withIcon(
-		el("button", { type: "button", class: "contents__collapse", hidden: "" }),
+		el("button", {
+			type: "button",
+			class: "contents__collapse",
+			hidden: "",
+			click: () => {
+				for (const pair of older) pair.details.open = false;
+			},
+		}),
 		"Collapse all",
 	);
-	collapse.addEventListener("click", () => {
-		for (const pair of older) pair.details.open = false;
-	});
 	for (const pair of older) {
 		pair.details.addEventListener("toggle", () => {
 			collapse.hidden = !older.some((other) => other.details.open);
@@ -130,6 +136,12 @@ export function renderContents(
 		"div",
 		{ class: "contents__list" },
 		el("div", { class: "contents__top" }, collapse),
+		el(
+			"div",
+			{ class: "contents__newest" },
+			el("p", { class: "contents__date" }, dayLabel(newest.date)),
+			...contentsTitles(newest.entries),
+		),
 	);
 	const box = el(
 		"details",
@@ -138,38 +150,28 @@ export function renderContents(
 			"summary",
 			{ class: "contents__summary" },
 			// Phone shows only the icon
-			menuIcon("contents__icon"),
+			iconSvg("menu", "contents__icon"),
 			el("span", { class: "contents__name" }, "Contents"),
 			// Phones can hide the count
 			el("span", { class: "contents__count" }),
 		),
 		list,
 	);
-	list.append(
-		el(
-			"div",
-			{ class: "contents__newest" },
-			el("p", { class: "contents__date" }, dayLabel(newest.date)),
-			...contentsTitles(newest.entries),
-		),
-	);
 	const WIDE = window.matchMedia("(min-width: 1080px)");
 	const closeIfNarrow = () => {
 		if (!WIDE.matches) box.open = false;
 	};
 	for (const pair of older) {
-		const rowAndTitles = contentsDay(
+		const [row, titles] = contentsDay(
 			pair.day,
 			pair.details,
 			() => bringFirst(pair),
 			closeIfNarrow,
 		);
-		pair.row = rowAndTitles[0];
-		pair.titles = rowAndTitles[1];
+		pair.row = row;
+		pair.titles = titles;
 		// One box per day
-		list.append(
-			el("div", { class: "contents__older" }, rowAndTitles[0], rowAndTitles[1]),
-		);
+		list.append(el("div", { class: "contents__older" }, row, titles));
 	}
 
 	// Open sidebar on wide windows
@@ -184,9 +186,7 @@ export function renderContents(
 		if (targetElement(event).closest("a")) closeIfNarrow();
 	});
 
-	const contents = document.getElementById("contents");
-	if (contents === null) throw new Error("index.html has no #contents");
-	contents.append(box);
+	byId("contents").append(box);
 	return box;
 }
 

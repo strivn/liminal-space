@@ -7,7 +7,7 @@ import {
 	wrapPassage,
 } from "../../site/page/comments/passage.ts";
 import { renderEntry } from "../../site/page/entry.ts";
-import { literalPieces, proseNodes } from "../../site/page/text.ts";
+import { literalPieces, proseNodes } from "../../site/page/tex-prose.ts";
 import { loadKatex, unloadKatex } from "../support/page-site.ts";
 
 afterEach(() => {

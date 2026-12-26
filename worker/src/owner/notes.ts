@@ -12,9 +12,13 @@ import type {
 } from "../../../shared/owner-protocol.ts";
 import type { SelectedFile } from "../../../shared/site-data-shape.ts";
 import { answerCutoff } from "../claude.ts";
-import { countOne, MAX_BOUND_VALUES, type QueryCost, runBatch } from "../d1.ts";
-
-type Row = Record<string, unknown>;
+import {
+	chunksOf,
+	type Db,
+	MAX_BOUND_VALUES,
+	type Row,
+	type Statement,
+} from "../d1.ts";
 
 // A reply follows its question
 export function threadOrder(comment: string): string {
@@ -52,13 +56,15 @@ function feedbackFromRow(row: Row): FeedbackMark {
 	};
 }
 
-function addTagFromRow(tags: Tags, row: Row): void {
+function tagsFromRow(row: Row): Tags {
+	const tags: Tags = {};
 	if (row.to_read) {
 		tags.toRead = true;
 	}
 	if (row.learn_first) {
 		tags.learnFirst = true;
 	}
+	return tags;
 }
 
 function threadFromRow(row: Row): SiteThread {
@@ -82,47 +88,29 @@ function commentFromRow(row: Row, idColumn: "id" | "comment_id"): Comment {
 	};
 }
 
-export async function readState(
-	db: D1Database,
-	count: (cost: QueryCost) => void,
-): Promise<OwnerState> {
-	const answers = await runBatch(
-		db,
+export async function readState(db: Db): Promise<OwnerState> {
+	const answers = await db.batch([
+		["SELECT entry_id, depth, date FROM read_state"],
+		["SELECT entry_id, to_read, learn_first FROM tags"],
 		[
-			db.prepare("SELECT entry_id, depth, date FROM read_state"),
-			db.prepare("SELECT entry_id, to_read, learn_first FROM tags"),
-			db.prepare(
-				"SELECT id, entry_id, field, passage, occurrence, highlight FROM threads ORDER BY rowid",
-			),
-			db.prepare(
-				`SELECT id, thread_id, text, created, edited, author, answers, asked FROM comments c ORDER BY ${threadOrder("c")}`,
-			),
-			db.prepare("SELECT entry_id, mark, date FROM feedback"),
-			db.prepare(
-				`SELECT ${TAKEAWAY_COLUMNS} FROM takeaways ORDER BY created DESC`,
-			),
-			db.prepare("SELECT entry_id, date, note FROM standouts"),
+			"SELECT id, entry_id, field, passage, occurrence, highlight FROM threads ORDER BY rowid",
 		],
-		count,
-	);
-	const readRows = answers[0];
-	const tagRows = answers[1];
-	const threadRows = answers[2];
-	const commentRowsRead = answers[3];
-	const feedbackRows = answers[4];
-	const takeawayRows = answers[5];
-	const standoutRows = answers[6];
-	if (
-		readRows === undefined ||
-		tagRows === undefined ||
-		threadRows === undefined ||
-		commentRowsRead === undefined ||
-		feedbackRows === undefined ||
-		takeawayRows === undefined ||
-		standoutRows === undefined
-	) {
-		throw new Error("D1 answered fewer statements than it was given");
-	}
+		[
+			`SELECT id, thread_id, text, created, edited, author, answers, asked FROM comments c ORDER BY ${threadOrder("c")}`,
+		],
+		["SELECT entry_id, mark, date FROM feedback"],
+		[`SELECT ${TAKEAWAY_COLUMNS} FROM takeaways ORDER BY created DESC`],
+		["SELECT entry_id, date, note FROM standouts"],
+	]);
+	const [
+		readRows = [],
+		tagRows = [],
+		threadRows = [],
+		commentRows = [],
+		feedbackRows = [],
+		takeawayRows = [],
+		standoutRows = [],
+	] = answers.map((answer) => answer.results);
 
 	const state: OwnerState = {
 		read: Object.create(null),
@@ -132,47 +120,37 @@ export async function readState(
 		takeaways: Object.create(null),
 		standouts: Object.create(null),
 	};
-	for (const row of standoutRows.results) {
+	for (const row of standoutRows) {
 		state.standouts[String(row.entry_id)] = {
 			date: row.date === null ? null : String(row.date),
 			note: String(row.note),
 		};
 	}
-	for (const row of readRows.results) {
+	for (const row of readRows) {
 		state.read[String(row.entry_id)] = readMarkFromRow(row);
 	}
-	for (const row of takeawayRows.results) {
+	for (const row of takeawayRows) {
 		const entryId = String(row.entry_id);
-		let list = state.takeaways[entryId];
-		if (list === undefined) {
-			list = [];
-			state.takeaways[entryId] = list;
-		}
-		list.push(takeawayOf(row));
+		state.takeaways[entryId] ??= [];
+		state.takeaways[entryId].push(takeawayOf(row));
 	}
-	for (const row of feedbackRows.results) {
+	for (const row of feedbackRows) {
 		state.feedback[String(row.entry_id)] = feedbackFromRow(row);
 	}
-	for (const row of tagRows.results) {
-		const tags: Tags = {};
-		addTagFromRow(tags, row);
-		state.tags[String(row.entry_id)] = tags;
+	for (const row of tagRows) {
+		state.tags[String(row.entry_id)] = tagsFromRow(row);
 	}
 	const threads = new Map<string, SiteThread>();
-	for (const row of threadRows.results) {
+	for (const row of threadRows) {
 		const thread = threadFromRow(row);
 		threads.set(thread.id, thread);
 		const entryId = String(row.entry_id);
-		let list = state.comments[entryId];
-		if (list === undefined) {
-			list = [];
-			state.comments[entryId] = list;
-		}
-		list.push(thread);
+		state.comments[entryId] ??= [];
+		state.comments[entryId].push(thread);
 	}
-	const answered = new Set(commentRowsRead.results.map((row) => row.answers));
+	const answered = new Set(commentRows.map((row) => row.answers));
 	const cutoff = answerCutoff();
-	for (const row of commentRowsRead.results) {
+	for (const row of commentRows) {
 		const thread = threads.get(String(row.thread_id));
 		if (thread === undefined) {
 			continue;
@@ -190,18 +168,10 @@ export async function readState(
 }
 
 // Every marked paper, one query
-export async function readSelected(
-	db: D1Database,
-	count: (cost: QueryCost) => void,
-): Promise<SelectedFile> {
-	const answer = await countOne(
-		db
-			.prepare(
-				"SELECT standouts.date, standouts.note, entries.json FROM standouts " +
-					"JOIN entries ON entries.id = standouts.entry_id WHERE standouts.date IS NOT NULL",
-			)
-			.all<Row>(),
-		count,
+export async function readSelected(db: Db): Promise<SelectedFile> {
+	const answer = await db.run(
+		"SELECT standouts.date, standouts.note, entries.json FROM standouts " +
+			"JOIN entries ON entries.id = standouts.entry_id WHERE standouts.date IS NOT NULL",
 	);
 	return {
 		papers: answer.results.map((row) => ({
@@ -212,55 +182,39 @@ export async function readSelected(
 	};
 }
 
+const NOTE_TABLES = 5;
+
+function noteStatements(ids: string[]): Statement[] {
+	const marks = ids.map((_id, k) => `?${k + 1}`).join(", ");
+	const queries = [
+		`SELECT entry_id, depth, date FROM read_state WHERE entry_id IN (${marks})`,
+		`SELECT entry_id, to_read, learn_first FROM tags WHERE entry_id IN (${marks})`,
+		// Selections share this statement
+		`SELECT entry_id, mark, date, NULL AS note FROM feedback WHERE entry_id IN (${marks}) ` +
+			`UNION ALL SELECT entry_id, NULL, date, note FROM standouts WHERE date IS NOT NULL AND entry_id IN (${marks})`,
+		"SELECT t.id, t.entry_id, t.field, t.passage, t.occurrence, t.highlight, " +
+			"c.id AS comment_id, c.text, c.created, c.edited, c.author " +
+			`FROM threads t LEFT JOIN comments c ON c.thread_id = t.id WHERE t.entry_id IN (${marks}) ` +
+			`ORDER BY t.rowid, ${threadOrder("c")}`,
+		`SELECT ${TAKEAWAY_COLUMNS} FROM takeaways WHERE entry_id IN (${marks}) ORDER BY created DESC`,
+	];
+	return queries.map((sql) => [sql, ...ids]);
+}
+
 export async function notesFor(
-	db: D1Database,
+	db: Db,
 	ids: string[],
-	count: (cost: QueryCost) => void,
 ): Promise<Map<string, EntryNotes>> {
 	const notes = new Map<string, EntryNotes>();
 	if (ids.length === 0) {
 		return notes;
 	}
-	const statements: D1PreparedStatement[] = [];
-	for (let start = 0; start < ids.length; start += MAX_BOUND_VALUES) {
-		const chunk = ids.slice(start, start + MAX_BOUND_VALUES);
-		const marks = chunk.map((_id, k) => `?${k + 1}`).join(", ");
-		statements.push(
-			db
-				.prepare(
-					`SELECT entry_id, depth, date FROM read_state WHERE entry_id IN (${marks})`,
-				)
-				.bind(...chunk),
-			db
-				.prepare(
-					`SELECT entry_id, to_read, learn_first FROM tags WHERE entry_id IN (${marks})`,
-				)
-				.bind(...chunk),
-			// Selections share this statement
-			db
-				.prepare(
-					`SELECT entry_id, mark, date, NULL AS note FROM feedback WHERE entry_id IN (${marks}) ` +
-						`UNION ALL SELECT entry_id, NULL, date, note FROM standouts WHERE date IS NOT NULL AND entry_id IN (${marks})`,
-				)
-				.bind(...chunk),
-			db
-				.prepare(
-					"SELECT t.id, t.entry_id, t.field, t.passage, t.occurrence, t.highlight, " +
-						"c.id AS comment_id, c.text, c.created, c.edited, c.author " +
-						`FROM threads t LEFT JOIN comments c ON c.thread_id = t.id WHERE t.entry_id IN (${marks}) ` +
-						`ORDER BY t.rowid, ${threadOrder("c")}`,
-				)
-				.bind(...chunk),
-			db
-				.prepare(
-					`SELECT ${TAKEAWAY_COLUMNS} FROM takeaways WHERE entry_id IN (${marks}) ORDER BY created DESC`,
-				)
-				.bind(...chunk),
-		);
-	}
-	const answers = await runBatch(db, statements, count);
+	const answers = await db.batch(
+		chunksOf(ids, MAX_BOUND_VALUES).flatMap(noteStatements),
+	);
 
-	const noteOf = (id: string) => {
+	const noteOf = (row: Row) => {
+		const id = String(row.entry_id);
 		let note = notes.get(id);
 		if (note === undefined) {
 			note = {
@@ -276,47 +230,40 @@ export async function notesFor(
 		return note;
 	};
 	const threads = new Map<string, SiteThread>();
-	for (let k = 0; k < answers.length; k += 5) {
-		const readRows = answers[k];
-		const tagRows = answers[k + 1];
-		const feedbackRows = answers[k + 2];
-		const threadRows = answers[k + 3];
-		const takeawayRows = answers[k + 4];
-		if (
-			readRows === undefined ||
-			tagRows === undefined ||
-			feedbackRows === undefined ||
-			threadRows === undefined ||
-			takeawayRows === undefined
-		) {
-			throw new Error("D1 answered fewer statements than it was given");
+	const tables = answers.map((answer) => answer.results);
+	for (const [
+		readRows = [],
+		tagRows = [],
+		feedbackRows = [],
+		threadRows = [],
+		takeawayRows = [],
+	] of chunksOf(tables, NOTE_TABLES)) {
+		for (const row of takeawayRows) {
+			noteOf(row).takeaways.push(takeawayOf(row));
 		}
-		for (const row of takeawayRows.results) {
-			noteOf(String(row.entry_id)).takeaways.push(takeawayOf(row));
+		for (const row of readRows) {
+			noteOf(row).read = readMarkFromRow(row);
 		}
-		for (const row of readRows.results) {
-			noteOf(String(row.entry_id)).read = readMarkFromRow(row);
+		for (const row of tagRows) {
+			noteOf(row).tags = tagsFromRow(row);
 		}
-		for (const row of tagRows.results) {
-			const tags: Tags = {};
-			addTagFromRow(tags, row);
-			noteOf(String(row.entry_id)).tags = tags;
-		}
-		for (const row of feedbackRows.results) {
-			const note = noteOf(String(row.entry_id));
+		for (const row of feedbackRows) {
 			if (row.mark === null) {
-				note.selected = { date: String(row.date), note: String(row.note) };
+				noteOf(row).selected = {
+					date: String(row.date),
+					note: String(row.note),
+				};
 			} else {
-				note.feedback = feedbackFromRow(row);
+				noteOf(row).feedback = feedbackFromRow(row);
 			}
 		}
-		for (const row of threadRows.results) {
+		for (const row of threadRows) {
 			const id = String(row.id);
 			let thread = threads.get(id);
 			if (thread === undefined) {
 				thread = threadFromRow(row);
 				threads.set(id, thread);
-				noteOf(String(row.entry_id)).threads.push(thread);
+				noteOf(row).threads.push(thread);
 			}
 			if (row.comment_id !== null) {
 				thread.comments.push(commentFromRow(row, "comment_id"));

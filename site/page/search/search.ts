@@ -1,152 +1,29 @@
-import type { SearchEntry } from "../../shared/site-data-shape.ts";
-import { venueOf } from "../../shared/venue.ts";
-import { entryWord } from "./days.ts";
-import { el } from "./dom.ts";
-import { PHONE_QUERY } from "./phone.ts";
+import type { SearchEntry } from "../../../shared/site-data-shape.ts";
+import { entryWord } from "../days.ts";
+import { el } from "../dom.ts";
+import { PHONE_QUERY } from "../phone.ts";
 import {
 	type Blank,
+	KIND_WORDS,
 	kindPanel,
 	type PanelContext,
+	READS,
 	readPanel,
 	recountChoices,
+	subjectLabel,
 	subjectPanel,
 	timePanel,
 	timeWord,
 	venuePanel,
-} from "./search-choices.ts";
-import type { Thread } from "./types.ts";
-
-export type Sentence = {
-	kind: "all" | "paper" | "reading";
-	subjects: string[];
-	join: "or" | "and";
-	venue: string;
-	time: string;
-	marks: {
-		read: "unread" | "abstract" | "paper" | null;
-		tags: string[];
-		adHoc: boolean;
-		commented: boolean;
-		highlighted: boolean;
-	};
-};
-
-export type EntryMarks = {
-	read: "unread" | "abstract" | "paper";
-	tags: string[];
-	adHoc: boolean;
-} & EntryNotes;
-
-const DAY_MS = 86400000;
-
-export function startingSentence(today: string): Sentence {
-	return {
-		kind: "all",
-		subjects: [],
-		join: "or",
-		venue: "",
-		time: `m:${today.slice(0, 7)}`,
-		marks: {
-			read: null,
-			tags: [],
-			adHoc: false,
-			commented: false,
-			highlighted: false,
-		},
-	};
-}
-
-// Null marks: the public page
-export function matchesSentence(
-	entry: SearchEntry,
-	sentence: Sentence,
-	today: string,
-	marks: EntryMarks | null,
-): boolean {
-	return (
-		matchesKind(entry, sentence.kind) &&
-		matchesSubjects(entry, sentence) &&
-		matchesVenue(entry, sentence.venue) &&
-		matchesTime(entry, sentence.time, today) &&
-		(marks === null || matchesMarks(entry, sentence.marks, marks))
-	);
-}
-
-function matchesKind(entry: SearchEntry, kind: Sentence["kind"]): boolean {
-	if (kind === "paper") return entry.type === "paper";
-	if (kind === "reading") return entry.type !== "paper";
-	return true;
-}
-
-function matchesSubjects(entry: SearchEntry, sentence: Sentence): boolean {
-	if (sentence.subjects.length === 0) return true;
-	const hits = sentence.subjects.map((subject) =>
-		matchesSubject(entry, subject),
-	);
-	return sentence.join === "and" ? hits.every(Boolean) : hits.some(Boolean);
-}
-
-function matchesSubject(entry: SearchEntry, subject: string): boolean {
-	if (subject === "none") return entry.type === "paper" && entry.topic === null;
-	const value = subject.slice(2);
-	if (subject.startsWith("t:")) return entry.topic?.name === value;
-	if (subject.startsWith("f:")) return entry.topic?.field === value;
-	if (subject.startsWith("k:")) return entry.keywords.includes(value);
-	return false;
-}
-
-// "conference" or "conference|track"
-function matchesVenue(entry: SearchEntry, venue: string): boolean {
-	if (venue === "") return true;
-	if (entry.venue === null) return false;
-	const written = venueOf(entry.venue);
-	const bar = venue.indexOf("|");
-	if (bar === -1) return written.conference === venue;
-	return (
-		written.conference === venue.slice(0, bar) &&
-		written.track === venue.slice(bar + 1)
-	);
-}
-
-function matchesTime(entry: SearchEntry, time: string, today: string): boolean {
-	if (time === "today") return entry.date === today;
-	if (time === "week") {
-		const first = new Date(Date.parse(`${today}T00:00:00Z`) - 6 * DAY_MS);
-		return (
-			entry.date >= first.toISOString().slice(0, 10) && entry.date <= today
-		);
-	}
-	if (time.startsWith("m:")) return entry.date.startsWith(time.slice(2));
-	return time === "any";
-}
-
-function matchesMarks(
-	entry: SearchEntry,
-	wanted: Sentence["marks"],
-	marks: EntryMarks,
-): boolean {
-	if (wanted.read !== null) {
-		if (entry.type !== "paper" || marks.read !== wanted.read) return false;
-	}
-	if (!wanted.tags.every((tag) => marks.tags.includes(tag))) return false;
-	if (wanted.commented && !marks.commented) return false;
-	if (wanted.highlighted && !marks.highlighted) return false;
-	return !wanted.adHoc || marks.adHoc;
-}
-
-function opensDays(sentence: Sentence): boolean {
-	return (
-		sentence.time === "any" ||
-		sentence.kind !== "all" ||
-		sentence.subjects.length > 0 ||
-		sentence.venue !== "" ||
-		sentence.marks.read !== null ||
-		sentence.marks.tags.length > 0 ||
-		sentence.marks.commented ||
-		sentence.marks.highlighted ||
-		sentence.marks.adHoc
-	);
-}
+} from "./choices.ts";
+import {
+	type EntryMarks,
+	matchesSentence,
+	opensDays,
+	type Sentence,
+	startingSentence,
+	wantsMarks,
+} from "./sentence.ts";
 
 export type SearchDeps = {
 	entries: () => SearchEntry[];
@@ -193,25 +70,11 @@ const PANEL_TITLES: Record<Blank, string> = {
 	time: "Time",
 	read: "Your marks",
 };
-const KIND_WORDS: Record<Sentence["kind"], string> = {
-	all: "everything",
-	paper: "papers",
-	reading: "news and articles",
-};
-const READ_WORDS = {
-	unread: "unread",
-	abstract: "abstract read",
-	paper: "paper read",
-};
 
 function subjectPhrase(sentence: Sentence): string {
 	if (sentence.subjects.length === 0) return "any subject";
-	const phrases = sentence.subjects.map((subject) => {
-		if (subject === "none") return "no topic yet";
-		if (subject.startsWith("f:")) return `anything in ${subject.slice(2)}`;
-		return subject.slice(2);
-	});
-	return phrases.join(sentence.join === "and" ? " and " : " or ");
+	const joined = sentence.join === "and" ? " and " : " or ";
+	return sentence.subjects.map(subjectLabel).join(joined);
 }
 
 function venuePhrase(venue: string): string {
@@ -225,7 +88,7 @@ function venuePhrase(venue: string): string {
 
 function readPhrase(marks: Sentence["marks"]): string {
 	const parts: string[] = [];
-	if (marks.read !== null) parts.push(READ_WORDS[marks.read]);
+	if (marks.read !== null) parts.push(READS[marks.read].word);
 	for (const tag of marks.tags) parts.push(`tagged ${tag}`);
 	if (marks.commented) parts.push("commented");
 	if (marks.highlighted) parts.push("highlighted");
@@ -233,9 +96,7 @@ function readPhrase(marks: Sentence["marks"]): string {
 	return parts.length > 0 ? parts.join(" and ") : "read or not";
 }
 
-type BlankButton = { button: HTMLButtonElement; words: Text };
-
-function blankButton(id: Blank, press: (id: Blank) => void): BlankButton {
+function blankButton(id: Blank, press: (id: Blank) => void) {
 	const words = new Text();
 	const button = el(
 		"button",
@@ -244,11 +105,11 @@ function blankButton(id: Blank, press: (id: Blank) => void): BlankButton {
 			class: "search__blank",
 			"data-blank": id,
 			"aria-controls": "search-choices",
+			click: () => press(id),
 		},
 		words,
 	);
-	button.addEventListener("click", () => press(id));
-	return { button: button, words: words };
+	return { button, words };
 }
 
 export function createSearch(
@@ -267,7 +128,7 @@ export function createSearch(
 
 	const live = el("p", { class: "visually-hidden", "aria-live": "polite" });
 	// Redraws keep these buttons
-	const blanks: Record<Blank, BlankButton> = {
+	const blanks = {
 		kind: blankButton("kind", toggle),
 		subject: blankButton("subject", toggle),
 		venue: blankButton("venue", toggle),
@@ -299,14 +160,17 @@ export function createSearch(
 	const tally = el("p", { class: "search__tally" }, counts);
 	const resetButton = el(
 		"button",
-		{ type: "button", class: "search__reset" },
+		{
+			type: "button",
+			class: "search__reset",
+			click: () => {
+				reset();
+				// Reset removes its own button
+				blanks.kind.button.focus();
+			},
+		},
 		"Reset",
 	);
-	resetButton.addEventListener("click", () => {
-		reset();
-		// Reset removes its own button
-		blanks.kind.button.focus();
-	});
 	// Shown while older months load
 	const looking = el(
 		"p",
@@ -375,15 +239,7 @@ export function createSearch(
 		drawBlank("subject", subjectPhrase(sentence), sentence.subjects.length > 0);
 		drawBlank("venue", venuePhrase(sentence.venue), sentence.venue !== "");
 		drawBlank("time", timeWord(sentence.time, today), true);
-		drawBlank(
-			"read",
-			readPhrase(marks),
-			marks.read !== null ||
-				marks.tags.length > 0 ||
-				marks.commented ||
-				marks.highlighted ||
-				marks.adHoc,
-		);
+		drawBlank("read", readPhrase(marks), wantsMarks(marks));
 	}
 
 	const sameAsStart = () =>
@@ -446,18 +302,17 @@ export function createSearch(
 			panel.replaceChildren();
 			return;
 		}
-		const title = el("p", {
-			class: "search__choices-title",
-			id: "search-choices-title",
-		});
-		title.append(`${PANEL_TITLES[open]} `);
-		if (open !== "read") title.append(el("b", null, blanks[open].words.data));
+		const title = el(
+			"p",
+			{ class: "search__choices-title", id: "search-choices-title" },
+			`${PANEL_TITLES[open]} `,
+			open !== "read" && el("b", null, blanks[open].words.data),
+		);
 		const done = el(
 			"button",
-			{ type: "button", class: "search__done" },
+			{ type: "button", class: "search__done", click: () => toggle(null) },
 			"Done",
 		);
-		done.addEventListener("click", () => toggle(null));
 		const head = el(
 			"div",
 			{ class: "search__choices-head" },
@@ -531,6 +386,12 @@ export function createSearch(
 		else if (was !== null) focusBlank(was);
 	}
 
+	function close() {
+		open = null;
+		drawSentence();
+		drawPanel();
+	}
+
 	function focusBlank(id: Blank) {
 		blanks[id].button.focus({ preventScroll: true });
 	}
@@ -599,19 +460,20 @@ export function createSearch(
 		);
 	}
 
-	function focusOn(subject: string) {
-		if (!sentence.subjects.includes(subject))
-			sentence = { ...sentence, subjects: [...sentence.subjects, subject] };
+	function ask(next: Sentence) {
+		sentence = next;
 		typed = "";
 		open = null;
 		apply();
 	}
 
+	function focusOn(subject: string) {
+		const subjects = [...new Set([...sentence.subjects, subject])];
+		ask({ ...sentence, subjects });
+	}
+
 	function reset() {
-		sentence = startingSentence(today);
-		typed = "";
-		open = null;
-		apply();
+		ask(startingSentence(today));
 	}
 
 	function showAnyTime() {
@@ -619,10 +481,7 @@ export function createSearch(
 	}
 
 	function showDay(date: string) {
-		sentence = { ...startingSentence(today), time: `m:${date.slice(0, 7)}` };
-		typed = "";
-		open = null;
-		apply();
+		ask({ ...startingSentence(today), time: `m:${date.slice(0, 7)}` });
 	}
 
 	function refresh() {
@@ -668,20 +527,12 @@ export function createSearch(
 	// Path outlives redrawn button
 	document.addEventListener("focusin", (event) => {
 		if (open === null || isPhone()) return;
-		if (!event.composedPath().includes(root)) {
-			open = null;
-			drawSentence();
-			drawPanel();
-		}
+		if (!event.composedPath().includes(root)) close();
 	});
 	document.addEventListener("click", (event) => {
 		if (open === null) return;
 		const path = event.composedPath();
-		if (!path.includes(root) || path.includes(backdrop)) {
-			open = null;
-			drawSentence();
-			drawPanel();
-		}
+		if (!path.includes(root) || path.includes(backdrop)) close();
 	});
 	window.addEventListener("resize", place);
 	window.addEventListener("scroll", place, { passive: true });
@@ -695,14 +546,5 @@ export function createSearch(
 		refresh,
 		rescope,
 		arrived: apply,
-	};
-}
-
-type EntryNotes = { commented: boolean; highlighted: boolean };
-
-export function notesOfThreads(threads: Thread[]): EntryNotes {
-	return {
-		commented: threads.some((thread) => thread.comments.length > 0),
-		highlighted: threads.some((thread) => thread.highlight === true),
 	};
 }

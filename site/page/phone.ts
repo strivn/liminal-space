@@ -500,13 +500,16 @@ function readToggleToPress(entry: HTMLElement): HTMLButtonElement | null {
 }
 
 function swipeUnder(entry: HTMLElement): HTMLElement {
-	const under = el("div", { class: "entry__swipe", "aria-hidden": "true" });
 	const label = el("span", { class: "entry__swipe-label" });
-	under.append(label);
+	const under = el(
+		"div",
+		{ class: "entry__swipe", "aria-hidden": "true" },
+		label,
+	);
 	const toggle = readToggleToPress(entry);
 	if (toggle === null) return under;
 	if (toggle.getAttribute("aria-pressed") === "true") {
-		label.append(iconSvg("unread"), "Unread");
+		label.append(iconSvg("mail"), "Unread");
 		return under;
 	}
 	const icon = toggle.querySelector("svg");

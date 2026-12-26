@@ -63,15 +63,6 @@ export function readStateOf(saved: unknown): ReadState {
 	return state;
 }
 
-export function copyReadState(state: ReadState): ReadState {
-	const copy: ReadState = Object.create(null);
-	for (const id of Object.keys(state)) {
-		const mark = state[id];
-		if (mark !== undefined) copy[id] = { depth: mark.depth, date: mark.date };
-	}
-	return copy;
-}
-
 export function toggleRead(
 	state: ReadState,
 	id: string,

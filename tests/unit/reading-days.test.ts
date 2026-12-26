@@ -3,19 +3,19 @@ import { afterAll, afterEach, beforeAll, beforeEach, test, vi } from "vitest";
 import { readCounts } from "../../site/page/state.ts";
 import type { ReadState } from "../../site/page/types.ts";
 import type { D1 } from "../support/cloud.ts";
+import { noCost } from "../support/counted-db.ts";
 import {
 	type OwnerWorker,
 	startOwnerWorker,
 	workerModule,
 } from "../support/owner-worker.ts";
 
-type Cost = { rowsRead: number; rowsWritten: number };
 type McpModule = {
-	answerMcp(
+	answerMcpMessage(
 		request: Request,
 		env: unknown,
+		ctx: unknown,
 		log: object,
-		count: (cost: Cost) => void,
 	): Promise<Response>;
 };
 type RpcBody = {
@@ -38,7 +38,7 @@ let seq = 0;
 
 beforeAll(async () => {
 	worker = await startOwnerWorker();
-	mcp = await workerModule<McpModule>("mcp.ts");
+	mcp = await workerModule<McpModule>("mcp/protocol.ts");
 });
 afterAll(async () => {
 	await worker.stop();
@@ -55,7 +55,7 @@ afterEach(() => {
 });
 
 async function call(args: object, db: D1 = worker.db) {
-	const costs: Cost[] = [];
+	const cost = noCost();
 	const request = new Request("https://ivan.wiryadi.com/liminal-space/mcp", {
 		method: "POST",
 		headers: { "Content-Type": "application/json" },
@@ -66,11 +66,9 @@ async function call(args: object, db: D1 = worker.db) {
 			params: { name: "get_reading_days", arguments: args },
 		}),
 	});
-	const answer = await mcp.answerMcp(request, { DB: db }, {}, (cost) => {
-		costs.push(cost);
-	});
+	const answer = await mcp.answerMcpMessage(request, { DB: db }, {}, cost);
 	const body: RpcBody = await answer.json();
-	return { body: body, costs: costs };
+	return { body: body, cost: cost };
 }
 
 function textOf(body: RpcBody): string {
@@ -119,10 +117,6 @@ async function fillDays(firstBack: number, lastBack: number) {
 			"INSERT OR IGNORE INTO read_state (entry_id, depth, date) SELECT id, 'paper', date FROM entries",
 		)
 		.run();
-}
-
-function rowsRead(costs: Cost[]): number {
-	return costs.reduce((sum, cost) => sum + cost.rowsRead, 0);
 }
 
 test("a day's counts match the page's heatmap: news and an old read mark don't count, and only a paper read in full counts as full", async () => {
@@ -190,9 +184,9 @@ test("without any digest, latest is null and days is empty", async () => {
 
 test("security: days that isn't a whole number from 1 to 84 is refused before any database query", async () => {
 	for (const days of [0, 85, -1, 1.5, "14", null, [14]]) {
-		const { body, costs } = await call({ days: days });
+		const { body, cost } = await call({ days: days });
 		assert.equal(body.error?.code, INVALID_PARAMS, JSON.stringify(days));
-		assert.equal(costs.length, 0, JSON.stringify(days));
+		assert.equal(cost.queries, 0, JSON.stringify(days));
 	}
 	for (const days of [1, 84]) {
 		assert.equal((await call({ days: days })).body.error, undefined);
@@ -208,25 +202,25 @@ test("one call makes one trip to the database with two statements", async () => 
 			return worker.db.batch(statements);
 		},
 	};
-	const { costs } = await call({ days: 84 }, db);
+	const { cost } = await call({ days: 84 }, db);
 	assert.equal(trips, 1);
-	assert.equal(costs.length, 2);
+	assert.equal(cost.queries, 2);
 });
 
 test("a year of older entries doesn't raise the rows a call reads", async () => {
 	await fillDays(0, 13);
-	const before = rowsRead((await call({ days: 14 })).costs);
+	const before = (await call({ days: 14 })).cost.rowsRead;
 	await fillDays(14, 378);
-	const after = rowsRead((await call({ days: 14 })).costs);
+	const after = (await call({ days: 14 })).cost.rowsRead;
 	assert.ok(before > 0);
 	assert.equal(after, before);
 });
 
 test("news in the days asked for doesn't raise the rows a call reads", async () => {
 	await fillDays(0, 13);
-	const before = rowsRead((await call({ days: 14 })).costs);
+	const before = (await call({ days: 14 })).cost.rowsRead;
 	for (let k = 0; k < 20; k++) await addEntry("2026-12-20", "news", null);
-	const after = rowsRead((await call({ days: 14 })).costs);
+	const after = (await call({ days: 14 })).cost.rowsRead;
 	assert.equal(after, before);
 });
 
