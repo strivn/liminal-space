@@ -57,7 +57,12 @@ function redirectTarget(response: Response, from: string): string | null {
 	if (response.status < 300 || response.status >= 400 || location === null) {
 		return null;
 	}
-	return new URL(location, from).href;
+	// Header bytes above ASCII, percent-encoded
+	const ascii = location.replace(
+		/[\x80-\xff]/g,
+		(byte) => `%${byte.charCodeAt(0).toString(16)}`,
+	);
+	return new URL(ascii, from).href;
 }
 
 export function sourceLimit(venue: string): number {
