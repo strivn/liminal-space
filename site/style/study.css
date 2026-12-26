@@ -6,10 +6,10 @@
 	--han:
 		"PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei",
 		sans-serif;
-	--tag-meaning-bg: #e4ece6;
-	--tag-meaning: #2f5b3c;
-	--tag-sound-bg: #f3ead6;
-	--tag-sound: #6e4e00;
+	--tag-meaning-bg: light-dark(#e4ece6, #24352a);
+	--tag-meaning: light-dark(#2f5b3c, #a9d4b4);
+	--tag-sound-bg: light-dark(#f3ead6, #3a3220);
+	--tag-sound: light-dark(#6e4e00, #f0d58a);
 	position: absolute;
 	z-index: var(--z-selection);
 	width: 380px;
@@ -24,14 +24,6 @@
 	border-radius: 6px;
 	box-shadow: var(--shadow-hover);
 	font-family: var(--font-sans);
-}
-@media (prefers-color-scheme: dark) {
-	.study-tip {
-		--tag-meaning-bg: #24352a;
-		--tag-meaning: #a9d4b4;
-		--tag-sound-bg: #3a3220;
-		--tag-sound: #f0d58a;
-	}
 }
 /* Bridges the pointer's path */
 .study-tip::before {
