@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFile, execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -24,6 +24,8 @@ import { closeServers, serve } from "../support/local-server.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const SCRIPT = path.join(ROOT, "scripts", "deploy", "build-site.ts");
+const COMMIT = "5ec760d";
+const run = promisify(execFile);
 
 const folders: string[] = [];
 afterEach(closeServers);
@@ -43,146 +45,142 @@ function siteCopy() {
 	});
 	const digests = path.join(folder, "digests.js");
 	fs.writeFileSync(digests, 'digest({"date":"2026-11-01","entries":[]});\n');
-	return { site: site, digests: digests, dist: path.join(folder, "dist") };
-}
-
-function build(copy: ReturnType<typeof siteCopy>) {
-	execFileSync(process.execPath, [SCRIPT, copy.digests, copy.dist], {
-		env: { ...process.env, LIMINAL_SITE: copy.site },
-	});
-	const page = path.join(copy.dist, "liminal-space");
-	const read = (file: string) => fs.readFileSync(path.join(page, file), "utf8");
 	return {
-		html: [...read("index.html").matchAll(/(?:href|src)="([^"]+)"/g)].map(
-			(match) => match[1] || "",
-		),
-		style: [...read("style.css").matchAll(/url\(([^)]+)\)/g)].map(
-			(match) => match[1] || "",
-		),
-		katex: [...read("katex/katex.min.css").matchAll(/url\(([^)]+)\)/g)].map(
-			(match) => match[1] || "",
-		),
+		folder: folder,
+		site: site,
+		digests: digests,
+		dist: path.join(folder, "dist"),
+		page: path.join(folder, "dist", "liminal-space"),
 	};
 }
+type Copy = ReturnType<typeof siteCopy>;
 
-function changed(before: string[], after: string[]) {
-	assert.equal(before.length, after.length);
-	return before
-		.map((address, at) => `${address} -> ${after[at]}`)
-		.filter((_pair, at) => before[at] !== after[at]);
+async function tryBuild(
+	copy: Copy,
+	options: string[] = [],
+	env: Record<string, string> = {},
+) {
+	const args = [SCRIPT, ...options, copy.digests, copy.dist];
+	try {
+		await run(process.execPath, args, {
+			env: { ...process.env, LIMINAL_SITE: copy.site, ...env },
+		});
+		return { code: 0, stderr: "" };
+	} catch (error) {
+		const failed = error as { code: number; stderr: string };
+		return { code: failed.code, stderr: failed.stderr };
+	}
 }
 
-test("a changed KaTeX font gets a new address, and so does the KaTeX stylesheet naming it", () => {
-	const copy = siteCopy();
-	const before = build(copy);
-	fs.appendFileSync(
-		path.join(copy.site, "katex", "fonts", "KaTeX_Main-Regular.woff2"),
-		"x",
-	);
-	const after = build(copy);
-	const fonts = changed(before.katex, after.katex);
-	assert.equal(fonts.length, 1, fonts.join("\n"));
-	assert.match(
-		fonts[0] || "",
-		/^fonts\/KaTeX_Main-Regular\.woff2\?v=\w{12} -> fonts\/KaTeX_Main-Regular\.woff2\?v=\w{12}$/,
-	);
-	const page = changed(before.html, after.html);
-	assert.equal(page.length, 1, page.join("\n"));
-	assert.match(page[0] || "", /^katex\/katex\.min\.css\?v=/);
-	assert.deepEqual(changed(before.style, after.style), []);
-});
-
-test("a changed page font gets a new address, and so does style.css naming it", () => {
-	const copy = siteCopy();
-	const before = build(copy);
-	fs.appendFileSync(
-		path.join(copy.site, "fonts", "Manrope-Variable-latin.woff2"),
-		"x",
-	);
-	const after = build(copy);
-	assert.equal(changed(before.style, after.style).length, 1);
-	const page = changed(before.html, after.html);
-	assert.equal(page.length, 2, page.join("\n"));
-	assert.match(page[0] || "", /^fonts\/Manrope-Variable-latin\.woff2\?v=/);
-	assert.match(page[1] || "", /^style\.css\?v=/);
-	const preload = after.html.find((address) =>
-		address.includes("Manrope-Variable-latin"),
-	);
-	assert.ok(preload);
-	assert.ok(after.style.includes(preload), preload);
-	assert.deepEqual(changed(before.katex, after.katex), []);
-});
-
-function rendererAddress(copy: ReturnType<typeof siteCopy>) {
-	build(copy);
-	const script = fs.readFileSync(
-		path.join(copy.dist, "liminal-space", "app.js"),
-		"utf8",
-	);
-	return script.match(
-		/import\("(\.\/claude-markdown\.js\?v=[0-9a-f]{12})"\)/,
-	)?.[1];
+async function build(
+	copy: Copy,
+	options: string[] = [],
+	env: Record<string, string> = {},
+) {
+	assert.deepEqual(await tryBuild(copy, options, env), { code: 0, stderr: "" });
 }
 
-test("the built page loads the Markdown renderer at an address that changes with its contents", () => {
-	const copy = siteCopy();
-	const before = rendererAddress(copy);
-	assert.ok(before, "app.js imports claude-markdown.js?v=<12 hex digits>");
-	fs.appendFileSync(
-		path.join(copy.site, "claude-markdown.js"),
-		"\n// changed\n",
+const readPage = (copy: Copy, file: string) =>
+	fs.readFileSync(path.join(copy.page, file), "utf8");
+const readData = (copy: Copy, file: string) =>
+	JSON.parse(readPage(copy, `data/${file}`));
+
+const ADDRESSES = {
+	"index.html": /(?:href|src)="([^"]+)"/g,
+	"style.css": /url\(([^)]+)\)/g,
+	"katex/katex.min.css": /url\(([^)]+)\)/g,
+	"app.js": /import\("([^"]+)"\)/g,
+};
+
+function addressesIn(copy: Copy) {
+	const found = Object.entries(ADDRESSES).flatMap(([file, pattern]) =>
+		[...readPage(copy, file).matchAll(pattern)].map(
+			(match) => `${file}: ${match[1]}`,
+		),
 	);
-	const after = rendererAddress(copy);
-	assert.ok(after, "app.js still imports claude-markdown.js?v=<12 hex digits>");
-	assert.notEqual(after, before);
+	return [...new Set(found)];
+}
+
+test("a changed font or script gets a new address, and so does each file naming it, and nothing else does", async () => {
+	const copy = siteCopy();
+	await build(copy);
+	let before = addressesIn(copy);
+	for (const [file, renamed] of [
+		[
+			"katex/fonts/KaTeX_Main-Regular.woff2",
+			[
+				"index.html: katex/katex.min.css",
+				"katex/katex.min.css: fonts/KaTeX_Main-Regular.woff2",
+			],
+		],
+		[
+			"fonts/Manrope-Variable-latin.woff2",
+			[
+				"index.html: fonts/Manrope-Variable-latin.woff2",
+				"index.html: style.css",
+				"style.css: fonts/Manrope-Variable-latin.woff2",
+			],
+		],
+		[
+			"claude-markdown.js",
+			["index.html: app.js", "app.js: ./claude-markdown.js"],
+		],
+	] as const) {
+		fs.appendFileSync(path.join(copy.site, file), "\n");
+		await build(copy);
+		const after = addressesIn(copy);
+		assert.equal(after.length, before.length, file);
+		const changed = after.filter((address, at) => address !== before[at]);
+		assert.deepEqual(
+			changed.map((address) => address.replace(/\?v=[0-9a-f]{12}$/, "")),
+			renamed,
+		);
+		before = after;
+	}
+	const preloaded = before.find((address) =>
+		address.startsWith("index.html: fonts/Manrope-Variable-latin.woff2?v="),
+	);
+	assert.ok(preloaded);
+	assert.ok(before.includes(preloaded.replace("index.html", "style.css")));
 });
 
-test("the built site holds the Claude icon", () => {
+test("the built site holds the Claude icon", async () => {
 	const copy = siteCopy();
-	build(copy);
-	const built = path.join(copy.dist, "liminal-space", "claude-sonnet.svg");
-	assert.ok(fs.existsSync(built), "the build copied claude-sonnet.svg");
+	await build(copy);
 	assert.equal(
-		fs.readFileSync(built, "utf8"),
+		readPage(copy, "claude-sonnet.svg"),
 		fs.readFileSync(path.join(copy.site, "claude-sonnet.svg"), "utf8"),
 	);
 });
 
-test("security: --staging refuses anything but a commit id, and builds nothing", () => {
+test("security: --staging refuses anything but a commit id, and builds nothing", async () => {
 	const copy = siteCopy();
 	for (const commit of ['<b onmouseover="x">', "develop", "5ec760"]) {
-		let failure = "";
-		try {
-			execFileSync(
-				process.execPath,
-				[SCRIPT, "--staging", commit, copy.digests, copy.dist],
-				{
-					env: { ...process.env, LIMINAL_SITE: copy.site },
-					stdio: "pipe",
-				},
-			);
-		} catch (error) {
-			failure = String((error as { stderr?: Buffer }).stderr);
-		}
-		assert.match(
-			failure,
-			/--staging takes a commit id/,
-			`the refusal for ${commit}`,
-		);
+		const { code, stderr } = await tryBuild(copy, ["--staging", commit]);
+		assert.equal(code, 1, commit);
+		assert.match(stderr, /--staging takes a commit id/, commit);
 		assert.equal(fs.existsSync(copy.dist), false, `a build for ${commit}`);
 	}
 });
 
-function builtFolder(copy: ReturnType<typeof siteCopy>, commit?: string) {
-	let staging: string[] = [];
-	if (commit !== undefined) staging = ["--staging", commit];
-	execFileSync(
-		process.execPath,
-		[SCRIPT, ...staging, copy.digests, copy.dist],
-		{ env: { ...process.env, LIMINAL_SITE: copy.site } },
+test("an unknown option or a third path prints the usage line and builds nothing", async () => {
+	const copy = siteCopy();
+	for (const extra of ["--stagin", "another-file.js"]) {
+		const { code, stderr } = await tryBuild(copy, [extra]);
+		assert.equal(code, 1, extra);
+		assert.match(stderr, /^usage: .*build-site\.ts .*\n$/, extra);
+		assert.equal(fs.existsSync(copy.dist), false, `a build with ${extra}`);
+	}
+});
+
+test("a --local build lets the page run its scripts from any address it is served at", async () => {
+	const copy = siteCopy();
+	await build(copy, ["--local"]);
+	const policy = servedHeaders(copy.dist)["/liminal-space/index.html"]?.find(
+		(header) => header.startsWith("Content-Security-Policy:"),
 	);
-	return copy.dist;
-}
+	assert.match(policy ?? "", /; script-src 'self' /);
+});
 
 function servedHeaders(dist: string) {
 	const rules: { path: RegExp; headers: string[] }[] = [];
@@ -238,9 +236,10 @@ function robotMayRead(robots: string, agent: string, address: string) {
 	return matching[0]?.[0] ?? true;
 }
 
-test("security: a staging build's robots.txt keeps every robot off every address and names no sitemap, and every file is served with noindex", () => {
-	const dist = builtFolder(siteCopy(), "5ec760d");
-	const robots = fs.readFileSync(path.join(dist, "robots.txt"), "utf8");
+test("security: a staging build's robots.txt keeps every robot off every address and names no sitemap, and every file is served with noindex", async () => {
+	const copy = siteCopy();
+	await build(copy, ["--staging", COMMIT]);
+	const robots = fs.readFileSync(path.join(copy.dist, "robots.txt"), "utf8");
 	for (const agent of ["Googlebot", "GPTBot", "Claude-User", "ChatGPT-User"]) {
 		for (const address of [
 			"/liminal-space/",
@@ -255,11 +254,8 @@ test("security: a staging build's robots.txt keeps every robot off every address
 		}
 	}
 	assert.doesNotMatch(robots, /Sitemap:/);
-	assert.equal(
-		fs.existsSync(path.join(dist, "liminal-space", "sitemap.xml")),
-		false,
-	);
-	for (const [address, headers] of Object.entries(servedHeaders(dist))) {
+	assert.equal(fs.existsSync(path.join(copy.page, "sitemap.xml")), false);
+	for (const [address, headers] of Object.entries(servedHeaders(copy.dist))) {
 		assert.ok(
 			headers.includes("X-Robots-Tag: noindex"),
 			`${address} is served with noindex`,
@@ -267,9 +263,11 @@ test("security: a staging build's robots.txt keeps every robot off every address
 	}
 });
 
-test("security: every file of a public or a staging build is served with nosniff, HSTS and a Referrer-Policy", () => {
-	for (const commit of [undefined, "5ec760d"]) {
-		const served = servedHeaders(builtFolder(siteCopy(), commit));
+test("security: every file of a public or a staging build is served with nosniff, HSTS and a Referrer-Policy", async () => {
+	for (const options of [[], ["--staging", COMMIT]]) {
+		const copy = siteCopy();
+		await build(copy, options);
+		const served = servedHeaders(copy.dist);
 		assert.ok(Object.keys(served).length > 10, "the build serves its files");
 		for (const [address, headers] of Object.entries(served)) {
 			for (const header of [
@@ -279,14 +277,14 @@ test("security: every file of a public or a staging build is served with nosniff
 			]) {
 				assert.ok(
 					headers.includes(header),
-					`${address} (${commit || "public"}) has ${header}`,
+					`${address} (${options[0] || "public"}) has ${header}`,
 				);
 			}
 		}
 	}
 });
 
-test("privacy: the build fails when any published file holds an Anthropic API key", () => {
+test("privacy: the build fails when any published file holds an Anthropic API key", async () => {
 	const key = "sk-ant-api03-0123456789abcdefABCDEF_-0123456789abcdef";
 	for (const file of ["app.js", "katex/katex.min.css", "fonts/NOTICE.txt"]) {
 		const copy = siteCopy();
@@ -294,15 +292,8 @@ test("privacy: the build fails when any published file holds an Anthropic API ke
 		fs.mkdirSync(path.dirname(planted), { recursive: true });
 		fs.appendFileSync(planted, `\n/* ${key} */\n`);
 
-		let failure = "";
-		try {
-			execFileSync(process.execPath, [SCRIPT, copy.digests, copy.dist], {
-				env: { ...process.env, LIMINAL_SITE: copy.site },
-				stdio: "pipe",
-			});
-		} catch (error) {
-			failure = String((error as { stderr?: Buffer }).stderr);
-		}
+		const { code, stderr: failure } = await tryBuild(copy);
+		assert.equal(code, 1, file);
 		assert.match(failure, /Anthropic API key/, `the refusal for ${file}`);
 		assert.match(failure, /liminal-space\//, `the published file for ${file}`);
 		assert.ok(!failure.includes(key), `the key is not repeated for ${file}`);
@@ -321,26 +312,6 @@ function newsOn(n: number, date: string, extra: Record<string, unknown> = {}) {
 	return newsStory(n, { authors: [], published: date, ...extra });
 }
 
-type Copy = ReturnType<typeof siteCopy>;
-
-async function tryBuild(copy: Copy) {
-	try {
-		await promisify(execFile)(
-			process.execPath,
-			[SCRIPT, copy.digests, copy.dist],
-			{
-				env: { ...process.env, LIMINAL_SITE: copy.site },
-			},
-		);
-		return { code: 0, stderr: "" };
-	} catch (error) {
-		const failed = error as { code: number; stderr: string };
-		return { code: failed.code, stderr: String(failed.stderr) };
-	}
-}
-
-const dataOf = (copy: Copy) => path.join(copy.dist, "liminal-space", "data");
-
 function filesUnder(folder: string): Record<string, string> {
 	const found: Record<string, string> = {};
 	for (const entry of fs.readdirSync(folder, {
@@ -355,22 +326,21 @@ function filesUnder(folder: string): Record<string, string> {
 	return found;
 }
 
-const MONTHS = () => (copy: Copy) =>
-	fs.readdirSync(path.join(dataOf(copy), "months")).sort();
+const monthFiles = (copy: Copy) =>
+	fs.readdirSync(path.join(copy.page, "data", "months")).sort();
 
-test("data/newest.json holds the lines of the newest 3 days, across months", () => {
+test("data/newest.json holds the lines of the newest 3 days, across months", async () => {
 	const copy = siteCopy();
 	const dates = ["2026-09-28", "2026-10-02", "2026-09-30", "2026-10-01"];
 	fs.writeFileSync(
 		copy.digests,
 		dates.map((date, n) => digestLine(date, [paperOn(n + 1, date)])).join(""),
 	);
-	build(copy);
-	const newest = JSON.parse(
-		fs.readFileSync(path.join(dataOf(copy), "newest.json"), "utf8"),
-	);
+	await build(copy);
 	assert.deepEqual(
-		newest.lines.map((one: { date: string }) => one.date).sort(),
+		readData(copy, "newest.json")
+			.lines.map((one: { date: string }) => one.date)
+			.sort(),
 		["2026-09-30", "2026-10-01", "2026-10-02"],
 	);
 });
@@ -391,11 +361,9 @@ test("the build writes the index, month files and public Markdown, a pull of the
 	fs.writeFileSync(copy.digests, first);
 	fs.writeFileSync(path.join(copy.site, "digests.js"), "secret\n");
 	fs.writeFileSync(path.join(copy.site, "digests.pulled.js"), "secret\n");
-	assert.equal((await tryBuild(copy)).code, 0);
+	await build(copy);
 
-	const index = JSON.parse(
-		fs.readFileSync(path.join(dataOf(copy), "index.json"), "utf8"),
-	);
+	const index = readData(copy, "index.json");
 	assert.deepEqual(
 		index.days.map((day: { date: string }) => day.date),
 		["2026-10-04", "2026-09-30"],
@@ -408,12 +376,9 @@ test("the build writes the index, month files and public Markdown, a pull of the
 	assert.equal(index.days[0].month, "2026-10");
 	assert.deepEqual(Object.keys(index.months).sort(), ["2026-09", "2026-10"]);
 
-	const before = MONTHS()(copy);
+	const before = monthFiles(copy);
 	assert.equal(before.length, 2);
-	const monthFile = JSON.parse(
-		fs.readFileSync(path.join(dataOf(copy), index.months["2026-10"]), "utf8"),
-	);
-	assert.deepEqual(monthFile.lines, [
+	assert.deepEqual(readData(copy, index.months["2026-10"]).lines, [
 		{
 			date: "2026-10-04",
 			entries: [paperOn(2, "2026-10-04"), paperOn(3, "2026-10-04"), october],
@@ -432,10 +397,7 @@ test("the build writes the index, month files and public Markdown, a pull of the
 		);
 	}
 
-	const markdown = fs.readFileSync(
-		path.join(copy.dist, "liminal-space", "digests", "2026-10-04.md"),
-		"utf8",
-	);
+	const markdown = readPage(copy, "digests/2026-10-04.md");
 	assert.ok(markdown.includes("> Real text\n"), markdown);
 	assert.ok(markdown.includes("> - the owner's marks: liked"), markdown);
 	assert.ok(
@@ -447,8 +409,7 @@ test("the build writes the index, month files and public Markdown, a pull of the
 
 	const site = await serve((incoming, out) => {
 		const file = path.join(
-			copy.dist,
-			"liminal-space",
+			copy.page,
 			new URL(incoming.url as string, "http://stand-in.test").pathname,
 		);
 		if (!fs.existsSync(file) || !fs.statSync(file).isFile()) {
@@ -459,101 +420,44 @@ test("the build writes the index, month files and public Markdown, a pull of the
 		out.end(fs.readFileSync(file));
 	});
 	const pulled = siteCopy();
-	await promisify(execFile)(
+	await run(
 		process.execPath,
 		[path.join(ROOT, "scripts", "deploy", "sync.ts"), "pull", pulled.digests],
 		{ env: { ...process.env, LIMINAL_URL: site } },
 	);
-	assert.equal((await tryBuild(pulled)).code, 0);
-	assert.deepEqual(filesUnder(dataOf(pulled)), filesUnder(dataOf(copy)));
+	await build(pulled);
+	assert.deepEqual(
+		filesUnder(path.join(pulled.page, "data")),
+		filesUnder(path.join(copy.page, "data")),
+	);
 
 	fs.writeFileSync(
 		copy.digests,
 		first + digestLine("2026-10-05", [paperOn(4, "2026-10-05")]),
 	);
-	assert.equal((await tryBuild(copy)).code, 0);
-	const after = MONTHS()(copy);
+	await build(copy);
+	const after = monthFiles(copy);
 	assert.equal(after[0], before[0], "September's file keeps its name");
 	assert.notEqual(after[1], before[1], "October's file has a new name");
 	assert.equal(after.length, 2, "the earlier October file is gone");
 });
 
-test("an empty digests file builds an empty index, lines of one date make one day, and a bad line or date stops the build and keeps the earlier one", async () => {
-	const empty = siteCopy();
-	fs.writeFileSync(empty.digests, "");
-	const joined = siteCopy();
+test("an empty digests file builds an empty index, and a bad line stops the next build and keeps that one", async () => {
+	const copy = siteCopy();
+	fs.writeFileSync(copy.digests, "");
+	await build(copy);
+	assert.deepEqual(readData(copy, "index.json").days, []);
+	assert.deepEqual(monthFiles(copy), []);
+
+	const kept = filesUnder(copy.dist);
 	fs.writeFileSync(
-		joined.digests,
-		digestLine("2026-10-04", [paperOn(2, "2026-10-04")]) +
-			digestLine("2026-10-04", [
-				paperOn(3, "2026-10-04"),
-				newsOn(4, "2026-10-04"),
-			]),
+		copy.digests,
+		`${digestLine("2026-09-30", [paperOn(1, "2026-09-30")])}not a digest line\n`,
 	);
-	const earlier = siteCopy();
-	assert.equal((await tryBuild(earlier)).code, 0);
-	const kept = filesUnder(earlier.dist);
-
-	const broken = [
-		["not a digest line", "doesn't load"],
-		["a date that climbs out of the folder", "../../../escaped"],
-		["a month that doesn't exist", "2026-13-01"],
-		["a day without its leading zero", "2026-10-4"],
-	];
-	const copies = broken.map(() => {
-		const copy = siteCopy();
-		return copy;
-	});
-	copies[0] && fs.cpSync(earlier.dist, copies[0].dist, { recursive: true });
-	broken.forEach(([, value], k) => {
-		const copy = copies[k] as Copy;
-		const text =
-			value === "doesn't load"
-				? "not a digest line\n"
-				: digestLine(value as string, [paperOn(2, "2026-10-04")]);
-		fs.writeFileSync(
-			copy.digests,
-			digestLine("2026-09-30", [paperOn(1, "2026-09-30")]) + text,
-		);
-	});
-	const [emptied, merged, ...failed] = await Promise.all(
-		[empty, joined, ...copies].map((copy) => tryBuild(copy)),
-	);
-	assert.equal(emptied?.code, 0);
-	assert.equal(merged?.code, 0);
-	const days = JSON.parse(
-		fs.readFileSync(path.join(dataOf(joined), "index.json"), "utf8"),
-	).days;
-	assert.deepEqual(
-		days.map((day: { date: string; entries: unknown[] }) => [
-			day.date,
-			day.entries.length,
-		]),
-		[["2026-10-04", 3]],
-	);
-	const index = JSON.parse(
-		fs.readFileSync(path.join(dataOf(empty), "index.json"), "utf8"),
-	);
-	assert.deepEqual(index.days, []);
-	assert.deepEqual(fs.readdirSync(path.join(dataOf(empty), "months")), []);
-
-	failed.forEach((result, k) => {
-		const what = broken[k]?.[0] ?? "";
-		const value = broken[k]?.[1] ?? "";
-		assert.notEqual(result.code, 0, what);
-		assert.match(result.stderr, /line 2/, what);
-		if (value !== "doesn't load") {
-			assert.match(result.stderr, /YYYY-MM-DD/, what);
-		}
-		assert.equal(
-			fs.existsSync(
-				path.join(path.dirname((copies[k] as Copy).dist), "escaped.md"),
-			),
-			false,
-			what,
-		);
-	});
-	assert.deepEqual(filesUnder((copies[0] as Copy).dist), kept);
+	const { code, stderr } = await tryBuild(copy);
+	assert.equal(code, 1);
+	assert.match(stderr, /line 2 .*doesn't load/);
+	assert.deepEqual(filesUnder(copy.dist), kept);
 });
 
 const SCIENTIST_AI = {
@@ -578,22 +482,6 @@ const SYSTEM_CARD = {
 	description: "The model card for Gemini 3, with its safety evaluations.",
 };
 
-test("the build writes one Markdown file a day and an index, and nothing else", () => {
-	const files = digestFiles(
-		siteData(
-			[
-				digestText("2026-10-19", [{ ...SCIENTIST_AI, id: "arxiv:2610.00009" }]),
-				digestText("2026-10-20", [SCIENTIST_AI, SYSTEM_CARD]),
-			].join("\n"),
-		),
-	);
-	assert.deepEqual([...files.keys()].sort(), [
-		"2026-10-19.md",
-		"2026-10-20.md",
-		"index.md",
-	]);
-});
-
 test("a day's file holds every entry of that day, a paper with its authors, links, arXiv id and whole abstract", () => {
 	const files = digestFiles(
 		siteData(digestText("2026-10-20", [SCIENTIST_AI, SYSTEM_CARD])),
@@ -607,7 +495,7 @@ test("a day's file holds every entry of that day, a paper with its authors, link
 	assert.ok(day.includes(SCIENTIST_AI.abstract), day);
 });
 
-test("the index lists each day newest first with its number of entries, each linking its file", () => {
+test("the public Markdown is one file a day and an index of the days, newest first, each with its number of entries", () => {
 	const files = digestFiles(
 		siteData(
 			[
@@ -619,11 +507,30 @@ test("the index lists each day newest first with its number of entries, each lin
 			].join("\n"),
 		),
 	);
+	assert.deepEqual([...files.keys()].sort(), [
+		"2026-10-19.md",
+		"2026-10-20.md",
+		"index.md",
+	]);
 	const index = files.get("index.md") ?? "";
 	assert.ok(
-		index.indexOf("[2026-10-20](2026-10-20.md): 1 entry") <
-			index.indexOf("[2026-10-19](2026-10-19.md): 2 entries"),
+		index.endsWith(
+			"- [2026-10-20](2026-10-20.md): 1 entry\n- [2026-10-19](2026-10-19.md): 2 entries\n",
+		),
 		index,
+	);
+});
+
+test("lines of one date make one day", () => {
+	const { index } = siteData(
+		[
+			digestText("2026-10-20", [SCIENTIST_AI]),
+			digestText("2026-10-20", [SYSTEM_CARD]),
+		].join("\n"),
+	);
+	assert.deepEqual(
+		index.days.map((day) => [day.date, day.entries.map((each) => each.id)]),
+		[["2026-10-20", [SCIENTIST_AI.id, SYSTEM_CARD.id]]],
 	);
 });
 
@@ -634,58 +541,52 @@ test("an empty digests file builds an index that says there are no digests yet",
 });
 
 test("security: a line whose date isn't a real day stops the build before any file name is made from it", () => {
-	for (const date of ["../../../../tmp/pwn", "2026-02-30", "20 October"]) {
+	for (const date of [
+		"../../../../tmp/pwn",
+		"../../../escaped",
+		"2026-02-30",
+		"2026-13-01",
+		"2026-10-4",
+		"20 October",
+	]) {
+		const text = `${digestText("2026-09-30", [])}\n${digestText(date, [SCIENTIST_AI])}`;
 		assert.throws(
-			() => siteData(digestText(date, [SCIENTIST_AI])),
-			/date must be YYYY-MM-DD/,
+			() => siteData(text),
+			/line 2 .*date must be YYYY-MM-DD/,
 			date,
 		);
 	}
 });
 
-function buildSelected(
-	copy: ReturnType<typeof siteCopy>,
+async function buildSelected(
+	copy: Copy,
 	rows: unknown,
 	env: Record<string, string> = {},
 ) {
 	fs.writeFileSync(
-		path.join(path.dirname(copy.digests), "digests.standouts.json"),
+		path.join(copy.folder, "digests.standouts.json"),
 		JSON.stringify(rows),
 	);
-	execFileSync(process.execPath, [SCRIPT, copy.digests, copy.dist], {
-		env: { ...process.env, LIMINAL_SITE: copy.site, ...env },
-	});
-	return path.join(copy.dist, "liminal-space");
+	await build(copy, [], env);
 }
 
-test("The site data holds each marked paper with its mark day and note, newest mark first", () => {
+test("The site data holds each marked paper with its mark day and note, newest mark first", async () => {
 	const copy = siteCopy();
-	const older = { id: "arxiv:2610.00001", type: "paper", title: "Older" };
-	const newer = { id: "arxiv:2610.00002", type: "paper", title: "Newer" };
-	const page = buildSelected(copy, [
-		{ entry: older, date: "2026-11-02", note: "Changed how I read evals" },
-		{
-			entry: newer,
-			date: "2026-11-20",
-			note: "The reason I distrust leaderboards",
-		},
-	]);
-	const selected = JSON.parse(
-		fs.readFileSync(path.join(page, "data", "selected.json"), "utf8"),
-	);
-	assert.deepEqual(selected, {
-		papers: [
-			{
-				entry: newer,
-				date: "2026-11-20",
-				note: "The reason I distrust leaderboards",
-			},
-			{ entry: older, date: "2026-11-02", note: "Changed how I read evals" },
-		],
-	});
+	const older = {
+		entry: { id: "arxiv:2610.00001", type: "paper", title: "Older" },
+		date: "2026-11-02",
+		note: "Changed how I read evals",
+	};
+	const newer = {
+		entry: { id: "arxiv:2610.00002", type: "paper", title: "Newer" },
+		date: "2026-11-20",
+		note: "The reason I distrust leaderboards",
+	};
+	await buildSelected(copy, [older, newer]);
+	assert.deepEqual(readData(copy, "selected.json"), { papers: [newer, older] });
 });
 
-test("privacy: the site data holds no comment, takeaway, tag, like or read mark of the owner", () => {
+test("privacy: the site data holds no comment, takeaway, tag, like or read mark of the owner", async () => {
 	const copy = siteCopy();
 	const owner = {
 		comments: "OWNER-COMMENT-7f3a",
@@ -699,10 +600,10 @@ test("privacy: the site data holds no comment, takeaway, tag, like or read mark 
 		liked: "arxiv:OWNER-LIKED-FILE-7f3a",
 	};
 	fs.writeFileSync(
-		path.join(path.dirname(copy.digests), "digests.read.json"),
+		path.join(copy.folder, "digests.read.json"),
 		JSON.stringify([files.read]),
 	);
-	const cache = path.join(path.dirname(copy.digests), "cache");
+	const cache = path.join(copy.folder, "cache");
 	fs.mkdirSync(cache);
 	fs.writeFileSync(
 		path.join(cache, "feedback.json"),
@@ -712,11 +613,8 @@ test("privacy: the site data holds no comment, takeaway, tag, like or read mark 
 		}),
 	);
 	const marked = { id: "arxiv:2610.00001", type: "paper", title: "Marked" };
-	fs.writeFileSync(
-		copy.digests,
-		`digest(${JSON.stringify({ date: "2026-11-01", entries: [marked] })});\n`,
-	);
-	const page = buildSelected(
+	fs.writeFileSync(copy.digests, digestLine("2026-11-01", [marked]));
+	await buildSelected(
 		copy,
 		[
 			{
@@ -728,18 +626,9 @@ test("privacy: the site data holds no comment, takeaway, tag, like or read mark 
 		],
 		{ LIMINAL_CACHE: cache },
 	);
-	const selected = JSON.parse(
-		fs.readFileSync(path.join(page, "data", "selected.json"), "utf8"),
-	);
-	assert.deepEqual(Object.keys(selected.papers[0]).sort(), [
-		"date",
-		"entry",
-		"note",
-	]);
-	const markdown = fs.readFileSync(
-		path.join(page, "digests", "2026-11-01.md"),
-		"utf8",
-	);
+	const [selected] = readData(copy, "selected.json").papers;
+	assert.deepEqual(Object.keys(selected).sort(), ["date", "entry", "note"]);
+	const markdown = readPage(copy, "digests/2026-11-01.md");
 	assert.match(markdown, /### Marked/);
 	assert.doesNotMatch(markdown, /The user's/);
 	const published = fs.readdirSync(copy.dist, {
@@ -755,7 +644,7 @@ test("privacy: the site data holds no comment, takeaway, tag, like or read mark 
 	}
 });
 
-test("the build writes data/search.json with each entry's id, date, kind, main OpenAlex topic, keywords and venue, and nothing of the owner's", () => {
+test("the build writes data/search.json with each entry's id, date, kind, main OpenAlex topic, keywords and venue, and nothing of the owner's", async () => {
 	const copy = siteCopy();
 	const classified = {
 		...SCIENTIST_AI,
@@ -781,13 +670,13 @@ test("the build writes data/search.json with each entry's id, date, kind, main O
 	);
 	const secret = "OWNER-NOTE-7f3a";
 	fs.writeFileSync(
-		path.join(path.dirname(copy.digests), "digests.read.json"),
+		path.join(copy.folder, "digests.read.json"),
 		JSON.stringify([classified.id]),
 	);
-	const page = buildSelected(copy, [
+	await buildSelected(copy, [
 		{ entry: classified, date: "2026-11-02", note: secret },
 	]);
-	const text = fs.readFileSync(path.join(page, "data", "search.json"), "utf8");
+	const text = readPage(copy, "data/search.json");
 	assert.ok(!text.includes(secret));
 	const entries = JSON.parse(text).entries;
 	assert.deepEqual(
@@ -837,29 +726,19 @@ test("a BuildFailure thrown while writing the build keeps its own message", asyn
 		indexPath,
 		fs.readFileSync(indexPath, "utf8").replace(/<title>.*<\/title>/, ""),
 	);
-	let stagingStderr = "";
-	let stagingCode = 0;
-	try {
-		await promisify(execFile)(
-			process.execPath,
-			[SCRIPT, "--staging", "5ec760d", withoutTitle.digests, withoutTitle.dist],
-			{ env: { ...process.env, LIMINAL_SITE: withoutTitle.site } },
-		);
-	} catch (error) {
-		const failed = error as { code: number; stderr: string };
-		stagingCode = failed.code;
-		stagingStderr = String(failed.stderr);
-	}
-	assert.notEqual(stagingCode, 0);
-	assert.equal(
-		stagingStderr,
-		"build-site.ts: site/index.html has no <title> and <body> to mark as staging\n",
-	);
+	const failed = await tryBuild(withoutTitle, ["--staging", COMMIT]);
+	assert.deepEqual(failed, {
+		code: 1,
+		stderr:
+			"build-site.ts: site/index.html has no <title> and <body> to mark as staging\n",
+	});
 });
 
 test("a wrong address under the site answers 404 with a page that names the site and links back, under the page's security policy; an address of the APIs answers in plain words", async () => {
+	const copy = siteCopy();
+	await build(copy);
 	const { cloud, server } = await startCloud();
-	cloud.assetsDir = builtFolder(siteCopy());
+	cloud.assetsDir = copy.dist;
 	try {
 		await startWorker(cloud);
 		const ask = (address: string) => fetch(`${cloud.workerUrl}${address}`);
