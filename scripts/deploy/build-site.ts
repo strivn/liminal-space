@@ -12,6 +12,7 @@ import {
 } from "node:fs";
 import { basename, dirname, join, posix, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
 import { UnloadedLine } from "../../shared/digest-lines.ts";
 import { FIELD_CAPS } from "../../shared/entry-checks.ts";
 import { digestMarkdown } from "../../shared/entry-markdown.ts";
@@ -173,12 +174,35 @@ const STAGING_HEADERS = SELF_SCRIPTS(
 const LOCAL_HEADERS = SELF_SCRIPTS(HEADERS);
 const COMMIT_ID = /^[0-9a-f]{7,40}$/;
 
-type StagingBuild = { commit: string };
+const USAGE =
+	"usage: node scripts/deploy/build-site.ts [--local] [--staging <commit>] [--study <study file>] <digests file> <output folder>";
+
+type BuildOptions = {
+	digestsFile: string;
+	outputFolder: string;
+	stagingCommit: string | null;
+	studyFile: string | null;
+	local: boolean;
+};
+
+type SiteContent = {
+	data: ReturnType<typeof siteData>;
+	selected: SelectedFile;
+	study: Map<string, string> | null;
+};
 
 class BuildFailure extends Error {}
 
-function contentHash(text: string) {
-	return createHash("sha256").update(text, "utf8").digest("hex").slice(0, 12);
+function readText(file: string): string {
+	try {
+		return readFileSync(file, "utf8");
+	} catch (error) {
+		throw new BuildFailure(`can't read ${file} (${errorCode(error)})`);
+	}
+}
+
+function contentHash(content: string | Buffer) {
+	return createHash("sha256").update(content).digest("hex").slice(0, 12);
 }
 
 function isKept(relative: string) {
@@ -199,10 +223,7 @@ function versionReferences(page: string, relative: string, pattern: RegExp) {
 			if (!isKept(target) || !existsSync(join(page, target))) {
 				return reference;
 			}
-			const hash = createHash("sha256")
-				.update(readFileSync(join(page, target)))
-				.digest("hex")
-				.slice(0, 12);
+			const hash = contentHash(readFileSync(join(page, target)));
 			return reference.replace(address, `${address}?v=${hash}`);
 		},
 	);
@@ -222,16 +243,6 @@ function indexEntries(entries: unknown[]): IndexEntry[] {
 		listed.push({ id: entry.id, type: type });
 	}
 	return listed;
-}
-
-function newestFirst(a: IndexDay, b: IndexDay) {
-	if (a.date > b.date) {
-		return -1;
-	}
-	if (a.date < b.date) {
-		return 1;
-	}
-	return 0;
 }
 
 export function siteData(text: string): {
@@ -269,7 +280,9 @@ export function siteData(text: string): {
 		months.set(name, json);
 		monthNames[month] = name;
 	});
-	const sortedDays = Array.from(days.values()).sort(newestFirst);
+	const sortedDays = Array.from(days.values()).sort((a, b) =>
+		b.date.localeCompare(a.date),
+	);
 	return { index: { days: sortedDays, months: monthNames }, months: months };
 }
 
@@ -355,15 +368,10 @@ function entryId(entry: unknown): string {
 
 function readSelected(digestsFile: string): SelectedFile {
 	const file = standoutsPath(digestsFile);
-	let text: string;
-	try {
-		text = readFileSync(file, "utf8");
-	} catch (error) {
-		if (errorCode(error) === "ENOENT") {
-			return { papers: [] };
-		}
-		throw new BuildFailure(`can't read ${file} (${errorCode(error)})`);
+	if (!existsSync(file)) {
+		return { papers: [] };
 	}
+	const text = readText(file);
 	let rows: unknown;
 	try {
 		rows = JSON.parse(text);
@@ -439,11 +447,8 @@ function writeNotFound(page: string) {
 
 function writeBuild(
 	folder: string,
-	data: ReturnType<typeof siteData>,
-	selected: SelectedFile,
-	staging: StagingBuild | null,
-	study: Map<string, string> | null,
-	local: boolean,
+	{ data, selected, study }: SiteContent,
+	{ stagingCommit, local }: BuildOptions,
 ) {
 	const page = join(folder, PAGE_PATH);
 	mkdirSync(join(page, MONTHS_FOLDER), { recursive: true });
@@ -462,8 +467,8 @@ function writeBuild(
 	versionReferences(page, "index.html", HTML_REFERENCE);
 	versionReferences(page, "404.html", HTML_REFERENCE);
 	writeNotFound(page);
-	if (staging !== null) {
-		markStaging(join(page, "index.html"), staging);
+	if (stagingCommit !== null) {
+		markStaging(join(page, "index.html"), stagingCommit);
 	}
 	// Owner's copy: paths go up
 	const html = readFileSync(join(page, "index.html"), "utf8");
@@ -503,7 +508,7 @@ function writeBuild(
 		writeFileSync(join(page, path), text);
 	});
 	writeFileSync(join(folder, "_redirects"), REDIRECTS);
-	if (staging !== null) {
+	if (stagingCommit !== null) {
 		writeFileSync(join(folder, "_headers"), STAGING_HEADERS);
 		writeFileSync(join(folder, "robots.txt"), STAGING_ROBOTS);
 		return;
@@ -513,12 +518,12 @@ function writeBuild(
 	writeFileSync(join(folder, "robots.txt"), ROBOTS);
 }
 
-function markStaging(file: string, staging: StagingBuild) {
+function markStaging(file: string, commit: string) {
 	const html = readFileSync(file, "utf8");
 	const strip =
 		'<div class="staging-strip" role="note" style="padding: 4px 12px; font-size: 13px; ' +
 		'background: var(--warning-tint); color: var(--text); border-bottom: 2px solid var(--warning-bar)">' +
-		`Staging · develop ${staging.commit.slice(0, 7)}</div>`;
+		`Staging · develop ${commit.slice(0, 7)}</div>`;
 	const marked = html
 		.replace("<title>", "<title>Staging · ")
 		.replace(/<body([^>]*)>/, `<body$1>\n${strip}`);
@@ -688,24 +693,14 @@ export function studyFiles(studyText: string): Map<string, string> {
 	return files;
 }
 
-function build(
-	digestsFile: string,
-	outputFolder: string,
-	staging: StagingBuild | null = null,
-	studyFile: string | null = null,
-	local = false,
-): string {
-	if (staging !== null && !COMMIT_ID.test(staging.commit)) {
+function build(options: BuildOptions): string {
+	const { digestsFile, outputFolder, stagingCommit, studyFile } = options;
+	if (stagingCommit !== null && !COMMIT_ID.test(stagingCommit)) {
 		throw new BuildFailure(
-			`--staging takes a commit id (7 to 40 hex digits), not ${JSON.stringify(staging.commit)}`,
+			`--staging takes a commit id (7 to 40 hex digits), not ${JSON.stringify(stagingCommit)}`,
 		);
 	}
-	let text: string;
-	try {
-		text = readFileSync(digestsFile, "utf8");
-	} catch (error) {
-		throw new BuildFailure(`can't read ${digestsFile} (${errorCode(error)})`);
-	}
+	const text = readText(digestsFile);
 	let data: ReturnType<typeof siteData>;
 	try {
 		data = siteData(text);
@@ -727,13 +722,7 @@ function build(
 	}
 	let study: Map<string, string> | null = null;
 	if (studyFile !== null) {
-		let studyText: string;
-		try {
-			studyText = readFileSync(studyFile, "utf8");
-		} catch (error) {
-			throw new BuildFailure(`can't read ${studyFile} (${errorCode(error)})`);
-		}
-		study = studyFiles(studyText);
+		study = studyFiles(readText(studyFile));
 		for (const day of data.index.days) {
 			for (const entry of day.entries) {
 				const words = wordsPath(entry.id);
@@ -749,7 +738,7 @@ function build(
 	const fresh = join(dirname(target), `.${basename(target)}.${suffix}.new`);
 	const old = join(dirname(target), `.${basename(target)}.${suffix}.old`);
 	try {
-		writeBuild(fresh, data, selected, staging, study, local);
+		writeBuild(fresh, { data, selected, study }, options);
 	} catch (error) {
 		rmSync(fresh, { recursive: true, force: true });
 		if (error instanceof BuildFailure) throw error;
@@ -793,42 +782,47 @@ function build(
 	return built;
 }
 
+function readOptions(args: string[]): BuildOptions | null {
+	try {
+		const { values, positionals } = parseArgs({
+			args: args,
+			options: {
+				local: { type: "boolean", default: false },
+				staging: { type: "string" },
+				study: { type: "string" },
+			},
+			allowPositionals: true,
+		});
+		const [digestsFile, outputFolder, ...extra] = positionals;
+		if (
+			digestsFile === undefined ||
+			outputFolder === undefined ||
+			extra.length > 0
+		) {
+			return null;
+		}
+		return {
+			digestsFile: digestsFile,
+			outputFolder: outputFolder,
+			stagingCommit: values.staging ?? null,
+			studyFile: values.study ?? null,
+			local: values.local,
+		};
+	} catch {
+		// parseArgs throws at unknown options
+		return null;
+	}
+}
+
 function main(args: string[]) {
-	let staging: StagingBuild | null = null;
-	let studyFile: string | null = null;
-	let local = false;
-	let rest = args;
-	while (rest[0] === "--local") {
-		local = true;
-		rest = rest.slice(1);
-	}
-	while (rest[0] === "--staging" || rest[0] === "--study") {
-		const value = rest[1];
-		if (value === undefined) {
-			break;
-		}
-		if (rest[0] === "--staging") {
-			staging = { commit: value };
-		} else {
-			studyFile = value;
-		}
-		rest = rest.slice(2);
-	}
-	const digestsFile = rest[0];
-	const outputFolder = rest[1];
-	if (
-		rest.length !== 2 ||
-		digestsFile === undefined ||
-		outputFolder === undefined
-	) {
-		console.error(
-			"usage: node scripts/deploy/build-site.ts [--local] [--staging <commit>] [--study <study file>] <digests file> <output folder>",
-		);
+	const options = readOptions(args);
+	if (options === null) {
+		console.error(USAGE);
 		process.exitCode = 1;
 		return;
 	}
 	try {
-		console.log(build(digestsFile, outputFolder, staging, studyFile, local));
+		console.log(build(options));
 	} catch (error) {
 		if (!(error instanceof BuildFailure)) {
 			throw error;
