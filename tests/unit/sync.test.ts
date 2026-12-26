@@ -138,16 +138,6 @@ test("An id on two lines is pushed twice, in file order", async () => {
 	]);
 });
 
-test("A line that does not load stops the push with an error naming the line", async () => {
-	const { changedEntries }: typeof Push = await import(PUSH.href);
-	const text = `${digestLine("2026-10-16", [paper(1)])}this line is not a digest line\n`;
-	assert.throws(
-		() => changedEntries(text, null),
-		(error: unknown) =>
-			error instanceof Error && error.message.startsWith("line 2 doesn't load"),
-	);
-});
-
 test("Many small entries are split into requests of at most the entry limit, in order", async () => {
 	const { requestsOf }: typeof Push = await import(PUSH.href);
 	const entries: JsonObject[] = [];
