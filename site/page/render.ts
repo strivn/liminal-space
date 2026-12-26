@@ -1,3 +1,4 @@
+import { contentsGroups } from "../../shared/entry-groups.ts";
 import {
 	FIRST_DAYS,
 	INDEX_PATH,
@@ -100,7 +101,6 @@ import { emptyState } from "./state.ts";
 import { startStudy } from "./study.ts";
 import { createTagBoard } from "./tag-board.ts";
 import { createTakeawayBoard } from "./takeaway-board.ts";
-import { contentsGroups } from "./text.ts";
 import type { Day, OwnerData, ReadState, Skipped } from "./types.ts";
 import { createViews } from "./views.ts";
 

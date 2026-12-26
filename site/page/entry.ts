@@ -14,23 +14,22 @@ import type { CommentBoard, CommentView } from "./comment-board.ts";
 import { isOwnerPage, siteFile } from "./data.ts";
 import { LONG_DATE, utcDay } from "./days.ts";
 import { announce, el } from "./dom.ts";
+import {
+	discussLink,
+	metaLine,
+	publishedLine,
+	publishedPageOf,
+	referenceText,
+	talkLink,
+} from "./entry-text.ts";
 import type { FeedbackBoard } from "./feedback-board.ts";
 import { type IconName, iconSvg } from "./icons.ts";
+import { httpsUrl, safeUrl } from "./links.ts";
 import { openAlexLines } from "./openalex-lines.ts";
 import { OWNER_API } from "./owner.ts";
 import type { StandoutBoard } from "./standout-board.ts";
 import type { TagBoard } from "./tag-board.ts";
 import type { TakeawayBoard } from "./takeaway-board.ts";
-import {
-	discussLink,
-	httpsUrl,
-	metaLine,
-	publishedLine,
-	publishedPageOf,
-	referenceText,
-	safeUrl,
-	talkLink,
-} from "./text.ts";
 import type { Entry, ReadState } from "./types.ts";
 import { linkAddresses, typeset } from "./typeset.ts";
 

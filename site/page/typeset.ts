@@ -1,16 +1,14 @@
 import { el } from "./dom.ts";
+import { linkPieces, safeUrl, texLinkPieces } from "./links.ts";
 import {
 	escapePercent,
 	isTexPiece,
-	linkPieces,
 	literalPieces,
 	MATH_DELIMITERS,
 	type MathDelimiter,
 	type ProseNode,
 	proseNodes,
-	safeUrl,
-	texLinkPieces,
-} from "./text.ts";
+} from "./tex-prose.ts";
 
 type MathOptions = {
 	delimiters: MathDelimiter[];

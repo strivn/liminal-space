@@ -1,5 +1,6 @@
 // Contents sidebar and its links
 
+import { contentsGroups } from "../../shared/entry-groups.ts";
 import { withIcon } from "./buttons.ts";
 import { readingLine } from "./comments.ts";
 import { dayLabel, itemCount, shortDayLabel } from "./days.ts";
@@ -7,7 +8,6 @@ import { byId, el, targetElement } from "./dom.ts";
 import { iconSvg } from "./icons.ts";
 import { hrefId, type OlderDay, olderDayEntries } from "./older-day.ts";
 import { type FeedView, feedViewOf, isEntryAddress } from "./selected.ts";
-import { contentsGroups } from "./text.ts";
 import type { Day, Entry } from "./types.ts";
 import { typeset } from "./typeset.ts";
 
