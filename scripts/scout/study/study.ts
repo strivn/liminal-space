@@ -12,7 +12,7 @@ import {
 	type StudyPiece,
 	studyProblems,
 } from "../../../shared/study-protocol.ts";
-import { readDigests } from "../../digests/digests-file.ts";
+import { entriesIn, readDigests } from "../../digests/digests-file.ts";
 import { type Fail, failer } from "../../lib/cli.ts";
 import { jakartaToday } from "../../lib/run-date.ts";
 import { type Dictionary, loadDictionary } from "./cedict.ts";
@@ -79,19 +79,9 @@ function chineseEntries(digestsFile: string, since: string): JsonObject[] {
 	const stop = (line: number, problem: string): never => {
 		throw new Error(`${digestsFile} line ${line} ${problem}`);
 	};
-	const found: JsonObject[] = [];
-	for (const { digest } of readDigests(digestsFile, stop).digests.reverse()) {
-		if (
-			!isJsonObject(digest) ||
-			typeof digest.date !== "string" ||
-			digest.date < since
-		) {
-			continue;
-		}
-		const entries = Array.isArray(digest.entries) ? digest.entries : [];
-		found.push(...entries.filter(isJsonObject).filter(isChinese));
-	}
-	return found;
+	return entriesIn(readDigests(digestsFile, stop).digests.reverse())
+		.filter(({ date, entry }) => date >= since && isChinese(entry))
+		.map(({ entry }) => entry);
 }
 
 type Studied =

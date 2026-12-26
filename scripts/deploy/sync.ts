@@ -1,993 +1,151 @@
 // Sync digests with the site
-import { randomBytes } from "node:crypto";
-import {
-	existsSync,
-	mkdirSync,
-	readFileSync,
-	renameSync,
-	rmSync,
-	writeFileSync,
-} from "node:fs";
+import { mkdirSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { readLines, UnloadedLine } from "../../shared/digest-lines.ts";
 import {
 	LOG_FILE_NAME,
 	MAX_LOG_BYTES,
 	RUN_ID,
 } from "../../shared/log-protocol.ts";
-import {
-	errorCode,
-	isJsonObject,
-	type JsonObject,
-} from "../../shared/narrow.ts";
-import {
-	MAX_BODY_BYTES,
-	MAX_ENTRIES,
-	type PushItem,
-	type PushResult,
-} from "../../shared/push-protocol.ts";
-import {
-	type MonthLine,
-	STUDY_WORDS_PATH,
-} from "../../shared/site-data-shape.ts";
-import { MAX_STUDY_BYTES } from "../../shared/study-protocol.ts";
-import { hasControlCharacter, hasText } from "../../shared/text.ts";
+import type { MonthLine } from "../../shared/site-data-shape.ts";
 import { digestLine } from "../digests/digests-file.ts";
+import { feedbackFileOf, feedbackPath } from "../lib/feedback.ts";
+import { jakartaToday } from "../lib/run-date.ts";
+import { standoutsPath } from "../lib/standouts.ts";
+import { askSite, SyncFailure, syncHeaders } from "./site-requests.ts";
 import {
-	FEEDBACK_DAYS,
-	type FeedbackRow,
-	feedbackFileOf,
-	feedbackPath,
-} from "../lib/feedback.ts";
-import { daysBefore, jakartaToday } from "../lib/run-date.ts";
-import { type StandoutRow, standoutsPath } from "../lib/standouts.ts";
-import { requestWithRetry, SyncFailure, siteBase } from "./site-requests.ts";
+	countPapersToday,
+	databaseFeedback,
+	databaseLines,
+	databaseQuery,
+	databaseStandouts,
+	readMarkIds,
+} from "./sync/database.ts";
+import { readFile, replaceFile } from "./sync/files.ts";
+import { hostedLines } from "./sync/published-site.ts";
+import { PULLED_NAME, push } from "./sync/push.ts";
+import { pullStudies, pushStudies } from "./sync/study.ts";
 
 const USAGE =
 	"usage: node scripts/deploy/sync.ts push <digests file> | pull [--database] <digests file> | standouts --database <digests file> | count --database | log <run id> <YYYY-MM-DD>.md | push-study <study file> | pull-study [--database] <study file>";
-const DEFAULT_API_BASE = "https://api.cloudflare.com/client/v4";
-const PULLED_NAME = "digests.pulled.js";
 const READ_MARKS_NAME = "digests.read.json";
-const EMPTY_BODY_BYTES = Buffer.byteLength(JSON.stringify({ entries: [] }));
-const BATCH_CONCURRENCY = 8;
 
-async function mapInBatches<T, R>(
-	items: readonly T[],
-	run: (item: T) => Promise<R>,
-	batchSize = BATCH_CONCURRENCY,
-): Promise<R[]> {
-	const results: R[] = [];
-	for (let k = 0; k < items.length; k += batchSize) {
-		const batch = items.slice(k, k + batchSize);
-		// biome-ignore lint/performance/noAwaitInLoops: bounded batches cap concurrent requests
-		const fetched = await Promise.all(batch.map(run));
-		results.push(...fetched);
-	}
-	return results;
-}
-
-export type Outgoing = { item: PushItem; line: number; position: number };
-
-function pulledEntries(pulledText: string | null) {
-	const pulled = new Set<string>();
-	if (pulledText === null) {
-		return pulled;
-	}
-	for (const line of readLines(pulledText)) {
-		const digest = line.digest;
-		if (isJsonObject(digest) && Array.isArray(digest.entries)) {
-			for (const entry of digest.entries) {
-				pulled.add(JSON.stringify(entry));
-			}
-		}
-	}
-	return pulled;
-}
-
-export function changedEntries(
-	text: string,
-	pulledText: string | null,
-): Outgoing[] {
-	const pulled = pulledEntries(pulledText);
-	const outgoing: Outgoing[] = [];
-	for (const line of readLines(text)) {
-		if (line.problem !== undefined) {
-			throw new UnloadedLine(line.number, line.problem);
-		}
-		const digest = line.digest;
-		if (!isJsonObject(digest) || !Array.isArray(digest.entries)) {
-			throw new UnloadedLine(
-				line.number,
-				"doesn't load (entries must be a list)",
-			);
-		}
-		// Site validates; send entries as-is
-		const date = digest.date as string;
-		const entries: unknown[] = digest.entries;
-		for (let k = 0; k < entries.length; k++) {
-			const entry = entries[k];
-			if (pulled.has(JSON.stringify(entry))) {
-				continue;
-			}
-			outgoing.push({
-				item: { date: date, entry: entry as JsonObject },
-				line: line.number,
-				position: k + 1,
-			});
-		}
-	}
-	return outgoing;
-}
-
-export function requestsOf(outgoing: Outgoing[]): Outgoing[][] {
-	const requests: Outgoing[][] = [];
-	let current: Outgoing[] = [];
-	let bodyBytes = EMPTY_BODY_BYTES;
-	for (const one of outgoing) {
-		const itemBytes = Buffer.byteLength(JSON.stringify(one.item));
-		// A comma precedes later entries
-		let addedBytes = itemBytes;
-		if (current.length > 0) {
-			addedBytes += 1;
-		}
-		// New request when full
-		const full =
-			current.length === MAX_ENTRIES ||
-			bodyBytes + addedBytes >= MAX_BODY_BYTES;
-		if (current.length > 0 && full) {
-			requests.push(current);
-			current = [];
-			bodyBytes = EMPTY_BODY_BYTES;
-			addedBytes = itemBytes;
-		}
-		current.push(one);
-		bodyBytes += addedBytes;
-	}
-	if (current.length > 0) {
-		requests.push(current);
-	}
-	return requests;
-}
-
-function readResults(answer: unknown, count: number): PushResult[] | null {
-	if (!isJsonObject(answer) || !Array.isArray(answer.results)) {
-		return null;
-	}
-	const results: unknown[] = answer.results;
-	if (results.length !== count) {
-		return null;
-	}
-	for (const result of results) {
-		if (!isJsonObject(result)) {
-			return null;
-		}
-		const outcome = result.outcome;
-		if (outcome === "added" || outcome === "already there") {
-			continue;
-		}
-		if (outcome === "filled" && Array.isArray(result.fields)) {
-			continue;
-		}
-		if (outcome === "refused" && Array.isArray(result.problems)) {
-			continue;
-		}
-		return null;
-	}
-	return results as PushResult[];
-}
-
-function parseAnswer(text: string): unknown {
-	try {
-		return JSON.parse(text);
-	} catch {
-		return null;
-	}
-}
-
-async function sendRequest(
-	url: string,
-	headers: Record<string, string>,
-	request: Outgoing[],
-): Promise<PushResult[]> {
-	const items: PushItem[] = request.map((one) => one.item);
-	const body = JSON.stringify({ entries: items });
-	const text = await requestWithRetry(
-		url,
-		{ method: "POST", headers: headers, body: body },
-		"push",
-		"the site",
-	);
-	const results = readResults(parseAnswer(text), request.length);
-	if (results === null) {
-		throw new SyncFailure(
-			"push failed: the site's answer doesn't hold one result per entry",
-		);
-	}
-	return results;
-}
-
-// Write temp file, then rename
-function replaceFile(path: string, content: Buffer | string) {
-	// wx refuses existing paths
-	const temporary = join(
-		dirname(path),
-		`.${basename(path)}.${randomBytes(8).toString("hex")}.tmp`,
-	);
-	try {
-		writeFileSync(temporary, content, { flag: "wx" });
-		renameSync(temporary, path);
-	} catch (error) {
-		// EEXIST means someone else's file
-		if (errorCode(error) !== "EEXIST") {
-			rmSync(temporary, { force: true });
-		}
-		throw new SyncFailure(`couldn't write ${path}: ${errorCode(error)}`);
-	}
-}
-
-function refusedIdPart(entry: unknown) {
-	if (isJsonObject(entry) && hasText(entry.id)) {
-		if (!hasControlCharacter(entry.id)) {
-			return ` ${entry.id}`;
-		}
-	}
-	return "";
-}
-
-function readWithPulled(file: string, pulledPath: string) {
-	let bytes: Buffer;
-	try {
-		bytes = readFileSync(file);
-	} catch (error) {
-		throw new SyncFailure(`can't read ${file} (${errorCode(error)})`);
-	}
-	let pulledText: string | null = null;
-	if (existsSync(pulledPath)) {
-		try {
-			pulledText = readFileSync(pulledPath, "utf8");
-		} catch (error) {
-			throw new SyncFailure(`can't read ${pulledPath} (${errorCode(error)})`);
-		}
-	}
-	return { bytes: bytes, pulledText: pulledText };
-}
-
-async function push(file: string, clientId: string, clientSecret: string) {
-	const pulledPath = join(dirname(file), PULLED_NAME);
-	const { bytes, pulledText } = readWithPulled(file, pulledPath);
-
-	// Every line must load first
-	let outgoing: Outgoing[];
-	try {
-		outgoing = changedEntries(bytes.toString("utf8"), pulledText);
-	} catch (error) {
-		if (error instanceof UnloadedLine) {
-			throw new SyncFailure(`line ${error.line} of ${file} ${error.problem}`);
-		}
-		throw error;
-	}
-
-	const base = siteBase();
-	const url = `${base}/api/sync/push`;
-	const headers = {
-		"Content-Type": "application/json",
-		"CF-Access-Client-Id": clientId,
-		"CF-Access-Client-Secret": clientSecret,
-	};
-	let added = 0;
-	let filled = 0;
-	let alreadyThere = 0;
-	let refused = 0;
-	for (const request of requestsOf(outgoing)) {
-		// biome-ignore lint/performance/noAwaitInLoops: requests go one after another so the site stores entries in file order
-		const results = await sendRequest(url, headers, request);
-		for (let i = 0; i < request.length; i++) {
-			const one = request[i];
-			const result = results[i];
-			if (one === undefined || result === undefined) {
-				continue;
-			}
-			if (result.outcome === "added") {
-				added += 1;
-				console.log(`added ${result.id}`);
-			} else if (result.outcome === "filled") {
-				filled += 1;
-				console.log(`filled ${result.id} ${result.fields.join(", ")}`);
-			} else if (result.outcome === "refused") {
-				refused += 1;
-				const idPart = refusedIdPart(one.item.entry);
-				console.log(
-					`refused line ${one.line} entry ${one.position}${idPart}: ${result.problems.join("; ")}`,
-				);
-			} else {
-				alreadyThere += 1;
-				console.log(`already there ${result.id}`);
-			}
-		}
-	}
-	console.log(
-		`added ${added}, filled ${filled}, already there ${alreadyThere}, refused ${refused}`,
-	);
-
-	// Refusal keeps the old copy
-	if (refused > 0) {
-		process.exitCode = 1;
-		return;
-	}
-	replaceFile(pulledPath, bytes);
-}
-
-async function sendLog(
-	runId: string,
-	date: string,
-	file: string,
-	clientId: string,
-	clientSecret: string,
-) {
-	let log: string;
-	try {
-		log = readFileSync(file, "utf8");
-	} catch (error) {
-		throw new SyncFailure(`can't read ${file} (${errorCode(error)})`);
-	}
+async function sendLog(runId: string, date: string, file: string) {
+	const headers = syncHeaders();
+	const log = readFile(file).toString("utf8");
 	if (Buffer.byteLength(log) > MAX_LOG_BYTES) {
 		throw new SyncFailure(
 			`log failed: ${file} is larger than ${MAX_LOG_BYTES} bytes`,
 		);
 	}
-	await requestWithRetry(
-		`${siteBase()}/api/sync/logs`,
-		{
-			method: "POST",
-			headers: {
-				"Content-Type": "application/json",
-				"CF-Access-Client-Id": clientId,
-				"CF-Access-Client-Secret": clientSecret,
-			},
-			body: JSON.stringify({ id: runId, date: date, log: log }),
-		},
-		"log",
-		"the site",
-	);
+	const body = JSON.stringify({ id: runId, date: date, log: log });
+	await askSite("log", "api/sync/logs", headers, body);
 	console.log(`sent the log of run ${runId}, dated ${date}`);
 }
 
-function digestsTextOf(lines: MonthLine[]): string {
-	const byDate = Map.groupBy(lines, (line) => line.date);
-	const dates = Array.from(byDate.keys()).sort();
-	let text = "";
-	for (const date of dates) {
-		const entries = (byDate.get(date) || []).flatMap((line) => line.entries);
-		text += `${digestLine(date, entries)}\n`;
-	}
-	return text;
-}
-
-const MONTH_FILE_NAME = /^months\/[0-9A-Za-z._-]+\.json$/;
-
-function monthFileLines(answer: unknown): MonthLine[] | null {
-	if (!isJsonObject(answer) || !Array.isArray(answer.lines)) {
-		return null;
-	}
-	const lines: MonthLine[] = [];
-	for (const line of answer.lines) {
-		if (
-			!isJsonObject(line) ||
-			typeof line.date !== "string" ||
-			!Array.isArray(line.entries)
-		) {
-			return null;
-		}
-		lines.push({ date: line.date, entries: line.entries });
-	}
-	return lines;
-}
-
-async function hostedLines(): Promise<MonthLine[]> {
-	const base = siteBase();
-	const get = { method: "GET", headers: {}, body: null };
-	const unreadable = "pull failed: the site's data can't be read";
-	const index = parseAnswer(
-		await requestWithRetry(`${base}/data/index.json`, get, "pull", "the site"),
-	);
-	if (!isJsonObject(index) || !isJsonObject(index.months)) {
-		throw new SyncFailure(unreadable);
-	}
-	const months = index.months;
-	const names: string[] = [];
-	for (const month of Object.keys(months).sort()) {
-		const name = months[month];
-		if (typeof name !== "string" || !MONTH_FILE_NAME.test(name)) {
-			throw new SyncFailure(unreadable);
-		}
-		names.push(name);
-	}
-	const byMonth = await mapInBatches(names, async (name) => {
-		const text = await requestWithRetry(
-			`${base}/data/${name}`,
-			get,
-			"pull",
-			"the site",
-		);
-		const monthLines = monthFileLines(parseAnswer(text));
-		if (monthLines === null) {
-			throw new SyncFailure(unreadable);
-		}
-		return monthLines;
-	});
-	return byMonth.flat();
-}
-
-type DatabaseAccess = { token: string; accountId: string; databaseId: string };
-
-function requiredEnvironment(name: string) {
-	const value = process.env[name] || "";
-	if (!value) {
-		throw new SyncFailure(`${name} must be set`);
-	}
-	return value;
-}
-
-function nextMonth(month: string) {
-	const year = Number(month.slice(0, 4));
-	const monthNumber = Number(month.slice(5, 7));
-	if (monthNumber === 12) {
-		return `${String(year + 1).padStart(4, "0")}-01`;
-	}
-	return `${month.slice(0, 4)}-${String(monthNumber + 1).padStart(2, "0")}`;
-}
-
-type DatabaseQuery = (sql: string, params: string[]) => Promise<unknown[]>;
-
-const DATABASE_UNREADABLE = "Cloudflare's API answer can't be read";
-
-function databaseQuery(access: DatabaseAccess): DatabaseQuery {
-	const apiBase = (process.env.CLOUDFLARE_API_BASE || DEFAULT_API_BASE).replace(
-		/\/+$/,
-		"",
-	);
-	const url = `${apiBase}/accounts/${access.accountId}/d1/database/${access.databaseId}/query`;
-	const headers = {
-		Authorization: `Bearer ${access.token}`,
-		"Content-Type": "application/json",
-	};
-	return async (sql: string, params: string[]) => {
-		const text = await requestWithRetry(
-			url,
-			{
-				method: "POST",
-				headers: headers,
-				body: JSON.stringify({ sql: sql, params: params }),
-			},
-			"pull",
-			"Cloudflare's API",
-		);
-		const answer = parseAnswer(text);
-		if (
-			!isJsonObject(answer) ||
-			answer.success !== true ||
-			!Array.isArray(answer.result)
-		) {
-			throw new SyncFailure(DATABASE_UNREADABLE);
-		}
-		const first: unknown = answer.result[0];
-		if (!isJsonObject(first) || !Array.isArray(first.results)) {
-			throw new SyncFailure(DATABASE_UNREADABLE);
-		}
-		const rows: unknown[] = first.results;
-		return rows;
-	};
-}
-
-async function databaseLines(query: DatabaseQuery): Promise<MonthLine[]> {
-	const boundsRows = await query(
-		"SELECT (SELECT MIN(date) FROM entries) AS first_date, (SELECT MAX(date) FROM entries) AS last_date",
-		[],
-	);
-	const bounds = boundsRows[0];
-	if (
-		!isJsonObject(bounds) ||
-		typeof bounds.first_date !== "string" ||
-		typeof bounds.last_date !== "string"
-	) {
-		return [];
-	}
-
-	const lastMonth = bounds.last_date.slice(0, 7);
-	let month = bounds.first_date.slice(0, 7);
-	if (!/^\d{4}-\d{2}$/.test(month) || !/^\d{4}-\d{2}$/.test(lastMonth)) {
-		throw new SyncFailure(DATABASE_UNREADABLE);
-	}
-	const months: [string, string][] = [];
-	while (month <= lastMonth) {
-		const after = nextMonth(month);
-		months.push([month, after]);
-		month = after;
-	}
-	const byMonth = await mapInBatches(months, async ([start, after]) => {
-		const rows = await query(
-			"SELECT id, date, json FROM entries WHERE date >= ? AND date < ? ORDER BY seq",
-			[start, after],
-		);
-		const monthLines: MonthLine[] = [];
-		for (const row of rows) {
-			if (
-				!isJsonObject(row) ||
-				typeof row.date !== "string" ||
-				typeof row.json !== "string"
-			) {
-				throw new SyncFailure(DATABASE_UNREADABLE);
-			}
-			const entry = parseAnswer(row.json);
-			if (entry === null) {
-				throw new SyncFailure(DATABASE_UNREADABLE);
-			}
-			monthLines.push({ date: row.date, entries: [entry] });
-		}
-		return monthLines;
-	});
-	return byMonth.flat();
-}
-
-export async function databaseFeedback(
-	query: DatabaseQuery,
-): Promise<FeedbackRow[]> {
-	const rows = await query(
-		"SELECT feedback.mark, feedback.date, entries.json FROM feedback " +
-			"JOIN entries ON entries.id = feedback.entry_id WHERE feedback.date >= ?",
-		[daysBefore(jakartaToday(), FEEDBACK_DAYS)],
-	);
-	const marks: FeedbackRow[] = [];
-	for (const row of rows) {
-		if (
-			!isJsonObject(row) ||
-			(row.mark !== "dislike" && row.mark !== "ok" && row.mark !== "like") ||
-			typeof row.date !== "string" ||
-			typeof row.json !== "string"
-		) {
-			throw new SyncFailure(DATABASE_UNREADABLE);
-		}
-		marks.push({
-			mark: row.mark,
-			date: row.date,
-			entry: parseAnswer(row.json),
-		});
-	}
-	return marks;
-}
-
-async function databaseStandouts(query: DatabaseQuery): Promise<StandoutRow[]> {
-	const rows = await query(
-		"SELECT standouts.date, standouts.note, entries.json FROM standouts " +
-			"JOIN entries ON entries.id = standouts.entry_id WHERE standouts.date IS NOT NULL",
-		[],
-	);
-	const marked: StandoutRow[] = [];
-	for (const row of rows) {
-		if (
-			!isJsonObject(row) ||
-			typeof row.date !== "string" ||
-			typeof row.note !== "string" ||
-			typeof row.json !== "string"
-		) {
-			throw new SyncFailure(DATABASE_UNREADABLE);
-		}
-		marked.push({
-			entry: parseAnswer(row.json),
-			date: row.date,
-			note: row.note,
-		});
-	}
-	return marked;
-}
-
-export async function readMarkIds(query: DatabaseQuery): Promise<string[]> {
-	const ids: string[] = [];
-	for (const row of await query("SELECT entry_id FROM read_state", [])) {
-		if (!isJsonObject(row) || typeof row.entry_id !== "string") {
-			throw new SyncFailure(DATABASE_UNREADABLE);
-		}
-		ids.push(row.entry_id);
-	}
-	return ids.sort();
-}
-
-async function countPapersToday(
-	query: DatabaseQuery,
-	today: string,
-): Promise<number> {
-	const rows = await query("SELECT json FROM entries WHERE date = ?", [today]);
-	let papers = 0;
-	for (const row of rows) {
-		if (!isJsonObject(row) || typeof row.json !== "string") {
-			throw new SyncFailure(DATABASE_UNREADABLE);
-		}
-		const entry = parseAnswer(row.json);
-		if (entry === null) {
-			throw new SyncFailure(DATABASE_UNREADABLE);
-		}
-		// Ad hoc and surprise excluded
-		if (
-			isJsonObject(entry) &&
-			entry.type === "paper" &&
-			entry.ad_hoc !== true &&
-			entry.pick !== "surprise"
-		) {
-			papers += 1;
-		}
-	}
-	return papers;
-}
-
-function databaseAccessFromEnvironment(): DatabaseAccess {
-	return {
-		token: requiredEnvironment("CLOUDFLARE_API_TOKEN"),
-		accountId: requiredEnvironment("CLOUDFLARE_ACCOUNT_ID"),
-		databaseId: requiredEnvironment("D1_DATABASE_ID"),
-	};
-}
-
 async function count() {
-	const access = databaseAccessFromEnvironment();
-	const papers = await countPapersToday(databaseQuery(access), jakartaToday());
+	const papers = await countPapersToday(databaseQuery(), jakartaToday());
 	console.log(`papers today: ${papers}`);
 }
 
 async function pullStandouts(file: string) {
-	const access = databaseAccessFromEnvironment();
-	const rows = await databaseStandouts(databaseQuery(access));
+	const rows = await databaseStandouts(databaseQuery());
 	replaceFile(standoutsPath(file), `${JSON.stringify(rows)}\n`);
 	console.log(`wrote ${rows.length} marked papers`);
 }
 
-async function pull(file: string, fromDatabase: boolean) {
-	// Check ids before reading
-	let access: DatabaseAccess | null = null;
-	if (fromDatabase) {
-		access = databaseAccessFromEnvironment();
-	}
-
-	const pulledPath = join(dirname(file), PULLED_NAME);
-	let lines: MonthLine[];
-	let readIds: string[] | null = null;
-	let feedbackRows: FeedbackRow[] | null = null;
-	let standoutRows: StandoutRow[] | null = null;
-	if (access !== null) {
-		const query = databaseQuery(access);
-		[lines, readIds, feedbackRows, standoutRows] = await Promise.all([
-			databaseLines(query),
-			readMarkIds(query),
-			databaseFeedback(query),
-			databaseStandouts(query),
-		]);
-	} else {
-		lines = await hostedLines();
-	}
-	const text = digestsTextOf(lines);
+function writeDigests(file: string, lines: MonthLine[]) {
+	const byDate = Map.groupBy(lines, (line) => line.date);
+	const text = [...byDate.keys()]
+		.sort()
+		.map((date) => {
+			const entries = (byDate.get(date) ?? []).flatMap((line) => line.entries);
+			return `${digestLine(date, entries)}\n`;
+		})
+		.join("");
 	replaceFile(file, text);
-	replaceFile(pulledPath, text);
-	// Only D1 holds read marks
-	if (readIds !== null) {
-		replaceFile(
-			join(dirname(file), READ_MARKS_NAME),
-			`${JSON.stringify(readIds)}\n`,
-		);
-	}
-	if (feedbackRows !== null) {
-		const feedback = feedbackFileOf(feedbackRows);
-		mkdirSync(dirname(feedbackPath()), { recursive: true });
-		replaceFile(feedbackPath(), `${JSON.stringify(feedback, null, 2)}\n`);
-	}
-	if (standoutRows !== null) {
-		replaceFile(standoutsPath(file), `${JSON.stringify(standoutRows)}\n`);
-	}
-
-	let entryCount = 0;
-	const dates = new Set<string>();
-	for (const line of lines) {
-		entryCount += line.entries.length;
-		dates.add(line.date);
-	}
-	console.log(`pulled ${entryCount} entries over ${dates.size} days`);
+	replaceFile(join(dirname(file), PULLED_NAME), text);
 }
 
-const STUDY_PULLED_NAME = "study.pulled.jsonl";
-const STUDY_ROWS_PER_QUERY = 200;
+// Only D1 holds the marks
+async function pullFromDatabase(file: string): Promise<MonthLine[]> {
+	const query = databaseQuery();
+	const [lines, readIds, feedbackRows, standoutRows] = await Promise.all([
+		databaseLines(query),
+		readMarkIds(query),
+		databaseFeedback(query),
+		databaseStandouts(query),
+	]);
+	writeDigests(file, lines);
+	const readMarks = join(dirname(file), READ_MARKS_NAME);
+	replaceFile(readMarks, `${JSON.stringify(readIds)}\n`);
+	const feedback = feedbackFileOf(feedbackRows);
+	mkdirSync(dirname(feedbackPath()), { recursive: true });
+	replaceFile(feedbackPath(), `${JSON.stringify(feedback, null, 2)}\n`);
+	replaceFile(standoutsPath(file), `${JSON.stringify(standoutRows)}\n`);
+	return lines;
+}
 
-function studyLineOf(text: string): { id: string; line: string } | null {
-	const study = parseAnswer(text);
-	if (!isJsonObject(study) || typeof study.id !== "string") {
+async function pullFromSite(file: string): Promise<MonthLine[]> {
+	const lines = await hostedLines();
+	writeDigests(file, lines);
+	return lines;
+}
+
+async function pull(file: string, fromDatabase: boolean) {
+	const lines = fromDatabase
+		? await pullFromDatabase(file)
+		: await pullFromSite(file);
+	const entryCount = lines.flatMap((line) => line.entries).length;
+	const days = new Set(lines.map((line) => line.date)).size;
+	console.log(`pulled ${entryCount} entries over ${days} days`);
+}
+
+function commandOf(args: string[]): (() => Promise<void>) | null {
+	const [command, ...rest] = args;
+	const file = rest.at(-1);
+	if (command === "count" && rest.length === 1 && rest[0] === "--database") {
+		return count;
+	}
+	if (file === undefined || file.startsWith("--") || rest.length > 2) {
 		return null;
 	}
-	return { id: study.id, line: JSON.stringify(study) };
-}
-
-function studiesOf(file: string): { id: string; line: string }[] {
-	let text: string;
-	try {
-		text = readFileSync(file, "utf8");
-	} catch (error) {
-		if (errorCode(error) === "ENOENT") {
-			return [];
+	if (command === "log") {
+		const runId = rest[0] ?? "";
+		const date = LOG_FILE_NAME.exec(basename(file))?.[1];
+		if (rest.length !== 2 || !RUN_ID.test(runId) || date === undefined) {
+			return null;
 		}
-		throw new SyncFailure(`can't read ${file} (${errorCode(error)})`);
+		return () => sendLog(runId, date, file);
 	}
-	const studies: { id: string; line: string }[] = [];
-	const lines = text.split("\n");
-	for (let k = 0; k < lines.length; k++) {
-		const content = lines[k] ?? "";
-		if (content === "") {
-			continue;
-		}
-		const study = studyLineOf(content);
-		if (study === null) {
-			throw new SyncFailure(`line ${k + 1} of ${file} is not a study`);
-		}
-		studies.push(study);
+	const fromDatabase = rest.length === 2;
+	if (fromDatabase && rest[0] !== "--database") {
+		return null;
 	}
-	return studies;
-}
-
-async function pushStudies(
-	studyFile: string,
-	clientId: string,
-	clientSecret: string,
-): Promise<void> {
-	const pulledPath = join(dirname(studyFile), STUDY_PULLED_NAME);
-	const pulled = new Set(studiesOf(pulledPath).map((study) => study.line));
-	const changed = studiesOf(studyFile).filter(
-		(study) => !pulled.has(study.line),
-	);
-	if (changed.length === 0) {
-		console.log("stored 0, refused 0");
-		return;
+	switch (command) {
+		case "pull":
+			return () => pull(file, fromDatabase);
+		case "pull-study":
+			return () => pullStudies(file, fromDatabase);
+		case "standouts":
+			return fromDatabase ? () => pullStandouts(file) : null;
+		case "push":
+			return fromDatabase ? null : () => push(file);
+		case "push-study":
+			return fromDatabase ? null : () => pushStudies(file);
+		default:
+			return null;
 	}
-	const url = `${siteBase()}/api/sync/study`;
-	const headers = {
-		"Content-Type": "application/json",
-		"CF-Access-Client-Id": clientId,
-		"CF-Access-Client-Secret": clientSecret,
-	};
-	const outcomes = await mapInBatches(
-		changed,
-		async (study): Promise<{ kind: "stored" | "refused"; log: string }> => {
-			const body = `{"study":${study.line}}`;
-			if (Buffer.byteLength(body) > MAX_STUDY_BYTES) {
-				return {
-					kind: "refused",
-					log: `refused ${study.id}: the study is larger than ${MAX_STUDY_BYTES} bytes`,
-				};
-			}
-			const text = await requestWithRetry(
-				url,
-				{ method: "POST", headers: headers, body: body },
-				"push-study",
-				"the site",
-			);
-			const answer = parseAnswer(text);
-			if (isJsonObject(answer) && answer.outcome === "stored") {
-				return { kind: "stored", log: `stored ${study.id}` };
-			}
-			if (
-				isJsonObject(answer) &&
-				answer.outcome === "refused" &&
-				Array.isArray(answer.problems)
-			) {
-				return {
-					kind: "refused",
-					log: `refused ${study.id}: ${answer.problems.join("; ")}`,
-				};
-			}
-			throw new SyncFailure(
-				`push-study failed: the site's answer for ${study.id} can't be read`,
-			);
-		},
-	);
-	let stored = 0;
-	let refused = 0;
-	for (const outcome of outcomes) {
-		if (outcome.kind === "stored") {
-			stored += 1;
-		} else {
-			refused += 1;
-		}
-		console.log(outcome.log);
-	}
-	console.log(`stored ${stored}, refused ${refused}`);
-	if (refused > 0) {
-		process.exitCode = 1;
-		return;
-	}
-	replaceFile(pulledPath, readFileSync(studyFile));
-}
-
-async function databaseStudies(
-	query: DatabaseQuery,
-): Promise<{ id: string; line: string }[]> {
-	const studies: { id: string; line: string }[] = [];
-	let after = "";
-	while (true) {
-		// biome-ignore lint/performance/noAwaitInLoops: each page starts where the one before it ended
-		const rows = await query(
-			`SELECT json FROM study WHERE id > ? ORDER BY id LIMIT ${STUDY_ROWS_PER_QUERY}`,
-			[after],
-		);
-		for (const row of rows) {
-			const study =
-				isJsonObject(row) && typeof row.json === "string"
-					? studyLineOf(row.json)
-					: null;
-			if (study === null) {
-				throw new SyncFailure(DATABASE_UNREADABLE);
-			}
-			studies.push(study);
-		}
-		const last = studies.at(-1);
-		if (rows.length < STUDY_ROWS_PER_QUERY || last === undefined) {
-			return studies;
-		}
-		after = last.id;
-	}
-}
-
-async function hostedStudies(): Promise<{ id: string; line: string }[]> {
-	const base = siteBase();
-	const get = { method: "GET", headers: {}, body: null };
-	const unreadable = "pull-study failed: the site's study files can't be read";
-	const index = parseAnswer(
-		await requestWithRetry(
-			`${base}/data/index.json`,
-			get,
-			"pull-study",
-			"the site",
-		),
-	);
-	if (!isJsonObject(index) || !Array.isArray(index.days)) {
-		throw new SyncFailure(unreadable);
-	}
-	const named: { id: string; file: string }[] = [];
-	for (const day of index.days) {
-		if (!isJsonObject(day) || !Array.isArray(day.entries)) {
-			throw new SyncFailure(unreadable);
-		}
-		for (const entry of day.entries) {
-			if (!isJsonObject(entry) || entry.study === undefined) {
-				continue;
-			}
-			if (
-				typeof entry.id !== "string" ||
-				typeof entry.study !== "string" ||
-				!STUDY_WORDS_PATH.test(entry.study)
-			) {
-				throw new SyncFailure(unreadable);
-			}
-			named.push({ id: entry.id, file: entry.study });
-		}
-	}
-	return mapInBatches(named, async (one) => {
-		const text = await requestWithRetry(
-			`${base}/${one.file}`,
-			get,
-			"pull-study",
-			"the site",
-		);
-		const study = studyLineOf(text);
-		if (study === null || study.id !== one.id) {
-			throw new SyncFailure(unreadable);
-		}
-		return study;
-	});
-}
-
-async function pullStudies(
-	studyFile: string,
-	fromDatabase: boolean,
-): Promise<void> {
-	let studies: { id: string; line: string }[];
-	if (fromDatabase) {
-		const access: DatabaseAccess = {
-			token: requiredEnvironment("CLOUDFLARE_API_TOKEN"),
-			accountId: requiredEnvironment("CLOUDFLARE_ACCOUNT_ID"),
-			databaseId: requiredEnvironment("D1_DATABASE_ID"),
-		};
-		studies = await databaseStudies(databaseQuery(access));
-	} else {
-		studies = await hostedStudies();
-	}
-	studies.sort((a, b) => (a.id < b.id ? -1 : 1));
-	const text = studies.map((study) => `${study.line}\n`).join("");
-	replaceFile(studyFile, text);
-	replaceFile(join(dirname(studyFile), STUDY_PULLED_NAME), text);
-	console.log(`pulled ${studies.length} studies`);
 }
 
 async function main(args: string[]) {
-	const command = args[0];
-	// count takes no file
-	if (command === "count") {
-		if (args.length !== 2 || args[1] !== "--database") {
-			console.error(USAGE);
-			process.exitCode = 1;
-			return;
-		}
-		try {
-			await count();
-		} catch (error) {
-			if (!(error instanceof SyncFailure)) {
-				throw error;
-			}
-			console.error(`sync.ts: ${error.message}`);
-			process.exitCode = 1;
-		}
-		return;
-	}
-	const file = args[args.length - 1];
-	const isStandouts =
-		command === "standouts" && args.length === 3 && args[1] === "--database";
-	const isPush = command === "push" && args.length === 2;
-	const isPull = command === "pull" && args.length === 2;
-	const isDatabasePull =
-		command === "pull" && args.length === 3 && args[1] === "--database";
-	const isPushStudy = command === "push-study" && args.length === 2;
-	const isPullStudy = command === "pull-study" && args.length === 2;
-	const isDatabasePullStudy =
-		command === "pull-study" && args.length === 3 && args[1] === "--database";
-	const runId = args[1] || "";
-	const logName = LOG_FILE_NAME.exec(basename(file || ""));
-	let logDate = "";
-	if (logName !== null) {
-		logDate = String(logName[1]);
-	}
-	const isLog =
-		command === "log" &&
-		args.length === 3 &&
-		RUN_ID.test(runId) &&
-		logDate !== "";
-	if (
-		file === undefined ||
-		file.startsWith("--") ||
-		(!isPush &&
-			!isPull &&
-			!isDatabasePull &&
-			!isStandouts &&
-			!isLog &&
-			!isPushStudy &&
-			!isPullStudy &&
-			!isDatabasePullStudy)
-	) {
+	const run = commandOf(args);
+	if (run === null) {
 		console.error(USAGE);
 		process.exitCode = 1;
 		return;
 	}
 	try {
-		if (isPull || isDatabasePull) {
-			await pull(file, isDatabasePull);
-			return;
-		}
-		if (isPullStudy || isDatabasePullStudy) {
-			await pullStudies(file, isDatabasePullStudy);
-			return;
-		}
-		if (isStandouts) {
-			await pullStandouts(file);
-			return;
-		}
-		const clientId = process.env.ACCESS_SYNC_ID;
-		const clientSecret = process.env.ACCESS_SYNC_SECRET;
-		if (!clientId || !clientSecret) {
-			throw new SyncFailure(
-				"ACCESS_SYNC_ID and ACCESS_SYNC_SECRET must both be set",
-			);
-		}
-		if (isLog) {
-			await sendLog(runId, logDate, file, clientId, clientSecret);
-			return;
-		}
-		if (isPushStudy) {
-			await pushStudies(file, clientId, clientSecret);
-			return;
-		}
-		await push(file, clientId, clientSecret);
+		await run();
 	} catch (error) {
 		if (!(error instanceof SyncFailure)) {
 			throw error;

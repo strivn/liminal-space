@@ -4,12 +4,15 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { errorCode, isJsonObject } from "../../../shared/narrow.ts";
 import { appendDigestLine, idsInText } from "../../digests/digests-file.ts";
-import { cacheFolder, type Fail, failer } from "../../lib/cli.ts";
 import {
-	jakartaToday,
-	runDateProblem,
-	takeDateOption,
-} from "../../lib/run-date.ts";
+	reportAdded,
+	reportAlreadyThere,
+	reportFailed,
+	reportingFailer,
+} from "../../lib/add-outcomes.ts";
+import { cacheFolder, type Fail } from "../../lib/cli.ts";
+import { runDay, takeDateOption } from "../../lib/run-date.ts";
+import { MARK_OPTIONS, readMarks } from "../marks.ts";
 import {
 	crossrefPaper,
 	type ProceedingsPaper,
@@ -17,7 +20,7 @@ import {
 	publishedAfter,
 } from "./sites.ts";
 
-const fail: Fail = failer("proceedings.ts");
+const fail: Fail = reportingFailer("proceedings.ts");
 
 const USAGE =
 	"usage: node scripts/scout/proceedings/proceedings.ts --append <digests file> [--date YYYY-MM-DD] [--crossref] " +
@@ -55,9 +58,7 @@ function readOptions(args: string[]) {
 			args: args,
 			options: {
 				crossref: { type: "boolean" },
-				pick: { type: "string" },
-				"pick-source": { type: "string" },
-				"ad-hoc": { type: "boolean" },
+				...MARK_OPTIONS,
 			},
 			allowPositionals: true,
 			strict: true,
@@ -67,9 +68,10 @@ function readOptions(args: string[]) {
 	}
 }
 
-function report(problem: string, ids: string[]) {
+function reportProblem(problem: string, ids: string[]) {
 	if (ids.length > 0) {
 		console.error(`proceedings.ts: ${problem}: ${ids.join(", ")}`);
+		reportFailed(ids, problem);
 		process.exitCode = 1;
 	}
 }
@@ -82,8 +84,7 @@ async function crossrefEntries(ids: string[], day: string) {
 		// biome-ignore lint/performance/noAwaitInLoops: one request at a time keeps Crossref's service light
 		const answer = await crossrefPaper(id.slice("doi:".length));
 		if ("problem" in answer) {
-			console.error(`proceedings.ts: Crossref ${answer.problem}: ${id}`);
-			process.exitCode = 1;
+			reportProblem(`Crossref ${answer.problem}`, [id]);
 		} else if ("missing" in answer && answer.missing === "not found") {
 			notFound.push(id);
 		} else if ("missing" in answer) {
@@ -92,16 +93,19 @@ async function crossrefEntries(ids: string[], day: string) {
 			answer.published !== null &&
 			publishedAfter(answer.published, day)
 		) {
-			console.error(
-				`proceedings.ts: ${id} was published on ${answer.published}, after ${day}`,
-			);
+			const problem = `${id} was published on ${answer.published}, after ${day}`;
+			console.error(`proceedings.ts: ${problem}`);
+			reportFailed([id], problem);
 			process.exitCode = 1;
 		} else {
 			entries.push(answer.entry);
 		}
 	}
-	report("not found on Crossref", notFound);
-	report("incomplete on Crossref, missing its title or authors", incomplete);
+	reportProblem("not found on Crossref", notFound);
+	reportProblem(
+		"incomplete on Crossref, missing its title or authors",
+		incomplete,
+	);
 	return entries;
 }
 
@@ -127,17 +131,7 @@ function readRequest(args: string[]) {
 		fail(USAGE);
 	}
 	const crossref = options.values.crossref === true;
-	const pick = options.values.pick;
-	const pickSource = options.values["pick-source"];
-	if (pick !== undefined && pick !== "surprise") {
-		fail('--pick accepts only "surprise"');
-	}
-	if (pickSource !== undefined && pick === undefined) {
-		fail("--pick-source needs --pick surprise");
-	}
-	if (pickSource !== undefined && !/^https?:\/\/[^\s/]+/.test(pickSource)) {
-		fail(`--pick-source must be an http or https URL, got "${pickSource}"`);
-	}
+	const marks = readMarks(options.values, fail);
 	// DOIs are case-insensitive
 	let ids = [...new Set(options.positionals)];
 	if (crossref) {
@@ -150,22 +144,11 @@ function readRequest(args: string[]) {
 	if (ids.length === 0) {
 		fail(USAGE);
 	}
-	const today = jakartaToday();
-	let day = today;
-	if (parsed.date !== null) {
-		const problem = runDateProblem(parsed.date, today);
-		if (problem !== null) {
-			fail(problem);
-		}
-		day = parsed.date;
-	}
 	return {
 		file: file,
-		day: day,
+		day: runDay(parsed.date, fail),
 		crossref: crossref,
-		pick: pick,
-		pickSource: pickSource,
-		adHoc: options.values["ad-hoc"] === true,
+		marks: marks,
 		ids: ids,
 	};
 }
@@ -184,6 +167,7 @@ async function entriesToAppend(request: Request) {
 		console.error(
 			`proceedings.ts: already in ${file}, skipped: ${already.join(", ")}`,
 		);
+		reportAlreadyThere(already);
 	}
 	const wanted = ids.filter((id) => !existing.has(id));
 
@@ -192,7 +176,7 @@ async function entriesToAppend(request: Request) {
 		entries = await crossrefEntries(wanted, day);
 	} else {
 		const kept = keptPapers();
-		report(
+		reportProblem(
 			"not found in the proceedings search.ts read",
 			wanted.filter((id) => !kept.has(id)),
 		);
@@ -207,18 +191,10 @@ async function entriesToAppend(request: Request) {
 }
 
 function appendEntries(request: Request, entries: Record<string, unknown>[]) {
-	const { file, day, pick, pickSource, adHoc } = request;
+	const { file, day, marks } = request;
 	// Marks follow the paper's fields
 	for (const entry of entries) {
-		if (pick !== undefined) {
-			entry.pick = pick;
-		}
-		if (pickSource !== undefined) {
-			entry.pick_source = pickSource;
-		}
-		if (adHoc) {
-			entry.ad_hoc = true;
-		}
+		Object.assign(entry, marks);
 	}
 
 	try {
@@ -226,6 +202,7 @@ function appendEntries(request: Request, entries: Record<string, unknown>[]) {
 	} catch (error) {
 		fail(`can't append to ${file} (${errorCode(error)})`);
 	}
+	reportAdded(entries.map((entry) => String(entry.id)));
 	for (const entry of entries) {
 		console.log(`appended ${entry.id} ${entry.title}`);
 	}

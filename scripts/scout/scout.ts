@@ -25,6 +25,7 @@ import { readDigestsText } from "../digests/digests-file.ts";
 import { REPO } from "../lib/cli.ts";
 import CONSTANTS from "../lib/constants.json" with { type: "json" };
 import { feedbackPath } from "../lib/feedback.ts";
+import { jakartaDay } from "../lib/run-date.ts";
 import type { Refusal } from "./arxiv/api.ts";
 import { readRefusals, refusalRecord } from "./arxiv/api.ts";
 import { samplesPart, todaysPicks } from "./plan/jev-samples.ts";
@@ -32,9 +33,6 @@ import type { Pool } from "./plan/pool.ts";
 import { readPool } from "./plan/pool.ts";
 
 const USAGE = "usage: node scripts/scout/scout.ts --dry-run | --foreground";
-const JAKARTA_DATE = new Intl.DateTimeFormat("en-CA", {
-	timeZone: CONSTANTS.timeZone,
-});
 // h23 keeps midnight 00:00
 const JAKARTA_TIME = new Intl.DateTimeFormat("en-GB", {
 	timeZone: CONSTANTS.timeZone,
@@ -310,7 +308,7 @@ function refuseMissingSandbox() {
 }
 
 function jakartaTime(date: Date) {
-	return `${JAKARTA_DATE.format(date)} ${JAKARTA_TIME.format(date)}`;
+	return `${jakartaDay(date)} ${JAKARTA_TIME.format(date)}`;
 }
 
 async function runSession(prompt: string, options: Options) {
@@ -517,7 +515,7 @@ async function main(args: string[]) {
 		refuseMissingSandbox();
 	}
 
-	const today = JAKARTA_DATE.format(new Date());
+	const today = jakartaDay(new Date());
 
 	// Resolve symlinks for allow rules
 	const scratch = realpathSync(mkdtempSync(join(tmpdir(), "liminal-scout-")));

@@ -22,17 +22,27 @@ import {
 	linkLabel,
 	normalizeUrl,
 } from "../../shared/text.ts";
-import { type Fail, failer } from "../lib/cli.ts";
+import {
+	reportAdded,
+	reportAlreadyThere,
+	reportFailed,
+	reportingFailer,
+} from "../lib/add-outcomes.ts";
+import type { Fail } from "../lib/cli.ts";
 import {
 	daysBefore,
 	jakartaToday,
 	MAX_DAYS_BACK,
-	runDateProblem,
+	runDay,
 	takeDateOption,
 } from "../lib/run-date.ts";
-import { appendDigestLine, readDigestsText } from "./digests-file.ts";
+import {
+	appendDigestLine,
+	entriesIn,
+	readDigestsText,
+} from "./digests-file.ts";
 
-const fail: Fail = failer("digests.ts");
+const fail: Fail = reportingFailer("digests.ts");
 
 const USAGE =
 	"usage: node scripts/digests/digests.ts status [--date YYYY-MM-DD] <digests file> | " +
@@ -135,25 +145,10 @@ function newestFirst(a: { date: string }, b: { date: string }) {
 
 export function missingDays(text: string, today: string): string[] {
 	const dated = new Set<string>();
-	for (const line of readLines(text)) {
-		if (
-			!isJsonObject(line.digest) ||
-			typeof line.digest.date !== "string" ||
-			!Array.isArray(line.digest.entries)
-		) {
-			continue;
-		}
+	for (const { date, entry } of entriesIn(readLines(text))) {
 		// Only scout papers mark runs
-		const entries: unknown[] = line.digest.entries;
-		if (
-			entries.some(
-				(entry) =>
-					isJsonObject(entry) &&
-					entry.type === "paper" &&
-					entry.ad_hoc !== true,
-			)
-		) {
-			dated.add(line.digest.date);
+		if (entry.type === "paper" && entry.ad_hoc !== true) {
+			dated.add(date);
 		}
 	}
 	const missing: string[] = [];
@@ -196,39 +191,21 @@ function dayLines(text: string, today: string) {
 	let surpriseToday = false;
 	let othersToday = 0;
 	const recent: { date: string; entry: JsonObject }[] = [];
-	for (const line of readLines(text)) {
-		if (
-			line.problem !== undefined ||
-			!isJsonObject(line.digest) ||
-			!Array.isArray(line.digest.entries)
-		) {
-			continue;
-		}
-		const date = line.digest.date;
-		if (typeof date !== "string") {
-			continue;
-		}
-		// Entries are still unchecked
-		const entries: unknown[] = line.digest.entries;
-		for (const entry of entries) {
-			if (!isJsonObject(entry)) {
-				continue;
+	for (const { date, entry } of entriesIn(readLines(text))) {
+		if (date === today && entry.type === "paper") {
+			// Only scout topic papers count
+			if (entry.pick === "surprise") {
+				surpriseToday = true;
+			} else if (entry.ad_hoc !== true) {
+				papersToday += 1;
 			}
-			if (date === today && entry.type === "paper") {
-				// Only scout topic papers count
-				if (entry.pick === "surprise") {
-					surpriseToday = true;
-				} else if (entry.ad_hoc !== true) {
-					papersToday += 1;
-				}
+		}
+		if (ADDED_TYPES.includes(entry.type)) {
+			if (date === today) {
+				othersToday += 1;
 			}
-			if (ADDED_TYPES.includes(entry.type)) {
-				if (date === today) {
-					othersToday += 1;
-				}
-				if (date >= weekStart) {
-					recent.push({ date: date, entry: entry });
-				}
+			if (date >= weekStart) {
+				recent.push({ date: date, entry: entry });
 			}
 		}
 	}
@@ -319,54 +296,55 @@ function add(file: string, itemsFile: string, day: string, adHoc: boolean) {
 	const items = readItems(itemsFile);
 
 	const known = new Set<string>();
-	for (const line of lines) {
-		if (!isJsonObject(line.digest) || !Array.isArray(line.digest.entries)) {
-			continue;
-		}
-		// Entries are still unchecked
-		const entries: unknown[] = line.digest.entries;
-		for (const entry of entries) {
-			if (isJsonObject(entry) && typeof entry.url === "string") {
-				known.add(normalizeUrl(entry.url));
-			}
+	for (const { entry } of entriesIn(lines)) {
+		if (typeof entry.url === "string") {
+			known.add(normalizeUrl(entry.url));
 		}
 	}
 
 	const accepted: JsonObject[] = [];
+	const acceptedPlaces: string[] = [];
 	const addedNow = new Set<string>();
 	let refused = false;
 	for (let k = 0; k < items.length; k++) {
 		const item = cleanEntry(items[k]);
+		const place = `entry ${k + 1}`;
 		const problems = entryProblems(item, "add");
 		if (problems.length > 0) {
 			console.error(
-				`digests.ts: refused ${linkLabel(item, `entry ${k + 1}`)}: ${problems.join("; ")}`,
+				`digests.ts: refused ${linkLabel(item, place)}: ${problems.join("; ")}`,
 			);
+			reportFailed([place], `refused: ${problems.join("; ")}`);
 			refused = true;
 			continue;
 		}
 		// entryProblems already validated the item
 		const valid = item as JsonObject & { url: string };
 		if (!adHoc && valid.ad_hoc !== undefined) {
+			const problem = '"ad_hoc" is set by add --ad-hoc, not by an item';
 			console.error(
-				`digests.ts: refused ${linkLabel(item, `entry ${k + 1}`)}: "ad_hoc" is set by add --ad-hoc, not by an item`,
+				`digests.ts: refused ${linkLabel(item, place)}: ${problem}`,
 			);
+			reportFailed([place], `refused: ${problem}`);
 			refused = true;
 			continue;
 		}
 		const url = normalizeUrl(valid.url);
 		if (known.has(url)) {
 			console.error(`digests.ts: already in ${file}, skipped: ${valid.url}`);
+			reportAlreadyThere([place]);
 			continue;
 		}
 		if (addedNow.has(url)) {
 			console.error(
 				`digests.ts: already added in this call, skipped: ${valid.url}`,
 			);
+			reportAlreadyThere([place]);
 			continue;
 		}
 		addedNow.add(url);
 		accepted.push(orderedEntry(valid, adHoc));
+		acceptedPlaces.push(place);
 	}
 	if (accepted.length === 0) {
 		fail("nothing added");
@@ -377,6 +355,7 @@ function add(file: string, itemsFile: string, day: string, adHoc: boolean) {
 	} catch (error) {
 		fail(`can't append to ${file} (${errorCode(error)})`);
 	}
+	reportAdded(acceptedPlaces);
 	for (const entry of accepted) {
 		console.log(`added ${entry.id} ${entry.title}`);
 	}
@@ -437,17 +416,11 @@ function main(args: string[]) {
 	}
 
 	// Bad --date stops before reading
-	const today = jakartaToday();
-	if (date !== null) {
-		const problem = runDateProblem(date, today);
-		if (problem !== null) {
-			fail(problem);
-		}
-	}
+	const day = runDay(date, fail);
 	if (isStatus) {
 		status(file, date);
 	} else if (itemsFile !== undefined) {
-		add(file, itemsFile, date || today, adHocCount === 1);
+		add(file, itemsFile, day, adHocCount === 1);
 	}
 }
 

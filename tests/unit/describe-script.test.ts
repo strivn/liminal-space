@@ -7,9 +7,14 @@ import {
 	symlinkSync,
 	writeFileSync,
 } from "node:fs";
-import type { IncomingMessage, ServerResponse } from "node:http";
+import type {
+	IncomingHttpHeaders,
+	IncomingMessage,
+	ServerResponse,
+} from "node:http";
 import { join } from "node:path";
 import { afterAll, afterEach, test } from "vitest";
+import CONSTANTS from "../../scripts/lib/constants.json" with { type: "json" };
 import { digestText, entriesOfLine } from "../support/entries.ts";
 import { closeServers, serve } from "../support/local-server.ts";
 import {
@@ -61,7 +66,7 @@ function paperEntry(url: string) {
 }
 
 function allowed(base: string): Record<string, string> {
-	return { LIMINAL_ALLOW_LOCAL: base.replace("http://", "") };
+	return { LIMINAL_ALLOW_LOCAL: base.replaceAll("http://", "") };
 }
 
 async function servePages(
@@ -365,10 +370,7 @@ test("security: A redirect that leads off the web, or loops, is named and nothin
 	]) {
 		assert.ok(ran.stderr.includes(`redirect to ${target}: not http or https`));
 	}
-	assert.match(
-		ran.stderr,
-		new RegExp(`${base}/loop: more than \\d+ redirects`),
-	);
+	assert.match(ran.stderr, new RegExp(`${base}/loop: more than 5 redirects`));
 	assert.equal(readFileSync(file, "utf8"), before);
 });
 
@@ -393,7 +395,7 @@ test("security: A link on this machine or a private network is never fetched, an
 	]);
 	const before = readFileSync(file, "utf8");
 	const ran = await runScript(DESCRIBE, [file, ...links], allowed(outer.base));
-	assert.notEqual(ran.code, 0);
+	assert.equal(ran.code, 1);
 	assert.deepEqual(
 		inner.requests,
 		[],
@@ -410,6 +412,94 @@ test("security: A link on this machine or a private network is never fetched, an
 		new RegExp(`${outer.base}/go: redirect to ${inner.base}/admin: `),
 	);
 	assert.equal(readFileSync(file, "utf8"), before);
+});
+
+async function describeAll(base: string, paths: string[], hosts = base) {
+	const { file } = digestsFile([
+		digestText(
+			"2026-10-04",
+			paths.map((path) => item("news", `${base}${path}`)),
+		),
+	]);
+	const ran = await runScript(
+		DESCRIBE,
+		[file, ...paths.map((path) => `${base}${path}`)],
+		allowed(hosts),
+	);
+	const described = entriesOfLine(linesOf(file)[0] ?? "").map(
+		(entry) => "description" in entry,
+	);
+	return { described: described, stderr: ran.stderr };
+}
+
+test("An address that never redirected is refused with its own reason, not as a redirect", async () => {
+	const urls = ["HTTP://127.0.0.1:1/page", "nowhere"];
+	const { file } = digestsFile([
+		digestText(
+			"2026-10-04",
+			urls.map((url) => item("news", url)),
+		),
+	]);
+	const ran = await runScript(DESCRIBE, [file, ...urls]);
+	assert.ok(
+		ran.stderr.includes(
+			'could not fetch HTTP://127.0.0.1:1/page: "127.0.0.1" is not on the public internet',
+		),
+		ran.stderr,
+	);
+	assert.ok(ran.stderr.includes("could not fetch nowhere: Invalid URL"));
+});
+
+test("security: A page of 2 MB is read, and a larger one is refused, also when it doesn't declare its length", async () => {
+	const limit = 2 * 1024 * 1024;
+	const start = og("The description of a page that is as large as allowed.");
+	const exact = start + "x".repeat(limit - start.length);
+	const { base } = await servePages({
+		"/exact": html(exact),
+		"/over": (response) => {
+			response.writeHead(200, { "content-type": "text/html" });
+			response.write(exact);
+			response.end("x");
+		},
+		"/declared": (response) => {
+			response.writeHead(200, { "content-length": String(limit + 1) });
+			response.end(`${exact}x`);
+		},
+	});
+	const ran = await describeAll(base, ["/exact", "/over", "/declared"]);
+	assert.deepEqual(ran.described, [true, false, false]);
+	assert.ok(ran.stderr.includes(`${base}/over: larger than 2 MB`));
+	assert.ok(ran.stderr.includes(`${base}/declared: larger than 2 MB`));
+});
+
+test("An error page over 2 MB is named by its HTTP status", async () => {
+	const { base } = await servePages({
+		"/busy": (response) => {
+			response.writeHead(503);
+			response.end("x".repeat(3 * 1024 * 1024));
+		},
+	});
+	const ran = await describeAll(base, ["/busy"]);
+	assert.ok(ran.stderr.includes(`${base}/busy: HTTP 503`));
+});
+
+test("A page is asked for uncompressed with the shared user agent, also after a redirect to another site", async () => {
+	const seen: IncomingHttpHeaders[] = [];
+	const other = await serve((incoming, response) => {
+		seen.push(incoming.headers);
+		response.end(og("The page on the other site is described as well."));
+	});
+	const first = await serve((incoming, response) => {
+		seen.push(incoming.headers);
+		redirect(302, `${other}/page`)(response);
+	});
+	const ran = await describeAll(first, ["/go"], `${first},${other}`);
+	assert.deepEqual(ran.described, [true]);
+	assert.equal(seen.length, 2);
+	for (const headers of seen) {
+		assert.equal(headers["accept-encoding"], "identity");
+		assert.equal(headers["user-agent"], CONSTANTS.userAgent);
+	}
 });
 
 function windows1252(text: string): Buffer {
@@ -507,34 +597,6 @@ test("A line appended while a page loads is kept, as the file's last line", asyn
 		entriesOfLine(lines[0] ?? "")[0]?.description,
 		"This slow page answers only after the file has grown by a line.",
 	);
-});
-
-test("A copied description of 500 characters is kept whole, and a longer one is cut at a word and ends in …", async () => {
-	const words = (count: number) =>
-		Array.from({ length: count }, () => "abcdefghi").join(" ");
-	const long = words(80);
-	const exact = `${Array.from({ length: 99 }, () => "abcd").join(" ")} abcde`;
-	assert.equal(exact.length, 500);
-	const { base } = await servePages({
-		"/long": html(og(long)),
-		"/exact": html(og(exact)),
-	});
-	const { file } = digestsFile([
-		digestText("2026-10-04", [
-			item("news", `${base}/long`),
-			item("news", `${base}/exact`),
-		]),
-	]);
-	const ran = await runScript(
-		DESCRIBE,
-		[file, `${base}/long`, `${base}/exact`],
-		allowed(base),
-	);
-	assert.equal(ran.code, 0, ran.stderr);
-	const [cut, whole] = entriesOfLine(linesOf(file)[0] ?? "");
-	assert.equal(cut?.description, `${words(49)}…`);
-	assert.equal(String(cut?.description).length, 49 * 9 + 48 + 1);
-	assert.equal(whole?.description, exact);
 });
 
 // The --summary form

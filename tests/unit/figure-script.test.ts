@@ -377,6 +377,14 @@ test("A page stored 25 hours ago is fetched again, and the new copy replaces the
 	]);
 });
 
+test("An arXiv error answer is not stored, so the next run asks arXiv again", async () => {
+	const { base, seen } = await serveHtml({ "/html/2609.00002": status(503) });
+	const run = setup([arxivPaper("2609.00002")]);
+	await runFigure(run, base, ["2609.00002"]);
+	await runFigure(run, base, ["2609.00002"]);
+	assert.equal(seen.length, 2);
+});
+
 test("a caption over the limit is cut at a word with an ellipsis, and the paper keeps its figure", async () => {
 	const long = "word ".repeat(FIELD_CAPS.caption);
 	const { base } = await serveHtml({

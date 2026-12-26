@@ -1,15 +1,19 @@
 // Find published and preprint versions
 import { setTimeout as sleep } from "node:timers/promises";
-import { isArxivId, normalizeId } from "../../../shared/arxiv-id.ts";
+import {
+	ARXIV_ADDRESS,
+	isArxivId,
+	normalizeId,
+} from "../../../shared/arxiv-id.ts";
 import { entryProblems, FIELD_CAPS } from "../../../shared/entry-checks.ts";
 import { isLocalHost } from "../../../shared/local-address.ts";
 import { isJsonObject, type JsonObject } from "../../../shared/narrow.ts";
 import { isRelayPdfUrl } from "../../../shared/pdf-relay.ts";
 import { isHttpsUrl } from "../../../shared/text.ts";
-import { readDigests, writeChangedLines } from "../../digests/digests-file.ts";
+import { openDigests } from "../../digests/digests-file.ts";
 import { type Fail, failer } from "../../lib/cli.ts";
 import CONSTANTS from "../../lib/constants.json" with { type: "json" };
-import { request } from "../../lib/http.ts";
+import { answerProblem, request, requestJson } from "../../lib/http.ts";
 import { jakartaToday } from "../../lib/run-date.ts";
 import { normaliseTitle, titlesMatch } from "../plan/title-match.ts";
 import {
@@ -38,8 +42,6 @@ const OPENALEX_BATCH = 50;
 const OPENALEX_PER_PAGE = 100;
 const FIELDS = ["camera_ready", "camera_ready_pdf", "preprint"] as const;
 const ARXIV_DOI_PREFIX = "10.48550/arXiv.";
-const ARXIV_ADDRESS =
-	/^https?:\/\/(?:www\.)?arxiv\.org\/(?:abs|pdf)\/(.+?)(?:v\d+)?(?:\.pdf)?$/i;
 const ARXIV_DOI = /10\.48550\/arxiv\.(.+)$/i;
 const SSRN_DOI = /10\.2139\/ssrn\.(\d+)$/i;
 const SSRN_ADDRESS =
@@ -112,35 +114,20 @@ function pageAddress(url: string) {
 	return new URL(address.pathname + address.search, base).href;
 }
 
-async function fetchText(url: string, maxBytes = MAX_ANSWER_BYTES) {
-	const answer = await request(url, {
+function fetchLimits() {
+	return {
 		timeoutMs: Number(process.env.VERSIONS_TIMEOUT_MS || PAGE_TIMEOUT_MS),
-		maxBytes: maxBytes,
-	});
-	if ("problem" in answer) {
-		console.error(`versions.ts: ${answer.url} ${answer.problem}`);
-		return null;
-	}
-	if (!answer.ok) {
-		console.error(`versions.ts: ${answer.url} answered HTTP ${answer.status}`);
-		return null;
-	}
-	return { text: answer.text(), finalUrl: answer.finalUrl };
+		maxBytes: MAX_ANSWER_BYTES,
+	};
 }
 
 async function fetchJson(url: string) {
-	const answer = await fetchText(url);
-	if (answer === null) {
+	const answer = await requestJson(url, fetchLimits());
+	if ("problem" in answer) {
+		console.error(`versions.ts: ${url} ${answer.problem}`);
 		return null;
 	}
-	try {
-		return JSON.parse(answer.text) as unknown;
-	} catch {
-		console.error(
-			`versions.ts: ${url} answered with something that isn't JSON`,
-		);
-		return null;
-	}
+	return answer.json;
 }
 
 export function readPage(html: string, pageUrl: string): VersionPage {
@@ -166,11 +153,12 @@ export function readPage(html: string, pageUrl: string): VersionPage {
 }
 
 async function versionPage(entry: JsonObject, url: string) {
-	const answer = await fetchText(pageAddress(url));
-	if (answer === null) {
+	const answer = await request(pageAddress(url), fetchLimits());
+	if ("problem" in answer || !answer.ok) {
+		console.error(`versions.ts: ${answer.url} ${answerProblem(answer)}`);
 		return null;
 	}
-	const page = readPage(answer.text, answer.finalUrl);
+	const page = readPage(answer.text(), answer.finalUrl);
 	if (!sameWork(entry, page.title, page.authors)) {
 		console.error(`versions.ts: ${url} names another paper than ${entry.id}`);
 		return null;
@@ -619,24 +607,12 @@ async function main(args: string[]) {
 	) {
 		fail(USAGE);
 	}
-	const read = readDigests(file, (line, problem) =>
-		fail(`line ${line} of ${file} ${problem}`),
-	);
+	const digests = openDigests(file, fail);
 	const today = jakartaToday();
-	const targets: { entry: JsonObject; line: number; date: string }[] = [];
-	for (const { index, digest } of read.digests) {
-		if (!isJsonObject(digest) || !Array.isArray(digest.entries)) {
-			continue;
-		}
-		if (flag === undefined && digest.date !== today) {
-			continue;
-		}
-		for (const entry of digest.entries) {
-			if (isJsonObject(entry) && wantsVersions(entry)) {
-				targets.push({ entry: entry, line: index, date: String(digest.date) });
-			}
-		}
-	}
+	const targets = digests.entries.filter(
+		({ date, entry }) =>
+			(flag === "--all" || date === today) && wantsVersions(entry),
+	);
 	// Budget runs out on oldest
 	targets.sort((a, b) => b.date.localeCompare(a.date));
 	const budget = Number(process.env.VERSIONS_BUDGET_MS || BUDGET_MS);
@@ -684,15 +660,11 @@ async function main(args: string[]) {
 			continue;
 		}
 		Object.assign(target.entry, updated);
-		changed.add(target.line);
+		changed.add(target.index);
 		filled += 1;
 		console.log(`${target.entry.id} ${added.join(", ")}`);
 	}
-	if (changed.size > 0) {
-		writeChangedLines(file, read, changed, (path, code) =>
-			fail(`${path} not written: ${code ?? "unknown error"}`),
-		);
-	}
+	digests.save(changed);
 	if (checked < targets.length) {
 		console.log(
 			`versions: stopped after ${Math.round(budget / 1000)} s, ${targets.length - checked} papers wait for the next run`,

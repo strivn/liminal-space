@@ -11,7 +11,7 @@ import {
 	tagCursor,
 	tagsNamed,
 } from "../../lib/html.ts";
-import { request } from "../../lib/http.ts";
+import { request, requestJson } from "../../lib/http.ts";
 
 const POPETS_BASE = process.env.POPETS_BASE || "https://petsymposium.org";
 const ACL_ANTHOLOGY_BASE =
@@ -484,26 +484,15 @@ export async function crossrefPaper(
 		return { missing: "not found" };
 	}
 	const url = `${crossrefApi()}/works/${path}`;
-	const response = await request(url);
+	const response = await requestJson(url);
 	if ("problem" in response) {
+		if (response.status === 404) {
+			return { missing: "not found" };
+		}
 		return { problem: `${response.problem} (${url})` };
 	}
-	if (response.status === 404) {
-		return { missing: "not found" };
-	}
-	if (!response.ok) {
-		return { problem: `answered HTTP ${response.status} (${url})` };
-	}
-	let answer: unknown;
-	try {
-		answer = JSON.parse(response.text());
-	} catch {
-		return { problem: `answered with something that isn't JSON (${url})` };
-	}
-	if (!isJsonObject(answer)) {
-		return { missing: "incomplete" };
-	}
-	if (!isJsonObject(answer.message)) {
+	const answer = response.json;
+	if (!isJsonObject(answer) || !isJsonObject(answer.message)) {
 		return { missing: "incomplete" };
 	}
 	let site: string | null = null;

@@ -411,6 +411,24 @@ describe("checks", () => {
 		expect(refused).toEqual({});
 	});
 
+	test("limit: a page and a JSON service that give no answer are both given up after the time limit", async () => {
+		process.env.VERSIONS_TIMEOUT_MS = "300";
+		const printed = vi.spyOn(console, "error").mockImplementation(() => {});
+		try {
+			for (const path of ["/faculty_scholarship/3820", "/openalex/works"]) {
+				printed.mockClear();
+				await standIn({ ...KAFKA_ROUTES, [path]: { hang: true } });
+				await findVersions(KAFKA_PAPER);
+				expect(printed.mock.calls.join("\n"), path).toContain(
+					"gave no answer within 0.3 seconds",
+				);
+				await closeServers();
+			}
+		} finally {
+			printed.mockRestore();
+		}
+	});
+
 	test("an address that is not https, or names this machine or a private network, is never stored", async () => {
 		const bad = [
 			"http://dl.acm.org/doi/pdf/10.1145/3442188.3445922",

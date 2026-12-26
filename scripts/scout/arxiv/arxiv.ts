@@ -18,9 +18,16 @@ import {
 	digestLine,
 	idsInText,
 } from "../../digests/digests-file.ts";
-import { type Fail, failer } from "../../lib/cli.ts";
+import {
+	reportAdded,
+	reportAlreadyThere,
+	reportFailed,
+	reportingFailer,
+} from "../../lib/add-outcomes.ts";
+import type { Fail } from "../../lib/cli.ts";
 import CONSTANTS from "../../lib/constants.json" with { type: "json" };
-import { jakartaToday, runDateProblem } from "../../lib/run-date.ts";
+import { jakartaToday, runDay } from "../../lib/run-date.ts";
+import { checkPick, MARK_OPTIONS } from "../marks.ts";
 import {
 	ARXIV_PAUSE_MS,
 	type ArxivResponse,
@@ -37,7 +44,7 @@ import {
 	whatHappened,
 } from "./api.ts";
 
-const fail: Fail = failer("arxiv.ts");
+const fail: Fail = reportingFailer("arxiv.ts");
 
 const API = process.env.ARXIV_API || CONSTANTS.arxivApi;
 const USAGE =
@@ -46,11 +53,9 @@ const USAGE =
 const OPTIONS = {
 	append: { type: "string" },
 	date: { type: "string" },
-	pick: { type: "string" },
 	venue: { type: "string" },
 	"venue-source": { type: "string" },
-	"pick-source": { type: "string" },
-	"ad-hoc": { type: "boolean" },
+	...MARK_OPTIONS,
 } satisfies ParseArgsOptionsConfig;
 
 type OaiFailure = { id: string; url: string; what: string; lasting: boolean };
@@ -66,10 +71,15 @@ type Options = {
 	ids: string[];
 };
 
-function report(problem: string, ids: string[]) {
+function printProblem(problem: string, ids: string[]) {
 	if (ids.length > 0) {
 		console.error(`arxiv.ts: ${problem}: ${ids.join(", ")}`);
 	}
+}
+
+function reportProblem(problem: string, ids: string[]) {
+	printProblem(problem, ids);
+	reportFailed(ids, problem);
 }
 
 function checkWebAddress(option: string, value: string) {
@@ -155,18 +165,10 @@ function readOptions(args: string[]) {
 		if (values.date === "") {
 			fail(`--date needs a date. ${USAGE}`);
 		}
-		const problem = runDateProblem(values.date, jakartaToday());
-		if (problem !== null) {
-			fail(problem);
-		}
-		options.date = values.date;
+		options.date = runDay(values.date, fail);
 	}
-	if (values.pick !== undefined) {
-		if (values.pick !== "surprise") {
-			fail('--pick accepts only "surprise"');
-		}
-		options.pick = values.pick;
-	}
+	checkPick(values.pick, fail);
+	options.pick = values.pick ?? null;
 
 	const venue = values.venue;
 	const venueSource = values["venue-source"];
@@ -321,7 +323,7 @@ function idsToAsk(options: Options) {
 	}
 
 	const malformed = wanted.filter((id) => !isArxivId(id));
-	report(
+	reportProblem(
 		"not an arXiv id",
 		malformed.map((id) => id || '""'),
 	);
@@ -329,10 +331,9 @@ function idsToAsk(options: Options) {
 
 	if (options.file && existsSync(options.file)) {
 		const existing = idsInText(readFileSync(options.file, "utf8")).arxiv;
-		report(
-			`already in ${options.file}, skipped`,
-			toFetch.filter((id) => existing.has(id)),
-		);
+		const already = toFetch.filter((id) => existing.has(id));
+		printProblem(`already in ${options.file}, skipped`, already);
+		reportAlreadyThere(already);
 		toFetch = toFetch.filter((id) => !existing.has(id));
 	}
 	return { malformed: malformed, toFetch: toFetch };
@@ -366,7 +367,7 @@ async function fetchPapers(ids: string[]): Promise<Fetched> {
 			const fromOai = await fetchFromOai(toFetch);
 			papers = fromOai.papers;
 			missing = fromOai.notFound;
-			report("rejected by arXiv", fromOai.rejected);
+			reportProblem("rejected by arXiv", fromOai.rejected);
 			rejected.push(...fromOai.rejected);
 			notFetched = fromOai.failed;
 			break;
@@ -388,7 +389,7 @@ async function fetchPapers(ids: string[]): Promise<Fetched> {
 			}
 			fail(message);
 		}
-		report("rejected by arXiv", [badId]);
+		reportProblem("rejected by arXiv", [badId]);
 		rejected.push(badId);
 		toFetch = toFetch.filter((id) => id !== badId);
 	}
@@ -456,16 +457,16 @@ function entriesToWrite(fetched: Fetched, options: Options) {
 		const paper = byId.get(`arxiv:${id}`);
 		const gap = missingField(paper);
 		if (gap) {
-			console.error(`arxiv.ts: incomplete on arXiv, missing its ${gap}: ${id}`);
+			reportProblem(`incomplete on arXiv, missing its ${gap}`, [id]);
 			incomplete.push(id);
 		} else if (
 			paper &&
 			options.date !== null &&
 			paper.published > options.date
 		) {
-			console.error(
-				`arxiv.ts: arxiv:${id} was first submitted on ${paper.published}, after ${options.date}`,
-			);
+			const problem = `arxiv:${id} was first submitted on ${paper.published}, after ${options.date}`;
+			console.error(`arxiv.ts: ${problem}`);
+			reportFailed([id], problem);
 			tooNew.push(id);
 		} else if (paper) {
 			addOutsideFacts(paper, options);
@@ -502,6 +503,7 @@ function writeEntries(options: Options, day: string, entries: Paper[]) {
 					"fix the path and run the same command again",
 			);
 		}
+		reportAdded(entries.map((entry) => normalizeId(entry.id)));
 		for (const entry of entries) {
 			console.log(`appended ${entry.id} ${entry.title}`);
 		}
@@ -519,7 +521,10 @@ async function main(args: string[]) {
 	}
 	const asked = idsToAsk(options);
 	const fetched = await fetchPapers(asked.toFetch);
-	report("not found on arXiv", fetched.missing);
+	reportProblem("not found on arXiv", fetched.missing);
+	for (const { id, what } of fetched.notFetched) {
+		reportFailed([id], `not fetched: OAI-PMH ${what}`);
+	}
 
 	const failures = Map.groupBy(fetched.notFetched, (failure) => failure.what);
 	const appending = options.file !== null;

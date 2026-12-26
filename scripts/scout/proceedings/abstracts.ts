@@ -1,22 +1,21 @@
 // Add abstracts to DOI papers
 import { setTimeout as sleep } from "node:timers/promises";
 import { decodeHTMLAttribute } from "entities";
-import { isArxivId, normalizeId } from "../../../shared/arxiv-id.ts";
+import {
+	ARXIV_ADDRESS,
+	isArxivId,
+	normalizeId,
+} from "../../../shared/arxiv-id.ts";
 import { cleanText } from "../../../shared/clean-text.ts";
 import { FIELD_CAPS } from "../../../shared/entry-checks.ts";
 import { isJsonObject, type JsonObject } from "../../../shared/narrow.ts";
 import { cutAtWord } from "../../../shared/text.ts";
-import { readDigests, writeChangedLines } from "../../digests/digests-file.ts";
+import { openDigests } from "../../digests/digests-file.ts";
 import { type Fail, failer } from "../../lib/cli.ts";
 import CONSTANTS from "../../lib/constants.json" with { type: "json" };
 import { attribute, stripTags, tagsNamed } from "../../lib/html.ts";
-import { request } from "../../lib/http.ts";
-import {
-	daysBefore,
-	jakartaToday,
-	runDateProblem,
-	takeDateOption,
-} from "../../lib/run-date.ts";
+import { answerProblem, request } from "../../lib/http.ts";
+import { daysBefore, runDay, takeDateOption } from "../../lib/run-date.ts";
 import {
 	arxivRequest,
 	OAI,
@@ -38,12 +37,9 @@ const PAUSE_MS = Number(
 const MAX_PAGE_BYTES = 2 * 1024 * 1024;
 const PUBLISHER_KEYS = ["dc.description", "description"];
 const MIN_ABSTRACT_WORDS = 50;
-const ARXIV_ADDRESS =
-	/^https?:\/\/(?:www\.)?arxiv\.org\/(?:abs|pdf)\/(.+?)(?:v\d+)?(?:\.pdf)?$/i;
 
-function lacksAbstract(entry: unknown): entry is JsonObject {
+function lacksAbstract(entry: JsonObject) {
 	return (
-		isJsonObject(entry) &&
 		entry.type === "paper" &&
 		typeof entry.id === "string" &&
 		entry.id.startsWith("doi:") &&
@@ -93,15 +89,9 @@ async function fromPublisher(entry: JsonObject): Promise<string | null> {
 		return null;
 	}
 	const answer = await request(entry.url, { maxBytes: MAX_PAGE_BYTES });
-	if ("problem" in answer) {
+	if ("problem" in answer || !answer.ok) {
 		console.error(
-			`abstracts.ts: publisher page ${answer.problem}: ${entry.id}`,
-		);
-		return null;
-	}
-	if (!answer.ok) {
-		console.error(
-			`abstracts.ts: publisher page answered HTTP ${answer.status}: ${entry.id}`,
+			`abstracts.ts: publisher page ${answerProblem(answer)}: ${entry.id}`,
 		);
 		return null;
 	}
@@ -208,36 +198,15 @@ async function main(args: string[]) {
 	if (parsed === null || file === undefined || parsed.rest.length !== 1) {
 		fail(USAGE);
 	}
-	const today = jakartaToday();
-	let day = today;
-	if (parsed.date !== null) {
-		const problem = runDateProblem(parsed.date, today);
-		if (problem !== null) {
-			fail(problem);
-		}
-		day = parsed.date;
-	}
+	const day = runDay(parsed.date, fail);
 	const first = daysBefore(day, ABSTRACT_DAYS - 1);
 
-	const read = readDigests(file, (line, problem) =>
-		fail(`line ${line} of ${file} ${problem}`),
+	const digests = openDigests(file, fail, {
+		notWritten: (path, code) => `can't write ${path} (${code})`,
+	});
+	const wanted = digests.entries.filter(
+		({ date, entry }) => date >= first && date <= day && lacksAbstract(entry),
 	);
-	const wanted: { index: number; entry: JsonObject }[] = [];
-	for (const { index, digest } of read.digests) {
-		if (
-			!isJsonObject(digest) ||
-			typeof digest.date !== "string" ||
-			digest.date < first ||
-			digest.date > day
-		) {
-			continue;
-		}
-		for (const entry of Array.isArray(digest.entries) ? digest.entries : []) {
-			if (lacksAbstract(entry)) {
-				wanted.push({ index: index, entry: entry });
-			}
-		}
-	}
 	if (wanted.length === 0) {
 		console.log(
 			`no DOI paper of the last ${ABSTRACT_DAYS} days up to ${day} lacks an abstract`,
@@ -257,11 +226,7 @@ async function main(args: string[]) {
 			console.log(`${found.source} gave the abstract of ${entry.id}`);
 		}
 	}
-	if (changed.size > 0) {
-		writeChangedLines(file, read, changed, (real, code) =>
-			fail(`can't write ${real} (${code})`),
-		);
-	}
+	digests.save(changed);
 	let noun = "abstracts";
 	if (added === 1) {
 		noun = "abstract";

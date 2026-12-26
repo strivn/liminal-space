@@ -4,7 +4,7 @@ import { cleanText } from "../../../shared/clean-text.ts";
 import { FIELD_CAPS } from "../../../shared/entry-checks.ts";
 import { isJsonObject } from "../../../shared/narrow.ts";
 import { cutAtWord } from "../../../shared/text.ts";
-import { request } from "../../lib/http.ts";
+import { requestJson } from "../../lib/http.ts";
 import { doiPath } from "./sites.ts";
 
 const SEMANTIC_SCHOLAR_API =
@@ -32,30 +32,22 @@ export async function semanticScholarAbstract(
 		return { missing: "not found" };
 	}
 	const url = `${SEMANTIC_SCHOLAR_API}/paper/DOI:${path}?fields=abstract`;
-	let response = await request(url, { headers: { "x-api-key": key } });
+	let response = await requestJson(url, { headers: { "x-api-key": key } });
 	for (let retry = 0; retry < RETRIES; retry++) {
-		if ("problem" in response || response.status !== 429) {
+		if ("json" in response || response.status !== 429) {
 			break;
 		}
 		// biome-ignore lint/performance/noAwaitInLoops: each retry waits out the one before
 		await sleep(RETRY_MS * 2 ** retry);
-		response = await request(url, { headers: { "x-api-key": key } });
+		response = await requestJson(url, { headers: { "x-api-key": key } });
 	}
 	if ("problem" in response) {
+		if (response.status === 404) {
+			return { missing: "not found" };
+		}
 		return { problem: `${response.problem} (${url})` };
 	}
-	if (response.status === 404) {
-		return { missing: "not found" };
-	}
-	if (!response.ok) {
-		return { problem: `answered HTTP ${response.status} (${url})` };
-	}
-	let answer: unknown;
-	try {
-		answer = JSON.parse(response.text());
-	} catch {
-		return { problem: `answered with something that isn't JSON (${url})` };
-	}
+	const answer = response.json;
 	if (!isJsonObject(answer) || typeof answer.abstract !== "string") {
 		return { missing: "no abstract" };
 	}

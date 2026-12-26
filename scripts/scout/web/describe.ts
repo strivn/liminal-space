@@ -1,27 +1,14 @@
 // Copy publishers' descriptions into entries
-import { existsSync } from "node:fs";
-import {
-	request as httpRequest,
-	type IncomingHttpHeaders,
-	type RequestOptions,
-} from "node:http";
-import { request as httpsRequest } from "node:https";
-import { isIP } from "node:net";
-import type { Readable } from "node:stream";
 import { decodeHTMLAttribute } from "entities";
 import { cleanText } from "../../../shared/clean-text.ts";
-import { isJsonObject, type JsonObject } from "../../../shared/narrow.ts";
+import type { JsonObject } from "../../../shared/narrow.ts";
 import { cutAtWord } from "../../../shared/text.ts";
-import {
-	type ParsedLine,
-	readDigests,
-	writeChangedLines,
-} from "../../digests/digests-file.ts";
+import { openDigests, type PlacedEntry } from "../../digests/digests-file.ts";
 import { type Fail, failer } from "../../lib/cli.ts";
-import CONSTANTS from "../../lib/constants.json" with { type: "json" };
 import { failureReason } from "../../lib/fetch-problem.ts";
 import { attribute, type Tag, tagsNamed } from "../../lib/html.ts";
-import { FetchRefused, publicAddress } from "../../lib/public-address.ts";
+import { BodyTooLarge, type HttpFailure, request } from "../../lib/http.ts";
+import { FetchRefused } from "../../lib/public-address.ts";
 import { isUsableDescription } from "../usable-description.ts";
 
 const fail: Fail = failer("describe.ts");
@@ -32,15 +19,11 @@ const USAGE = [
 ].join("\n");
 // Papers carry arXiv's abstract instead
 const DESCRIBED_TYPES: unknown[] = ["news", "article", "report"];
-const FETCH_TIMEOUT_MS = CONSTANTS.requestTimeoutMs;
-const MAX_REDIRECTS = 5;
 const MAX_PAGE_BYTES = 2 * 1024 * 1024;
 const SUMMARY_LABEL = "[AI Summarized] ";
 const BARE_LABEL = SUMMARY_LABEL.trim();
 
 const DESCRIPTION_MAX = 500;
-
-type EntryMatch = { index: number; entry: JsonObject };
 
 function headOf(html: string) {
 	const end = html.search(/<\/head\b|<body\b/i);
@@ -141,30 +124,21 @@ function hasDescription(entry: JsonObject) {
 	);
 }
 
+function openForDescribing(file: string) {
+	return openDigests(file, fail, {
+		notWritten: (_path, code) => `couldn't write ${file}: ${code}`,
+	});
+}
+
 function entriesWithUrl(
-	digests: ParsedLine[],
+	entries: PlacedEntry[],
 	url: string,
 	described: boolean,
 ) {
-	const matches: EntryMatch[] = [];
-	for (const { index, digest } of digests) {
-		if (!isJsonObject(digest) || !Array.isArray(digest.entries)) {
-			continue;
-		}
-		const entries: unknown[] = digest.entries;
-		for (const entry of entries) {
-			if (!isJsonObject(entry)) {
-				continue;
-			}
-			if (
-				DESCRIBED_TYPES.includes(entry.type) === described &&
-				entry.url === url
-			) {
-				matches.push({ index: index, entry: entry });
-			}
-		}
-	}
-	return matches;
+	return entries.filter(
+		({ entry }) =>
+			DESCRIBED_TYPES.includes(entry.type) === described && entry.url === url,
+	);
 }
 
 function idOf(entry: JsonObject) {
@@ -190,17 +164,11 @@ function addSummary(args: string[]) {
 	if (description === null) {
 		fail("the summary is empty");
 	}
-	if (!existsSync(file)) {
-		fail(`${file} doesn't exist`);
-	}
-
-	const current = readDigests(file, (line, problem) =>
-		fail(`line ${line} of ${file} ${problem}`),
-	);
-	const matches = entriesWithUrl(current.digests, url, true);
+	const digests = openForDescribing(file);
+	const matches = entriesWithUrl(digests.entries, url, true);
 	const firstMatch = matches[0];
 	if (firstMatch === undefined) {
-		const other = entriesWithUrl(current.digests, url, false)[0];
+		const other = entriesWithUrl(digests.entries, url, false)[0];
 		if (other !== undefined) {
 			fail(
 				`only news, articles and reports take a summary (${idOf(other.entry)})`,
@@ -224,142 +192,48 @@ function addSummary(args: string[]) {
 		);
 	}
 
-	writeChangedLines(file, current, changedLines, (_real, code) =>
-		fail(`couldn't write ${file}: ${code}`),
-	);
+	digests.save(changedLines);
 	for (const id of summarized) {
 		console.log(`summarized ${id}`);
 	}
 }
 
-type PageAnswer = {
-	status: number;
-	headers: IncomingHttpHeaders;
-	body: Readable;
-	close: () => void;
-};
-export function fetchPage(
-	address: string,
-	checked: { address: string; port: string } | null,
-	signal: AbortSignal,
-): Promise<PageAnswer> {
-	const url = new URL(address);
-	// No connection reuse across hops
-	const options: RequestOptions = {
-		headers: { "user-agent": CONSTANTS.userAgent },
-		signal: signal,
-		agent: false,
-	};
-	if (checked !== null) {
-		// Connect to the checked address
-		const family = isIP(checked.address);
-		options.lookup = ((
-			_host: string,
-			lookupOptions: { all?: boolean },
-			callback: (...answer: unknown[]) => void,
-		) => {
-			if (lookupOptions.all) {
-				callback(null, [{ address: checked.address, family: family }]);
-			} else {
-				callback(null, checked.address, family);
-			}
-		}) as RequestOptions["lookup"];
+function whyNotRead({ url, finalUrl, error }: HttpFailure) {
+	if (error instanceof BodyTooLarge) {
+		return "larger than 2 MB";
 	}
-	let request = httpRequest;
-	if (url.protocol === "https:") {
-		request = httpsRequest;
+	const protocol = URL.parse(finalUrl)?.protocol ?? "";
+	if (!["http:", "https:", ""].includes(protocol)) {
+		return `redirect to ${finalUrl}: not http or https`;
 	}
-	return new Promise((resolve, reject) => {
-		const req = request(url, options, (res) => {
-			resolve({
-				status: res.statusCode || 0,
-				headers: res.headers,
-				body: res,
-				close: () => req.destroy(),
-			});
-		});
-		req.on("error", reject);
-		req.end();
-	});
-}
-
-export async function readPageBody(
-	response: PageAnswer,
-): Promise<Buffer | null> {
-	// Declared length past the limit
-	if (Number(response.headers["content-length"]) > MAX_PAGE_BYTES) {
-		response.close();
-		return null;
+	if (error instanceof FetchRefused && finalUrl !== url) {
+		return `redirect to ${finalUrl}: ${error.message}`;
 	}
-	const chunks: Buffer[] = [];
-	let total = 0;
-	for await (const chunk of response.body) {
-		const bytes = Buffer.from(chunk);
-		total += bytes.length;
-		if (total > MAX_PAGE_BYTES) {
-			response.close();
-			return null;
-		}
-		chunks.push(bytes);
+	// The cause says what broke
+	if (error instanceof Error && error.cause instanceof Error) {
+		return error.cause.message;
 	}
-	return Buffer.concat(chunks);
+	return failureReason(error);
 }
 
 async function describePage(
 	url: string,
 ): Promise<{ problem: string } | { description: string }> {
-	let html: string;
-	let address = url;
-	try {
-		const signal = AbortSignal.timeout(FETCH_TIMEOUT_MS);
-		let response: PageAnswer | null = null;
-		for (let hop = 0; hop <= MAX_REDIRECTS && response === null; hop++) {
-			// Refuse non-web redirect targets
-			const protocol = new URL(address).protocol;
-			if (protocol !== "http:" && protocol !== "https:") {
-				return {
-					problem: `could not fetch ${url}: redirect to ${address}: not http or https`,
-				};
-			}
-			// biome-ignore lint/performance/noAwaitInLoops: each hop's address comes from the answer to the one before
-			const checked = await publicAddress(address);
-			const answer = await fetchPage(address, checked, signal);
-			const location = answer.headers.location;
-			if (
-				answer.status >= 300 &&
-				answer.status < 400 &&
-				location !== undefined
-			) {
-				answer.close();
-				address = new URL(location, address).href;
-			} else {
-				response = answer;
-			}
-		}
-		if (response === null) {
-			return {
-				problem: `could not fetch ${url}: more than ${MAX_REDIRECTS} redirects`,
-			};
-		}
-		if (response.status < 200 || response.status >= 300) {
-			response.close();
-			return { problem: `could not fetch ${url}: HTTP ${response.status}` };
-		}
-		const bytes = await readPageBody(response);
-		if (bytes === null) {
-			return { problem: `could not fetch ${url}: larger than 2 MB` };
-		}
-		html = decodePage(bytes, response.headers["content-type"] || "");
-	} catch (error) {
-		if (error instanceof FetchRefused) {
-			let hop = "";
-			if (address !== url) {
-				hop = `redirect to ${address}: `;
-			}
-			return { problem: `could not fetch ${url}: ${hop}${error.message}` };
-		}
-		return { problem: `could not fetch ${url}: ${failureReason(error)}` };
+	const answer = await request(url, {
+		headers: { "accept-encoding": "identity" },
+		maxBytes: MAX_PAGE_BYTES,
+	});
+	const { status } = answer;
+	if (status !== undefined && (status < 200 || status >= 300)) {
+		return { problem: `could not fetch ${url}: HTTP ${status}` };
 	}
+	if ("problem" in answer) {
+		return { problem: `could not fetch ${url}: ${whyNotRead(answer)}` };
+	}
+	const html = decodePage(
+		answer.bytes,
+		answer.headers.get("content-type") ?? "",
+	);
 	if (pageDescriptions(html).length === 0) {
 		return { problem: `no description on the page: ${url}` };
 	}
@@ -382,9 +256,6 @@ async function main(args: string[]) {
 		console.error(USAGE);
 		process.exit(1);
 	}
-	if (!existsSync(file)) {
-		fail(`${file} doesn't exist`);
-	}
 	const decided = urlsToFetch(file, urls);
 
 	const answers = await Promise.all(
@@ -406,11 +277,9 @@ async function main(args: string[]) {
 function urlsToFetch(file: string, urls: string[]) {
 	let failed = false;
 	const toFetch: string[] = [];
-	const before = readDigests(file, (line, problem) =>
-		fail(`line ${line} of ${file} ${problem}`),
-	);
+	const before = openForDescribing(file);
 	for (const url of urls) {
-		const matches = entriesWithUrl(before.digests, url, true);
+		const matches = entriesWithUrl(before.entries, url, true);
 		if (matches.length === 0) {
 			console.error(`describe.ts: no news, article or report entry: ${url}`);
 			failed = true;
@@ -430,9 +299,7 @@ function addDescriptions(
 ) {
 	let failed = false;
 	// Reread: others may have appended
-	const current = readDigests(file, (line, problem) =>
-		fail(`line ${line} of ${file} ${problem}`),
-	);
+	const current = openForDescribing(file);
 	const changedLines = new Set<number>();
 	let added = 0;
 	for (let i = 0; i < toFetch.length; i++) {
@@ -446,7 +313,7 @@ function addDescriptions(
 			failed = true;
 			continue;
 		}
-		for (const match of entriesWithUrl(current.digests, url, true)) {
+		for (const match of entriesWithUrl(current.entries, url, true)) {
 			if (!hasDescription(match.entry)) {
 				match.entry.description = answer.description;
 				changedLines.add(match.index);
@@ -455,11 +322,7 @@ function addDescriptions(
 		}
 	}
 
-	if (changedLines.size > 0) {
-		writeChangedLines(file, current, changedLines, (_real, code) =>
-			fail(`couldn't write ${file}: ${code}`),
-		);
-	}
+	current.save(changedLines);
 	return { added: added, failed: failed };
 }
 

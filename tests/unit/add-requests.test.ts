@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterAll, expect, test, vi } from "vitest";
 import {
-	linkOutcomes,
+	runAddScript,
 	runScript,
 	scriptTimeoutMs,
 } from "../../scripts/deploy/add-requests.ts";
@@ -30,6 +30,21 @@ test.each(["0", "1.5"])(
 		assert.throws(() => scriptTimeoutMs(value), /ADD_SCRIPT_TIMEOUT_MS/);
 	},
 );
+
+const STORY = {
+	type: "news",
+	title: "Fixture story",
+	authors: [],
+	published: "2026-10-04",
+	source: "Example",
+	url: "https://example.com/story",
+};
+const CLAIM = {
+	title: "Fixture paper",
+	authors: ["Yann LeCun"],
+	venue: "Fixture Journal",
+	url: "https://example.com/paper",
+};
 
 const FOLDER = mkdtempSync(join(tmpdir(), "liminal-unit-add-requests-"));
 afterAll(() => {
@@ -85,25 +100,105 @@ test("privacy: A script is run without the sync token or Cloudflare's token in i
 test("a links request naming the same URL twice marks the first added and the second already there", () => {
 	const digests = join(FOLDER, "duplicate-links.js");
 	writeFileSync(digests, "");
-	const link = {
-		type: "news",
-		title: "Fixture story",
-		authors: [],
-		published: "2026-10-04",
-		source: "Example",
-		url: "https://example.com/story",
-	};
-	const links = [link, link];
+	const links = [STORY, STORY];
 	const itemsFile = join(FOLDER, "duplicate-links.json");
 	writeFileSync(itemsFile, JSON.stringify(links));
-	const ran = runScript(
+	const ran = runAddScript(
 		"../digests/digests.ts",
 		["add", digests, itemsFile, "--ad-hoc"],
-		20_000,
+		["entry 1", "entry 2"],
+		{ folder: FOLDER, timeoutMs: 20_000 },
 	);
-	const read = linkOutcomes(links, ran);
-	expect([read.outcomes.get(0), read.outcomes.get(1)]).toEqual([
+	expect([ran.outcomes.get("entry 1"), ran.outcomes.get("entry 2")]).toEqual([
 		{ outcome: "added" },
 		{ outcome: "already there" },
 	]);
+});
+
+test("an outcome for an id that wasn't asked for is dropped, and an asked id without one says how the script ended", () => {
+	const script = scriptWith(
+		"outcomes.mjs",
+		`import { writeFileSync } from "node:fs";
+writeFileSync(process.env.ADD_OUTCOMES_FILE, ["a", "other"].map((id) => JSON.stringify({ id: id, outcome: "added" })).join("\\n"));
+process.exit(3);`,
+	);
+	const ran = runAddScript(script, [], ["a", "b"], {
+		folder: FOLDER,
+		timeoutMs: 20_000,
+	});
+	expect([...ran.outcomes]).toEqual([["a", { outcome: "added" }]]);
+	expect(ran.unanswered).toBe(
+		"outcomes.mjs ended with exit code 3 without naming it",
+	);
+});
+
+test.each([
+	{
+		what: "a link the checks refuse",
+		script: "../digests/digests.ts",
+		args: (digests: string, input: string) => ["add", digests, input],
+		input: [{ ...STORY, title: "" }],
+		asked: "entry 1",
+		expected: { outcome: "failed", reason: "refused: title is missing" },
+	},
+	{
+		what: "a paper the checks refuse",
+		script: "../scout/web/paper.ts",
+		args: (digests: string, input: string) => ["--append", digests, input],
+		input: { ...CLAIM, url: "https://arxiv.org/abs/2601.00001" },
+		asked: "url:https://arxiv.org/abs/2601.00001",
+		expected: {
+			outcome: "failed",
+			reason: expect.stringMatching(/^(?!refused).*arXiv id 2601\.00001/),
+		},
+	},
+	{
+		what: "a paper stored before",
+		script: "../scout/web/paper.ts",
+		args: (digests: string, input: string) => ["--append", digests, input],
+		input: CLAIM,
+		asked: `url:${CLAIM.url}`,
+		expected: { outcome: "already there" },
+	},
+	{
+		what: "an arXiv paper neither address gives",
+		script: "../scout/arxiv/arxiv.ts",
+		args: (digests: string) => ["--append", digests, "2601.00001"],
+		input: null,
+		asked: "2601.00001",
+		expected: {
+			outcome: "failed",
+			reason: expect.stringMatching(/^not fetched: OAI-PMH ./),
+		},
+	},
+])("$what gets its own outcome", ({ script, args, input, asked, expected }) => {
+	vi.stubEnv("ARXIV_API", "http://127.0.0.1:1/api");
+	vi.stubEnv("ARXIV_OAI", "http://127.0.0.1:1/oai");
+	vi.stubEnv("ARXIV_PAUSE_MS", "1");
+	const digests = join(FOLDER, "stored.js");
+	writeFileSync(
+		digests,
+		`digest({"date":"2026-10-01","entries":[{"id":"url:${CLAIM.url}"}]});\n`,
+	);
+	const inputFile = join(FOLDER, "input.json");
+	writeFileSync(inputFile, JSON.stringify(input));
+	const ran = runAddScript(script, args(digests, inputFile), [asked], {
+		folder: FOLDER,
+		timeoutMs: 20_000,
+	});
+	vi.unstubAllEnvs();
+	expect(ran.outcomes.get(asked)).toEqual(expected);
+});
+
+test("a script that stops before it reaches any id gives its own message as the reason", () => {
+	const digests = join(FOLDER, "broken.js");
+	writeFileSync(digests, "digest({oops);\n");
+	const ran = runAddScript(
+		"../digests/digests.ts",
+		["add", digests, "none.json"],
+		["entry 1"],
+		{ folder: FOLDER, timeoutMs: 20_000 },
+	);
+	expect(ran.outcomes.size).toBe(0);
+	expect(ran.unanswered).toMatch(/^line 1 of .+broken\.js doesn't load/);
 });

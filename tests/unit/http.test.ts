@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, expect, test, vi } from "vitest";
 import CONSTANTS from "../../scripts/lib/constants.json" with { type: "json" };
-import { request } from "../../scripts/lib/http.ts";
+import { request, requestJson } from "../../scripts/lib/http.ts";
 import { closeServers, serve, serveUnlisted } from "../support/local-server.ts";
 
 afterEach(closeServers);
@@ -226,13 +226,14 @@ test("a redirect to another origin sends on only the user agent and accept heade
 	expect(same.headers).toContain("x-api-key");
 });
 
-test("a chain of more than 5 redirects is a failure", async () => {
+test("5 redirects are followed and a sixth is a failure", async () => {
 	const base = await serve((incoming, out) => {
-		const step = Number(incoming.url?.slice(1));
-		out.writeHead(302, { location: `/${step + 1}` });
-		out.end();
+		const left = Number(incoming.url?.slice(1));
+		if (left > 0) out.writeHead(302, { location: `/${left - 1}` });
+		out.end("the page");
 	});
-	const result = await request(`${base}/0`);
+	expect(answerOf(await request(`${base}/5`)).text()).toBe("the page");
+	const result = await request(`${base}/6`);
 	assert.ok("problem" in result);
 	expect(result.problem).toBe("was sent through more than 5 redirects");
 });
@@ -284,13 +285,43 @@ test("a body over the cap is cut off", async () => {
 });
 
 test("a body that declares a length over the cap is refused without being read", async () => {
+	const headersOnly = await serve((_in, out) => {
+		out.writeHead(200, { "content-length": "5000" });
+		out.flushHeaders();
+	});
 	const base = await serve((_in, out) => {
 		out.writeHead(200, { "content-length": "5000" });
 		out.end("x".repeat(5000));
 	});
-	const result = await request(base, { maxBytes: 4999 });
+	const result = await request(headersOnly, {
+		maxBytes: 4999,
+		timeoutMs: 2000,
+	});
 	assert.ok("problem" in result);
 	expect(result.problem).toBe("sent more than 4999 bytes");
 	const atCap = answerOf(await request(base, { maxBytes: 5000 }));
 	expect(atCap.bytes.length).toBe(5000);
+});
+
+test("A JSON request gives the parsed body, or the problem with the HTTP status when there is one", async () => {
+	const base = await serve((incoming, out) => {
+		if (incoming.url === "/busy") {
+			out.writeHead(429);
+			out.end('{"wait":true}');
+			return;
+		}
+		out.end(incoming.url === "/data" ? '{"a":[1]}' : "<html>");
+	});
+	expect(await requestJson(`${base}/data`)).toEqual({ json: { a: [1] } });
+	expect(await requestJson(`${base}/busy`)).toEqual({
+		problem: "answered HTTP 429",
+		status: 429,
+	});
+	expect(await requestJson(`${base}/page`)).toEqual({
+		problem: "answered with something that isn't JSON",
+	});
+	const { problem } = (await requestJson(`${base}/data`, {
+		maxBytes: 3,
+	})) as { problem: string };
+	expect(problem).toBe("sent more than 3 bytes");
 });
