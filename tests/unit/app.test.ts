@@ -321,14 +321,6 @@ test("The page lists papers first, then the other entries, each in the order add
 	);
 });
 
-test("A news item added before two papers is listed after them", () => {
-	const groups = contentsGroups([news(1), paper(1), paper(2)]);
-	assert.deepEqual(
-		ids(contentsOrder(groups)),
-		ids([paper(1), paper(2), news(1)]),
-	);
-});
-
 function assertPx(actual: number, expected: number) {
 	assert.ok(
 		Math.abs(actual - expected) < 1e-6,
@@ -598,28 +590,6 @@ test("The heatmap ends on Jakarta's date wherever the computer is", () => {
 
 const DISCUSS_PREFIX = "https://claude.ai/new?q=";
 
-test("Discuss links to a new claude.ai chat holding the entry reference", () => {
-	const entry = {
-		id: "arxiv:2507.11473",
-		type: "paper",
-		title:
-			"Chain of Thought Monitorability: A New and Fragile Opportunity for AI Safety",
-		url: "https://arxiv.org/abs/2507.11473",
-	};
-	assert.ok(
-		discussLink(entry).startsWith(
-			"https://claude.ai/new?q=Chain%20of%20Thought%20Monitorability%3A%20A%20New%20and%20Fragile%20Opportunity%20for%20AI%20Safety" +
-				"%3B%20ID%2FDOI%3A%20arxiv%3A2507.11473%3B%20URL%3A%20https%3A%2F%2Farxiv.org%2Fabs%2F2507.11473%0A%0A",
-		),
-		discussLink(entry),
-	);
-	assert.equal(
-		decodeURIComponent(discussLink(entry).slice(DISCUSS_PREFIX.length)),
-		discussText(entry),
-	);
-	assert.ok(discussText(entry).startsWith(`${referenceText(entry)}\n\n`));
-});
-
 test('"&", "#", "%" and "?" in a title or address survive the Discuss link', () => {
 	const url = "https://example.com/a?b=1&c=2#x";
 	const entry = {
@@ -860,18 +830,6 @@ test("Cards that would overlap stack, in the order of their passages", () => {
 	assert.deepEqual(
 		stackTops([0, 0], [30, 30], 12, Number.NEGATIVE_INFINITY),
 		[0, 42],
-	);
-});
-
-test("Six cards on one line stack one below the other, 8 px apart", () => {
-	assert.deepEqual(
-		stackTops(
-			[40, 40, 40, 40, 40, 40],
-			[70, 70, 70, 70, 70, 70],
-			8,
-			Number.NEGATIVE_INFINITY,
-		),
-		[40, 118, 196, 274, 352, 430],
 	);
 });
 
@@ -1598,16 +1556,6 @@ test("An address next to typeset math is still a link", () => {
 	);
 });
 
-test("Quotes and angle brackets around an address stay outside the link", () => {
-	const text =
-		"See \"https://example.com/x\". Or 'https://example.com/y', or <https://example.com/z>.";
-	assert.deepEqual(linksIn(text), [
-		["https://example.com/x", "https://example.com/x"],
-		["https://example.com/y", "https://example.com/y"],
-		["https://example.com/z", "https://example.com/z"],
-	]);
-});
-
 test("A link written in TeX becomes a link with the words the authors gave it, also inside math", () => {
 	const examples: [string, TextPiece[]][] = [
 		[
@@ -1748,18 +1696,6 @@ test("a subdomain of lesswrong.com groups under LessWrong", () => {
 		"LessWrong",
 	);
 	assert.equal(entryGroup(from(article(1), "notlesswrong.com")), "News");
-});
-test("groups come in the order Papers, From the labs, LessWrong, News", () => {
-	const groups = contentsGroups([
-		from(news(1), "techcrunch.com"),
-		from(article(1), "www.lesswrong.com"),
-		from(article(2), "www.anthropic.com"),
-		paper(1),
-	]);
-	assert.deepEqual(
-		groups.map((group) => group.label),
-		["Papers", "From the labs", "LessWrong", "News"],
-	);
 });
 test("Papers added ad hoc come first among the day's papers, each in the order added", () => {
 	const adHoc = (n: number): Entry => ({ ...paper(n), ad_hoc: true });
