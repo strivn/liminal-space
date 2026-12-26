@@ -1,21 +1,17 @@
 // Full text of an item
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { isIP } from "node:net";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { type Fail, failer } from "../../lib/cli.ts";
 import CONSTANTS from "../../lib/constants.json" with { type: "json" };
 import { failureReason } from "../../lib/fetch-problem.ts";
-import {
-	BodyTooLarge,
-	type HttpFailure,
-	MAX_REDIRECTS,
-	request,
-	TooManyRedirects,
-} from "../../lib/http.ts";
-import { FetchRefused } from "../../lib/public-address.ts";
+import { publicAddress } from "../../lib/public-address.ts";
 
+const MAX_REDIRECTS = 5;
 const MAX_DOWNLOAD_MB = 100;
-const MAX_TEXT_BYTES = 100 * 1024 * 1024;
+const MAX_BYTES = MAX_DOWNLOAD_MB * 1024 * 1024;
+const CURL_TOO_LARGE = 63;
 const CHALLENGE_MAX_CHARACTERS = 3000;
 const CHALLENGE_PHRASES = [
 	"enable javascript and cookies",
@@ -92,42 +88,84 @@ function temporaryFolder(folder: string): string {
 	fail(`${refusal}: it resolves to ${real}`);
 }
 
-function whyNotFetched({ url, finalUrl, problem, error }: HttpFailure): string {
-	if (error instanceof BodyTooLarge) {
-		return `larger than ${MAX_DOWNLOAD_MB} MB`;
+// Pins curl to checked address
+async function pinOf(url: string): Promise<string[]> {
+	const checked = await publicAddress(url);
+	if (checked === null) {
+		return [];
 	}
-	if (error instanceof TooManyRedirects) {
-		return `too many redirects (more than ${MAX_REDIRECTS})`;
+	let address = checked.address;
+	if (isIP(address) === 6) {
+		address = `[${address}]`;
 	}
-	if (error instanceof FetchRefused) {
-		if (!HTTP_URL.test(finalUrl)) {
-			return `redirect to ${finalUrl}, which is not an http or https address`;
-		}
-		if (finalUrl !== url) {
-			return `redirect to ${finalUrl}: ${error.message}`;
-		}
-		return error.message;
+	return ["--connect-to", `::${address}:${checked.port}`];
+}
+
+function curl(url: string, pin: string[]) {
+	const ran = spawnSync(
+		"curl",
+		[
+			// -q ignores .curlrc
+			...["-q", "-s", "--globoff", "--proto", "=http,https"],
+			...["-m", String(CONSTANTS.curlTimeoutSeconds)],
+			...["--max-filesize", String(MAX_BYTES), "-A", CONSTANTS.userAgent],
+			"-w",
+			"%{stderr}%{http_code}\n%{content_type}\n%{redirect_url}\n%{errormsg}",
+			...[...pin, "--", url],
+		],
+		{ maxBuffer: MAX_BYTES },
+	);
+	const [status, contentType = "", location = "", problem] = String(
+		ran.stderr,
+	).split("\n");
+	const tooLarge =
+		ran.status === CURL_TOO_LARGE ||
+		(ran.error !== undefined &&
+			"code" in ran.error &&
+			ran.error.code === "ENOBUFS");
+	let error: string | null = null;
+	if (tooLarge) {
+		error = `larger than ${MAX_DOWNLOAD_MB} MB`;
+	} else if (ran.status !== 0) {
+		error = problem || ran.error?.message || `curl exit code ${ran.status}`;
 	}
-	if (error instanceof Error && error.name === "TimeoutError") {
-		return problem;
-	}
-	return failureReason(error) ?? problem;
+	return {
+		status: Number(status),
+		contentType: contentType,
+		location: location,
+		bytes: ran.stdout,
+		error: error,
+	};
 }
 
 async function download(url: string) {
-	const answer = await request(url, {
-		headers: { "accept-encoding": "identity" },
-		timeoutMs: CONSTANTS.curlTimeoutSeconds * 1000,
-		maxBytes: MAX_DOWNLOAD_MB * 1024 * 1024,
-	});
-	if ("problem" in answer) {
-		fail(`could not fetch ${url}: ${whyNotFetched(answer)}`);
+	const stop: Fail = (reason) => fail(`could not fetch ${url}: ${reason}`);
+	let address = url;
+	for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+		let pin: string[] = [];
+		try {
+			// biome-ignore lint/performance/noAwaitInLoops: each hop's address comes from the answer before it
+			pin = await pinOf(address);
+		} catch (error) {
+			const from = hop > 0 ? `redirect to ${address}: ` : "";
+			stop(`${from}${failureReason(error)}`);
+		}
+		const answer = curl(address, pin);
+		if (answer.error !== null) {
+			stop(answer.error);
+		}
+		if (answer.status >= 400) {
+			stop(`HTTP ${answer.status}`);
+		}
+		if (answer.status < 300 || answer.location === "") {
+			return answer;
+		}
+		address = answer.location;
+		if (!HTTP_URL.test(address)) {
+			stop(`redirect to ${address}, which is not an http or https address`);
+		}
 	}
-	if (answer.status >= 400) {
-		fail(`could not fetch ${url}: HTTP ${answer.status}`);
-	}
-	const contentType = answer.headers.get("content-type") ?? "";
-	return { bytes: answer.bytes, contentType: contentType };
+	stop(`too many redirects (more than ${MAX_REDIRECTS})`);
 }
 
 function charsetOf(contentType: string, page: Buffer): string {
@@ -154,7 +192,7 @@ function convert(
 		stdio: ["pipe", "pipe", "inherit"],
 		timeout: seconds * 1000,
 		killSignal: "SIGKILL",
-		maxBuffer: MAX_TEXT_BYTES,
+		maxBuffer: MAX_BYTES,
 	});
 	if (ran.error && "code" in ran.error && ran.error.code === "ETIMEDOUT") {
 		fail(`${command} ran more than ${seconds} seconds on ${what}`);
