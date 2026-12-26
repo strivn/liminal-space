@@ -100,8 +100,8 @@ pnpm exec bddgen && pnpm exec playwright test --grep "<scenario name>"
     publisher's description, `paper.ts` appends a paper without an arXiv id once Crossref's record (with a DOI) or
     its page (without) agrees with its metadata, `fulltext.sh` fetches an item's full text, checked by `fetch-guard.ts`).
   - `digests/`: `digests.ts` answers questions about the digests file, adds items to it and checks every line.
-  - `deploy/`: building the site (`build-site.ts`), syncing with D1 (`sync.ts`) and the connector's add requests
-    (`add-requests.ts`).
+  - `deploy/`: building the site (`build-site.ts`), syncing with D1 (`sync.ts`, with one module per job in `sync/`)
+    and the connector's add requests (`add-requests.ts`).
   - `lib/`: what every group shares: the CLI exit and paths (`cli.ts`), one HTTP helper (`http.ts`) and its public
     address check (`public-address.ts`), the run date, the owner's feedback, HTML reading and `constants.json`.
   No program imports another program, `lib/` imports only `lib/` and `shared/`, only `scout/` imports from `scout/`,
