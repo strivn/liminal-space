@@ -1,10 +1,13 @@
 import { isIP } from "node:net";
 import { Agent } from "undici";
+import { percentEncodeBytes } from "../../shared/text.ts";
 import CONSTANTS from "./constants.json" with { type: "json" };
 import { fetchProblem } from "./fetch-problem.ts";
 import { FetchRefused, publicAddress } from "./public-address.ts";
 
 const MAX_REDIRECTS = 5;
+// curl's limit
+const MAX_HEADER_BYTES = 300 * 1024;
 const SHARED_HEADERS = ["user-agent", "accept", "accept-encoding"];
 
 export type HttpAnswer = {
@@ -40,6 +43,7 @@ type HttpOptions = {
 function pinnedTo(address: string): Agent {
 	const family = isIP(address);
 	return new Agent({
+		maxHeaderSize: MAX_HEADER_BYTES,
 		connect: {
 			lookup: (_host, options, callback) => {
 				if (options.all) {
@@ -57,7 +61,7 @@ function redirectTarget(response: Response, from: string): string | null {
 	if (response.status < 300 || response.status >= 400 || location === null) {
 		return null;
 	}
-	return new URL(location, from).href;
+	return new URL(percentEncodeBytes(location), from).href;
 }
 
 export function sourceLimit(venue: string): number {

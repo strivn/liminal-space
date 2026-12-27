@@ -1,11 +1,15 @@
 import { execFile, spawnSync } from "node:child_process";
 import {
+	chmodSync,
 	existsSync,
+	mkdirSync,
 	mkdtempSync,
 	readdirSync,
 	readFileSync,
 	realpathSync,
 	rmSync,
+	statSync,
+	symlinkSync,
 	writeFileSync,
 } from "node:fs";
 import net from "node:net";
@@ -20,7 +24,7 @@ import {
 	tempFolder,
 } from "../support/run-script.ts";
 
-const SCRIPT = scriptPath("scout/web/fulltext.sh");
+const SCRIPT = scriptPath("scout/web/fulltext.ts");
 const REFUSING_PROXY = "http://127.0.0.1:9";
 const HTML = "text/html; charset=utf-8";
 
@@ -123,8 +127,8 @@ async function run(url: string, item: string, options: RunOptions = {}) {
 		stderr: string;
 	}>((done) => {
 		execFile(
-			SCRIPT,
-			[item, outDir],
+			process.execPath,
+			[SCRIPT, item, outDir],
 			{ cwd: cwd, env: env, timeout: 60_000 },
 			(error, stdout, stderr) =>
 				done({ code: error?.code ?? 0, stdout: stdout, stderr: stderr }),
@@ -135,7 +139,9 @@ async function run(url: string, item: string, options: RunOptions = {}) {
 		...ended,
 		outDir: written,
 		left: [
-			...(existsSync(written) ? filesUnder(written) : []),
+			...(statSync(written, { throwIfNoEntry: false })?.isDirectory()
+				? filesUnder(written)
+				: []),
 			...filesUnder(tmp),
 			...filesUnder(cwd).filter((file) => !inCwd.includes(file)),
 		],
@@ -146,7 +152,7 @@ type Ran = Awaited<ReturnType<typeof run>>;
 
 // Fails naming the reason only
 function expectFailure(ran: Ran, reason: string) {
-	expect(ran.stderr).toBe(`fulltext.sh: ${reason}\n`);
+	expect(ran.stderr).toBe(`fulltext.ts: ${reason}\n`);
 	expect(ran.code).toBe(1);
 	expect(ran.stdout).toBe("");
 	expect(ran.left).toEqual([]);
@@ -180,6 +186,7 @@ test.each([
 	["doi:10.1145/3442188.3445922", "/doi/10.1145/3442188.3445922"],
 	["SITE/news/ferry.html?page=2", "/news/ferry.html?page=2"],
 	["SITE/news/[1-5].html", "/news/[1-5].html"],
+	["SITE/news/$(id)`id`;id", "/news/$(id)`id`;id"],
 	["url:SITE/news/ferry.html", "/news/ferry.html"],
 ])(
 	"%s is fetched once, from %s, with the shared user agent",
@@ -199,6 +206,9 @@ writeFileSync(join(SAVED, "secret.html"), "<p>Secret saved page</p>");
 
 test.each([
 	"2507.114",
+	"x2507.11473",
+	"2507.11473x",
+	"2507.11473\n",
 	"arxiv:hello",
 	"ftp://example.com/a.pdf",
 	"url:example.com/news/ferry.html",
@@ -361,6 +371,20 @@ test("a DOI that redirects to an http address gives the text of the PDF it lands
 	expect(site.paths).toEqual(["/doi/10.1234/moved", "/papers/landing.pdf"]);
 });
 
+test.each([
+	["Latin-1 bytes in its path", "/news/caf\xe9", "/news/caf%e9"],
+	["GBK bytes in its query", "/news/a?t=\xc4\xe3", "/news/a?t=%c4%e3"],
+])(
+	"a redirect to a full address with %s is followed to those bytes",
+	async (_what, target, asked) => {
+		const site: Awaited<ReturnType<typeof standIn>> = await standIn((path) =>
+			path === "/moved" ? movedTo(`${site.url}${target}`) : page(FERRY),
+		);
+		expect(textOf(await run(site.url, `${site.url}/moved`))).toContain(FERRY);
+		expect(site.paths).toEqual(["/moved", asked]);
+	},
+);
+
 test("arXiv answering with a web page instead of a PDF is reported, and no file is left", async () => {
 	const site = await standIn(() => page("<h1>Rate exceeded</h1>"));
 	expectFailure(
@@ -414,6 +438,16 @@ test.each<[string, Answer, string]>([
 		CAFE,
 	],
 	[
+		"windows-1252 named by a <meta> with a < in an attribute",
+		windows1252("text/html", '<meta name="a<b" charset="windows-1252">'),
+		CAFE,
+	],
+	[
+		"a page of more than 3,000 characters that says Just a moment...",
+		page(`<p>Just a moment... ${"word ".repeat(600)}</p>`),
+		"Just a moment...",
+	],
+	[
 		"windows-1252 named by the header, over the page's own <meta charset>",
 		windows1252("text/html; charset=windows-1252", '<meta charset="utf-8">'),
 		CAFE,
@@ -439,6 +473,16 @@ test("a PDF is kept beside its text, a page leaves only its text, and a long nam
 	textOf(article);
 	const name = url.replace(/[^\w.-]/g, "_").slice(0, 80);
 	expect(article.left).toEqual([`${name}.txt`]);
+});
+
+test("a PDF known only by its content type is read and kept as a PDF", async () => {
+	const site = await standIn(() => ({
+		type: "application/pdf",
+		body: Buffer.concat([Buffer.from("\n"), twoPagePdf("a late start")]),
+	}));
+	const ran = await run(site.url, "doi:10.1/late");
+	expect(textOf(ran)).toContain("Page one of a late start");
+	expect(ran.left).toEqual(["doi_10.1_late.pdf", "doi_10.1_late.txt"]);
 });
 
 test('an output folder named "-out" is taken as a folder', async () => {
@@ -481,17 +525,179 @@ test("security: an output folder outside the temporary folders is refused before
 	}
 });
 
+test("security: a link in TMPDIR that leads out of it is refused, naming where it leads", async () => {
+	const site = await standIn();
+	const tmp = tempFolder("liminal-fulltext-unit-link-");
+	const target = join(import.meta.dirname, "not-a-temporary-folder");
+	symlinkSync(import.meta.dirname, join(tmp, "link"));
+	const ran = await run(site.url, "2507.11473", {
+		outDir: join(tmp, "link", "not-a-temporary-folder"),
+		env: { TMPDIR: tmp },
+	});
+	expect(ran.code).toBe(1);
+	expect(ran.stderr).toContain(
+		`it resolves to ${realpathSync(import.meta.dirname)}`,
+	);
+	expect(existsSync(target)).toBe(false);
+	expect(site.paths).toEqual([]);
+});
+
+test("security: a folder whose name only starts with TMPDIR's is refused", async () => {
+	const site = await standIn();
+	const dir = `${import.meta.dirname}-beside`;
+	try {
+		const ran = await run(site.url, "2507.11473", {
+			outDir: dir,
+			env: { TMPDIR: import.meta.dirname },
+		});
+		expect(ran.code).toBe(1);
+		expect(ran.stderr).toMatch(/is not inside TMPDIR or /);
+		expect(site.paths).toEqual([]);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test.each<[string, (folder: string, name: string) => void]>([
+	["the output folder is a file", (folder) => writeFileSync(folder, "")],
+	[
+		"the output folder is a link that leads nowhere",
+		(folder) => symlinkSync(`${folder}-missing`, folder),
+	],
+	[
+		"the output folder is read-only",
+		(folder) => {
+			mkdirSync(folder);
+			chmodSync(folder, 0o555);
+		},
+	],
+	[
+		"the text file's path is a folder",
+		(folder, name) => mkdirSync(join(folder, name), { recursive: true }),
+	],
+])("%s: one line says the file could not be written", async (_what, make) => {
+	const site = await standIn();
+	const url = `${site.url}/news/ferry.html`;
+	const name = `${url.replace(/[^\w.-]/g, "_")}.txt`;
+	const folder = join(tempFolder("liminal-fulltext-unit-blocked-"), "out");
+	make(folder, name);
+	const ran = await run(site.url, url, { outDir: folder });
+	expect(ran.stderr).toMatch(/^fulltext\.ts: could not write .+\n$/);
+	expect(ran.code).toBe(1);
+	expect(ran.stdout).toBe("");
+});
+
+test("security: a link at the PDF's path is replaced, and the file it leads to keeps its content", async () => {
+	const site = await standIn();
+	const outDir = tempFolder("liminal-fulltext-unit-out-");
+	const target = join(tempFolder("liminal-fulltext-unit-target-"), "kept");
+	writeFileSync(target, "kept");
+	symlinkSync(target, join(outDir, "2507.11473.pdf"));
+	textOf(await run(site.url, "2507.11473", { outDir: outDir }));
+	expect(readFileSync(target, "utf8")).toBe("kept");
+	expect(filesUnder(outDir)).toContain("2507.11473.pdf");
+});
+
+function writeProgram(folder: string, name: string, body: string) {
+	writeFileSync(join(folder, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+}
+
+test("security: curl connects to the checked address, on the first request and after a redirect", async () => {
+	const bin = tempFolder("liminal-fulltext-unit-bin-");
+	const log = join(bin, "log");
+	writeProgram(
+		bin,
+		"curl",
+		`echo "$@" | grep -o -e '--connect-to.*' >> '${log}'
+case "$*" in
+*first*) printf '302\\n\\nhttps://[2606:4700:4700::1111]/second\\n' >&2 ;;
+*) printf '200\\ntext/html\\n\\n' >&2; echo '<p>${FERRY}</p>' ;;
+esac`,
+	);
+	const site = await standIn();
+	const ran = await run(site.url, "http://8.8.8.8/first", {
+		env: { PATH: `${bin}:${process.env.PATH}` },
+	});
+	expect(textOf(ran)).toContain(FERRY);
+	expect(readFileSync(log, "utf8").trim().split("\n")).toEqual([
+		"--connect-to ::8.8.8.8:80 -- http://8.8.8.8/first",
+		"--connect-to ::[2606:4700:4700::1111]:443 -- https://[2606:4700:4700::1111]/second",
+	]);
+});
+
+test("limit: curl stops a download at the time limit", async () => {
+	const bin = tempFolder("liminal-fulltext-unit-bin-");
+	writeProgram(
+		bin,
+		"curl",
+		`case " $* " in
+*" -m ${CONSTANTS.curlTimeoutSeconds} "*) printf '000\\n\\n\\ntimed out' >&2; exit 28 ;;
+esac
+printf '200\\ntext/html\\n\\n' >&2`,
+	);
+	const site = await standIn();
+	const url = `${site.url}/news/slow.html`;
+	expectFailure(
+		await run(site.url, url, { env: { PATH: `${bin}:${process.env.PATH}` } }),
+		`could not fetch ${url}: timed out`,
+	);
+});
+
+test("a machine without curl is reported in one line", async () => {
+	const bin = tempFolder("liminal-fulltext-unit-bin-");
+	symlinkSync("/usr/bin/getconf", join(bin, "getconf"));
+	const site = await standIn();
+	const url = `${site.url}/news/a.html`;
+	expectFailure(
+		await run(site.url, url, { env: { PATH: bin } }),
+		`could not fetch ${url}: spawnSync curl ENOENT`,
+	);
+});
+
+test("curl's own error text keeps its characters outside ASCII", async () => {
+	const bin = tempFolder("liminal-fulltext-unit-bin-");
+	writeProgram(bin, "curl", "printf '000\\n\\n\\nno host 例子' >&2; exit 6");
+	const site = await standIn();
+	const url = `${site.url}/news/a.html`;
+	expectFailure(
+		await run(site.url, url, { env: { PATH: `${bin}:${process.env.PATH}` } }),
+		`could not fetch ${url}: no host 例子`,
+	);
+});
+
+test("security: a .curlrc file in the home folder is ignored", async () => {
+	const site = await standIn();
+	const home = tempFolder("liminal-fulltext-unit-home-");
+	writeFileSync(join(home, ".curlrc"), `url = "${site.url}/injected"\n`);
+	const ran = await run(site.url, `${site.url}/news/ferry.html`, {
+		env: { HOME: home, CURL_HOME: home },
+	});
+	expect(textOf(ran)).toContain(FERRY);
+	expect(site.paths).toEqual(["/news/ferry.html"]);
+});
+
+test("limit: a download that passes 100 MB without declaring its size is stopped", async () => {
+	const url = await serve((_incoming, out) => {
+		const part = Buffer.alloc(1024 * 1024);
+		const send = () => {
+			while (out.write(part));
+			out.once("drain", send);
+		};
+		send();
+	});
+	expectFailure(
+		await run(url, `${url}/endless`),
+		`could not fetch ${url}/endless: larger than 100 MB`,
+	);
+});
+
 test("a converter that runs past its time limit is stopped", async () => {
 	const bin = tempFolder("liminal-fulltext-unit-bin-");
 	// Marks this test's sleeps
 	const mark = `${process.pid}${Date.now() % 100_000}`;
-	const naps = { pdftotext: `30.1${mark}`, w3m: `30.2${mark}` };
-	for (const [name, body] of [
-		["pdftotext", `exec sleep ${naps.pdftotext}`],
-		["w3m", `exec sleep ${naps.w3m}`],
-		["uname", "echo Linux"],
-	] as const) {
-		writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+	const pageConverter = process.platform === "darwin" ? "textutil" : "w3m";
+	for (const name of ["pdftotext", pageConverter]) {
+		writeProgram(bin, name, `exec sleep 30.1${mark}`);
 	}
 	const site = await standIn();
 	const env = {
@@ -501,16 +707,16 @@ test("a converter that runs past its time limit is stopped", async () => {
 	const started = Date.now();
 	for (const [item, converter] of [
 		["2507.11473", "pdftotext"],
-		[`${site.url}/news/ferry.html`, "w3m"],
+		[`${site.url}/news/ferry.html`, pageConverter],
 	] as const) {
 		const ran = await run(site.url, item, { env: env });
 		expect(ran.code, ran.stderr).toBe(1);
 		expect(ran.stderr).toContain(
-			`fulltext.sh: ${converter} ran more than 1 seconds`,
+			`fulltext.ts: ${converter} ran more than 1 seconds`,
 		);
 		expect(ran.stdout).toBe("");
 		expect(filesUnder(ran.outDir)).toEqual([]);
-		const running = spawnSync("pgrep", ["-f", `sleep ${naps[converter]}`]);
+		const running = spawnSync("pgrep", ["-f", `sleep 30.1${mark}`]);
 		expect(running.status, String(running.stdout)).toBe(1);
 	}
 	expect(Date.now() - started, "ended long before 30 s").toBeLessThan(15_000);

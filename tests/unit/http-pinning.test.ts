@@ -55,3 +55,13 @@ test("security: a pinned request connects to the checked address and sends the p
 	const answer = await request(`http://${host}/paper`);
 	expect("problem" in answer ? answer.problem : answer.text()).toBe(host);
 });
+
+test("a pinned answer with 100 KB of headers is read", async () => {
+	const local = await serveUnlisted((_in, out) => {
+		out.setHeader("content-security-policy", "a".repeat(100_000));
+		out.end("article");
+	});
+	const { port } = new URL(local);
+	const answer = await request(`http://publisher.test:${port}/`);
+	expect("problem" in answer ? answer.problem : answer.text()).toBe("article");
+});
