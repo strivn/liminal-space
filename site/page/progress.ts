@@ -11,6 +11,10 @@ export function progressShare(
 	return progress.read / progress.total;
 }
 
+function fillOf(share: number) {
+	return el("i", { style: `width: ${share * 100}%` });
+}
+
 export function drawProgress(
 	container: HTMLElement,
 	entries: Entry[],
@@ -22,8 +26,6 @@ export function drawProgress(
 		return;
 	}
 	const progress = paperProgress(entries, state);
-	const fill = el("i");
-	fill.style.width = `${share * 100}%`;
 	const bar = el(
 		"div",
 		{
@@ -35,7 +37,7 @@ export function drawProgress(
 			"aria-valuenow": String(progress.read),
 			"aria-valuetext": progress.text,
 		},
-		fill,
+		fillOf(share),
 	);
 	container.replaceChildren(
 		bar,
@@ -49,11 +51,5 @@ export function drawBarProgress(
 	state: ReadState,
 ): void {
 	const share = progressShare(entries, state);
-	if (share === null) {
-		line.replaceChildren();
-		return;
-	}
-	const fill = el("i");
-	fill.style.width = `${share * 100}%`;
-	line.replaceChildren(fill);
+	line.replaceChildren(...(share === null ? [] : [fillOf(share)]));
 }

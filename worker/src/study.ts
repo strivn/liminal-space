@@ -4,81 +4,52 @@ import {
 	type StudyAnswer,
 	studyProblems,
 } from "../../shared/study-protocol.ts";
-import { counter, countOne } from "./d1.ts";
-import type { Env, RequestLog } from "./env.ts";
-import {
-	BodyProblem,
-	json,
-	readJson,
-	refuse,
-	refuseBody,
-	tryAgain,
-} from "./respond.ts";
+import type { Db } from "./d1.ts";
+import { BodyProblem, changeRoute, json } from "./respond.ts";
 
 const ENTRY_SQL = "SELECT json FROM entries WHERE id = ?1";
 const REPLACE_SQL =
 	"INSERT INTO study (id, json, updated) VALUES (?1, ?2, ?3) " +
 	"ON CONFLICT(id) DO UPDATE SET json = excluded.json, updated = excluded.updated";
 
-export async function answerStudyPush(
-	request: Request,
-	env: Env,
-	_ctx: ExecutionContext,
-	log: RequestLog,
-): Promise<Response> {
-	let body: unknown;
-	try {
-		body = await readJson(request, MAX_STUDY_BYTES);
-	} catch (error) {
-		if (!(error instanceof BodyProblem)) {
-			throw error;
-		}
-		return refuseBody(log, error);
-	}
+async function storeStudy(db: Db, body: unknown): Promise<StudyAnswer> {
 	if (!isJsonObject(body) || !isJsonObject(body.study)) {
-		return refuse(log, 400, "bad request", 'body has no "study" object');
+		throw new BodyProblem('body has no "study" object');
 	}
 	const study = body.study;
 	const id = typeof study.id === "string" ? study.id : null;
-	const refused = (problems: string[]): Response => {
-		const answer: StudyAnswer = {
-			id: id,
-			outcome: "refused",
-			problems: problems,
-		};
-		return json(answer);
-	};
+	const refused = (problems: string[]): StudyAnswer => ({
+		id: id,
+		outcome: "refused",
+		problems: problems,
+	});
 	if (id === null) {
 		return refused(["the study has no id"]);
 	}
-
-	const count = counter(log);
-	try {
-		const entry = await countOne(
-			env.DB.prepare(ENTRY_SQL).bind(id).all<{ json: string }>(),
-			count,
-		);
-		const stored = entry.results[0];
-		if (stored === undefined) {
-			return refused(["the database holds no entry with the study's id"]);
-		}
-		const parsed: unknown = JSON.parse(stored.json);
-		if (!isJsonObject(parsed)) {
-			throw new Error(`the stored entry ${id} is not an object`);
-		}
-		const problems = studyProblems(study, parsed);
-		if (problems.length > 0) {
-			return refused(problems);
-		}
-		await countOne(
-			env.DB.prepare(REPLACE_SQL)
-				.bind(id, JSON.stringify(study), new Date().toISOString())
-				.run(),
-			count,
-		);
-		const answer: StudyAnswer = { id: id, outcome: "stored" };
-		return json(answer);
-	} catch (error) {
-		return tryAgain(log, "study push failed", error);
+	const entry = await db.run<{ json: string }>(ENTRY_SQL, id);
+	const stored = entry.results[0];
+	if (stored === undefined) {
+		return refused(["the database holds no entry with the study's id"]);
 	}
+	const parsed: unknown = JSON.parse(stored.json);
+	if (!isJsonObject(parsed)) {
+		throw new Error(`the stored entry ${id} is not an object`);
+	}
+	const problems = studyProblems(study, parsed);
+	if (problems.length > 0) {
+		return refused(problems);
+	}
+	await db.run(
+		REPLACE_SQL,
+		id,
+		JSON.stringify(study),
+		new Date().toISOString(),
+	);
+	return { id: id, outcome: "stored" };
 }
+
+export const answerStudyPush = changeRoute(
+	MAX_STUDY_BYTES,
+	"study push failed",
+	async ({ body, db }) => json(await storeStudy(db, body)),
+);

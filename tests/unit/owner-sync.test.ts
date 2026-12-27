@@ -21,6 +21,18 @@ const state = (comments: unknown = {}) => ({
 const json = (body: unknown, status = 200) =>
 	new Response(JSON.stringify(body), { status: status });
 
+const saved = () => new Response(null, { status: 200 });
+
+// Every body the page sends
+function sentBodies(answer: (nth: number) => Response = saved): string[] {
+	const bodies: string[] = [];
+	vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+		bodies.push(String(init.body));
+		return answer(bodies.length);
+	});
+	return bodies;
+}
+
 afterEach(() => {
 	vi.unstubAllGlobals();
 	vi.restoreAllMocks();
@@ -43,6 +55,24 @@ describe("reading the owner's state", () => {
 		expect(({} as Record<string, unknown>).id).toBeUndefined();
 	});
 
+	test("a saved thread the page can't show is left out as the state is read, with one warning for its entry", async () => {
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		const good = {
+			id: "t1",
+			field: null,
+			comments: [{ id: "c1", text: "Kept", created: "2026-11-17T01:00:00Z" }],
+		};
+		const noDate = { ...good, id: "t2", comments: [{ id: "c2", text: "?" }] };
+		vi.stubGlobal("fetch", async () =>
+			json(state({ "arxiv:1": [noDate, good, null], "arxiv:2": [good] })),
+		);
+		const loaded = await loadOwnerState();
+		expect(loaded).toMatchObject({
+			comments: { "arxiv:1": [good], "arxiv:2": [good] },
+		});
+		expect(warn).toHaveBeenCalledTimes(1);
+	});
+
 	test.each([
 		["no answer", () => Promise.reject(new Error("offline"))],
 		["a server error", async () => json({}, 500)],
@@ -59,45 +89,37 @@ describe("reading the owner's state", () => {
 });
 
 describe("reading the state again", () => {
-	// show records what is displayed
-	function refresh(answers: (() => Response)[], sender = createSender()) {
+	function refresh(answer: Response) {
 		const shown: OwnerData[] = [];
-		const asked = vi.fn(async () =>
-			(answers.shift() || (() => json({}, 500)))(),
-		);
-		vi.stubGlobal("fetch", asked);
+		vi.stubGlobal("fetch", async () => answer);
 		return {
 			shown,
-			asked,
-			run: createStateRefresh(sender, (fresh) => shown.push(fresh)),
+			run: createStateRefresh(createSender(), (fresh) => shown.push(fresh)),
 		};
 	}
 
 	test("a state the site answers is shown, and the refresh reports that it was", async () => {
-		const page = refresh([() => json(state({ "arxiv:1": [] }))]);
+		const page = refresh(json(state({ "arxiv:1": [] })));
 		expect(await page.run()).toBe(true);
 		expect(page.shown).toHaveLength(1);
 	});
 
 	test("a state that can't be read shows nothing, so the page keeps what it shows", async () => {
 		vi.spyOn(console, "warn").mockImplementation(() => {});
-		const page = refresh([() => json({}, 500)]);
+		const page = refresh(json({}, 500));
 		expect(await page.run()).toBe(false);
 		expect(page.shown).toHaveLength(0);
 	});
 
 	test("a change saved while the state is being read starts a second read, and only the second read is shown", async () => {
 		const sender = createSender();
-		let release: () => void = () => {};
-		const slow = new Promise<void>((resolve) => {
-			release = resolve;
-		});
+		const slow = Promise.withResolvers<void>();
 		const shown: OwnerData[] = [];
 		let reads = 0;
 		vi.stubGlobal("fetch", async (url: string) => {
 			if (String(url).endsWith("state")) {
 				reads += 1;
-				if (reads === 1) await slow;
+				if (reads === 1) await slow.promise;
 				return json(state({ [`read-${reads}`]: [] }));
 			}
 			return new Response(null, { status: 200 });
@@ -106,7 +128,7 @@ describe("reading the state again", () => {
 		const done = run();
 		// Change lands during first read
 		await sender.send("comments", "arxiv:1", { entryId: "arxiv:1" });
-		release();
+		slow.resolve();
 		expect(await done).toBe(true);
 		expect(reads).toBe(2);
 		expect(shown.map((one) => Object.keys(one.comments))).toEqual([["read-2"]]);
@@ -187,11 +209,9 @@ describe("the order of changes", () => {
 	});
 
 	test("a change the site never answers is not saved, and the next change still goes", async () => {
-		const bodies: string[] = [];
-		vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
-			bodies.push(String(init.body));
-			if (bodies.length === 1) throw new Error("offline");
-			return new Response(null, { status: 200 });
+		const bodies = sentBodies((nth) => {
+			if (nth === 1) throw new Error("offline");
+			return saved();
 		});
 		const sender = createSender();
 		const first = sender.send("comments", "arxiv:1", { n: 1 });
@@ -202,11 +222,7 @@ describe("the order of changes", () => {
 	});
 
 	test("a change's body is written when it is made, so a later edit of the object does not change it", async () => {
-		const bodies: string[] = [];
-		vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
-			bodies.push(String(init.body));
-			return new Response(null, { status: 200 });
-		});
+		const bodies = sentBodies();
 		const sender = createSender();
 		const change = { text: "before" };
 		const sent = sender.send("comments", "arxiv:1", change);

@@ -7,7 +7,7 @@ import { afterAll, describe, expect, test } from "vitest";
 import { feedItems } from "../../scripts/scout/newsfeed/feed.ts";
 import { releaseItems } from "../../scripts/scout/newsfeed/openrouter.ts";
 import { pageItems } from "../../scripts/scout/newsfeed/page.ts";
-import { closeServers, serve } from "./local-server.ts";
+import { closeServers, serve } from "../support/local-server.ts";
 
 const FIXTURES = new URL("../fixtures/newsfeed/", import.meta.url);
 const SCRIPT = new URL(

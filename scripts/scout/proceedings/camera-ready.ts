@@ -1,14 +1,10 @@
 // Link papers to published versions
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
 import { decodeHTML } from "entities";
 import { isJsonObject, type JsonObject } from "../../../shared/narrow.ts";
-import {
-	type DigestsFile,
-	readDigests,
-	writeChangedLines,
-} from "../../digests/digests-file.ts";
+import { openDigests, type PlacedEntry } from "../../digests/digests-file.ts";
 import { type Fail, failer, REPO } from "../../lib/cli.ts";
 import {
 	contentsOf,
@@ -404,40 +400,32 @@ function inContainer(body: string, container: string) {
 
 type Target = { entry: JsonObject; index: number; edition: string | null };
 
-function targetsIn(read: DigestsFile, all: boolean) {
+function targetsIn(entries: PlacedEntry[], all: boolean) {
 	const today = jakartaToday();
 	const targets: Target[] = [];
-	for (const { index, digest } of read.digests) {
-		if (!isJsonObject(digest) || !Array.isArray(digest.entries)) continue;
-		if (!all && digest.date !== today) continue;
-		for (const entry of digest.entries) {
-			if (!isJsonObject(entry) || entry.type !== "paper") continue;
-			if (entry.camera_ready !== undefined) continue;
-			if (typeof entry.venue !== "string") {
-				if (!all) targets.push({ entry, index, edition: null });
-				continue;
-			}
-			const edition = editionOf(entry.venue);
-			if (edition !== null) targets.push({ entry, index, edition });
+	for (const { index, date, entry } of entries) {
+		if (!all && date !== today) continue;
+		if (entry.type !== "paper" || entry.camera_ready !== undefined) continue;
+		if (typeof entry.venue !== "string") {
+			if (!all) targets.push({ entry, index, edition: null });
+			continue;
 		}
+		const edition = editionOf(entry.venue);
+		if (edition !== null) targets.push({ entry, index, edition });
 	}
 	return targets;
 }
 
 const WAIT_DAYS = 8 * 7;
 
-function overdueIn(read: DigestsFile) {
+function overdueIn(entries: PlacedEntry[]) {
 	const limit = Date.parse(jakartaToday()) - WAIT_DAYS * 86_400_000;
 	const overdue: string[] = [];
-	for (const { digest } of read.digests) {
-		if (!isJsonObject(digest) || !Array.isArray(digest.entries)) continue;
-		if (Date.parse(String(digest.date)) >= limit) continue;
-		for (const entry of digest.entries) {
-			if (!isJsonObject(entry) || entry.type !== "paper") continue;
-			if (typeof entry.venue !== "string" || entry.camera_ready !== undefined)
-				continue;
-			overdue.push(`${entry.id} (${entry.venue})`);
-		}
+	for (const { date, entry } of entries) {
+		if (Date.parse(date) >= limit || entry.type !== "paper") continue;
+		if (typeof entry.venue !== "string" || entry.camera_ready !== undefined)
+			continue;
+		overdue.push(`${entry.id} (${entry.venue})`);
 	}
 	return overdue;
 }
@@ -468,12 +456,9 @@ async function main(args: string[]) {
 	if (!file || (flag !== undefined && flag !== "--all") || args.length > 2) {
 		fail(USAGE);
 	}
-	if (!existsSync(file)) fail(`${file} doesn't exist`);
+	const digests = openDigests(file, fail);
 	const lines = proceedingsLines(readFileSync(INTERESTS_FILE, "utf8"));
-	const read = readDigests(file, (line, problem) =>
-		fail(`line ${line} of ${file} ${problem}`),
-	);
-	const targets = targetsIn(read, flag === "--all");
+	const targets = targetsIn(digests.entries, flag === "--all");
 	const unnamed = new Set<string>();
 	const unread = new Set<string>();
 	const changed = new Set<number>();
@@ -560,18 +545,14 @@ async function main(args: string[]) {
 		filled += 1;
 		console.log(`${match.target.entry.id} ${match.found.url}`);
 	}
-	if (changed.size > 0) {
-		writeChangedLines(file, read, changed, (path, code) =>
-			fail(`${path} not written: ${code ?? "unknown error"}`),
-		);
-	}
+	digests.save(changed);
 	for (const edition of unnamed) {
 		console.error(`no proceedings line in interests.md for ${edition}`);
 	}
 	for (const problem of unread) {
 		console.error(`${problem}; its papers wait for the next check`);
 	}
-	for (const paper of overdueIn(read)) {
+	for (const paper of overdueIn(digests.entries)) {
 		console.log(`no published version after 8 weeks: ${paper}`);
 	}
 	console.log(`published versions: ${filled} of ${targets.length} papers`);

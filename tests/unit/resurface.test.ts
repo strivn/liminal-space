@@ -6,13 +6,16 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, test } from "vitest";
-import type * as Sync from "../../scripts/deploy/sync.ts";
+import type * as Database from "../../scripts/deploy/sync/database.ts";
 import type * as PoolModule from "../../scripts/scout/plan/pool.ts";
 import { type ShelfPaper, waitingPapers } from "../../site/page/shelf.ts";
 import type { ReadState } from "../../site/page/types.ts";
 
 const POOL = new URL("../../scripts/scout/plan/pool.ts", import.meta.url);
-const SYNC = new URL("../../scripts/deploy/sync.ts", import.meta.url);
+const DATABASE = new URL(
+	"../../scripts/deploy/sync/database.ts",
+	import.meta.url,
+);
 
 // Fresh cache before import
 const TEST_TMPDIR = mkdtempSync(join(tmpdir(), "liminal-unit-resurface-"));
@@ -51,7 +54,7 @@ test("A scored paper from the pool that is now in the digests has its weighted s
 });
 
 test("A pull from the database lists every entry with a read mark, sorted by id", async () => {
-	const { readMarkIds }: typeof Sync = await import(SYNC.href);
+	const { readMarkIds }: typeof Database = await import(DATABASE.href);
 	const asked: string[] = [];
 	const ids = await readMarkIds(async (sql) => {
 		asked.push(sql);

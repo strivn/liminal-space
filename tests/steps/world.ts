@@ -9,6 +9,7 @@ import type {
 	BrowserContext,
 	BrowserContextOptions,
 	Page,
+	Route,
 } from "@playwright/test";
 import { expect } from "@playwright/test";
 import { test as base, createBdd } from "playwright-bdd";
@@ -96,6 +97,7 @@ export type World = {
 	windowWidth: number | null;
 	windowHeight: number;
 	requested: string[];
+	openRequests: Set<Promise<void>>;
 	// What "it" refers to
 	paper: Paper | null;
 	// Its top in the window
@@ -287,7 +289,7 @@ async function contextFor(
 	if (reader === "owner") {
 		token = await ownerToken(world.cloud);
 	}
-	await context.route(`${SITE_ORIGIN}/**`, async (route) => {
+	const answerFromWorker = async (route: Route): Promise<void> => {
 		const request = route.request();
 		const url = new URL(request.url());
 		world.requested.push(url.pathname);
@@ -328,6 +330,13 @@ async function contextFor(
 			headers: Object.fromEntries(answer.headers),
 			body: bytes,
 		});
+	};
+	await context.route(`${SITE_ORIGIN}/**`, (route) => {
+		const answering: Promise<void> = answerFromWorker(route).finally(() =>
+			world.openRequests.delete(answering),
+		);
+		world.openRequests.add(answering);
+		return answering;
 	});
 	await context.route(
 		(url) => world.outsideImages.has(url.href),
@@ -433,6 +442,7 @@ export const test = base.extend<{ world: World }>({
 			windowWidth: null,
 			windowHeight: viewport.height,
 			requested: [],
+			openRequests: new Set(),
 			paper: null,
 			paperTop: null,
 			day: null,
@@ -444,6 +454,7 @@ export const test = base.extend<{ world: World }>({
 		for (const context of world.contexts.values()) {
 			await context.close();
 		}
+		await Promise.allSettled(world.openRequests);
 		for (const close of world.closers) {
 			await close();
 		}

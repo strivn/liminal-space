@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { closeServers, serve } from "./local-server.ts";
+import { closeServers, serve } from "../support/local-server.ts";
 
 const SCRIPT = new URL(
 	"../../scripts/scout/proceedings/proceedings.ts",

@@ -1,5 +1,7 @@
 import { jsonOf, readBody } from "./body.ts";
-import type { RequestLog } from "./env.ts";
+import { countedDb, type Db } from "./d1.ts";
+import type { Env, RequestLog } from "./env.ts";
+import type { Handler } from "./routes.ts";
 
 export class BodyProblem extends Error {
 	status: 400 | 413;
@@ -40,11 +42,12 @@ export function refuseToken(
 	status: 403 | 503,
 	reason: string,
 ): Response {
-	let body = "forbidden";
-	if (status === 503) {
-		body = "try again";
-	}
-	return refuse(log, status, body, reason);
+	return refuse(
+		log,
+		status,
+		status === 503 ? "try again" : "forbidden",
+		reason,
+	);
 }
 
 export function refuseBody(log: RequestLog, problem: BodyProblem): Response {
@@ -54,16 +57,16 @@ export function refuseBody(log: RequestLog, problem: BodyProblem): Response {
 	return refuse(log, 400, problem.message, problem.message);
 }
 
+export function withMessage(what: string, error: unknown): string {
+	return error instanceof Error ? `${what}: ${error.message}` : what;
+}
+
 export function tryAgain(
 	log: RequestLog,
 	what: string,
 	error: unknown,
 ): Response {
-	let reason = what;
-	if (error instanceof Error) {
-		reason = `${what}: ${error.message}`;
-	}
-	return refuse(log, 503, "try again", reason);
+	return refuse(log, 503, "try again", withMessage(what, error));
 }
 
 export function json(value: unknown, status = 200): Response {
@@ -71,4 +74,40 @@ export function json(value: unknown, status = 200): Response {
 		status: status,
 		headers: { "Cache-Control": "no-store" },
 	});
+}
+
+// Answers what `read` finds
+export function readRoute(
+	failure: string,
+	read: (db: Db) => Promise<unknown>,
+): Handler {
+	return async (_request, env, _ctx, log) => {
+		try {
+			return json(await read(countedDb(env.DB, log)));
+		} catch (error) {
+			return tryAgain(log, failure, error);
+		}
+	};
+}
+
+type Change = { body: unknown; db: Db; env: Env; log: RequestLog };
+
+// Hands the JSON body on
+export function changeRoute(
+	maxBytes: number,
+	failure: string,
+	change: (given: Change) => Promise<Response>,
+): Handler {
+	return async (request, env, _ctx, log) => {
+		try {
+			const body = await readJson(request, maxBytes);
+			const db = countedDb(env.DB, log);
+			return await change({ body: body, db: db, env: env, log: log });
+		} catch (error) {
+			if (error instanceof BodyProblem) {
+				return refuseBody(log, error);
+			}
+			return tryAgain(log, failure, error);
+		}
+	};
 }

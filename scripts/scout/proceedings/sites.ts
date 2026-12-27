@@ -1,11 +1,8 @@
 import { decodeHTML } from "entities";
 import { cleanText } from "../../../shared/clean-text.ts";
-import {
-	cutAtWord,
-	FIELD_CAPS,
-	isHttpUrl,
-} from "../../../shared/entry-checks.ts";
+import { FIELD_CAPS } from "../../../shared/entry-checks.ts";
 import { isJsonObject } from "../../../shared/narrow.ts";
+import { cutAtWord, isHttpUrl } from "../../../shared/text.ts";
 import CONSTANTS from "../../lib/constants.json" with { type: "json" };
 import {
 	attribute,
@@ -14,7 +11,7 @@ import {
 	tagCursor,
 	tagsNamed,
 } from "../../lib/html.ts";
-import { request } from "../../lib/http.ts";
+import { request, requestJson } from "../../lib/http.ts";
 
 const POPETS_BASE = process.env.POPETS_BASE || "https://petsymposium.org";
 const ACL_ANTHOLOGY_BASE =
@@ -487,26 +484,15 @@ export async function crossrefPaper(
 		return { missing: "not found" };
 	}
 	const url = `${crossrefApi()}/works/${path}`;
-	const response = await request(url);
+	const response = await requestJson(url);
 	if ("problem" in response) {
+		if (response.status === 404) {
+			return { missing: "not found" };
+		}
 		return { problem: `${response.problem} (${url})` };
 	}
-	if (response.status === 404) {
-		return { missing: "not found" };
-	}
-	if (!response.ok) {
-		return { problem: `answered HTTP ${response.status} (${url})` };
-	}
-	let answer: unknown;
-	try {
-		answer = JSON.parse(response.text());
-	} catch {
-		return { problem: `answered with something that isn't JSON (${url})` };
-	}
-	if (!isJsonObject(answer)) {
-		return { missing: "incomplete" };
-	}
-	if (!isJsonObject(answer.message)) {
+	const answer = response.json;
+	if (!isJsonObject(answer) || !isJsonObject(answer.message)) {
 		return { missing: "incomplete" };
 	}
 	let site: string | null = null;

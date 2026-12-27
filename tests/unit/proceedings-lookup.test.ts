@@ -15,7 +15,7 @@ import type {
 } from "../../scripts/scout/arxiv/search.ts";
 import type * as Lookup_ from "../../scripts/scout/proceedings/lookup.ts";
 import type * as Sites from "../../scripts/scout/proceedings/sites.ts";
-import { closeServers, serve } from "./local-server.ts";
+import { closeServers, serve } from "../support/local-server.ts";
 
 const LOOKUP = new URL(
 	"../../scripts/scout/proceedings/lookup.ts",

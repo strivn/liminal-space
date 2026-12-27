@@ -7,20 +7,20 @@ import {
 	type PaperClaim,
 } from "../../scripts/scout/web/paper.ts";
 import { entryProblems } from "../../shared/entry-checks.ts";
+import { entriesOfLine } from "../support/entries.ts";
 import {
 	allowHost,
 	closeServers,
 	type Handler,
 	serve,
 	serveUnlisted,
-} from "./local-server.ts";
+} from "../support/local-server.ts";
 import {
-	entriesOfLine,
 	removeTempFolders,
 	runScript,
 	scriptPath,
 	tempFolder,
-} from "./run-script.ts";
+} from "../support/run-script.ts";
 
 const PAPER = scriptPath("scout/web/paper.ts");
 const DOI = "10.2139/ssrn.4685553";

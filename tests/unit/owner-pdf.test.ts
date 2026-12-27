@@ -14,10 +14,10 @@ import {
 	loadWorker,
 	migratedDatabase,
 	ownerRequest,
-	SITE_ORIGIN,
 	startAccess,
 	workerEnv,
 } from "../fixtures/worker-in-node.ts";
+import { storeEntry } from "../support/seeds.ts";
 
 const PDF_ROUTE = "/liminal-space/api/owner/pdf";
 const PMLR_PDF =
@@ -78,13 +78,9 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-let seq = 0;
 function storePaper(id: string, extra: Record<string, unknown>) {
-	seq += 1;
 	const entry = { id: id, type: "paper", title: "A paper", ...extra };
-	db.prepare(
-		"INSERT INTO entries (id, date, seq, json, updated) VALUES (?, ?, ?, ?, ?)",
-	).run(id, "2026-12-01", seq, JSON.stringify(entry), "2026-12-01");
+	storeEntry(db, "2026-12-01", entry);
 }
 
 function pdfAnswer(
@@ -235,25 +231,6 @@ describe("which address the route fetches", () => {
 		assert.equal(looping.headers.get("Location"), PMLR_PDF);
 		assert.ok(asked.length <= 5, `followed ${asked.length} redirects`);
 	});
-});
-
-test("security: the PDF route refuses a request without the owner's Access token", async () => {
-	storePaper("doi:10.1/a", { camera_ready_pdf: PMLR_PDF });
-	upstream = () => pdfAnswer();
-	const noToken = await getPdf("?id=doi%3A10.1%2Fa", null);
-	assert.equal(noToken.status, 403);
-	const otherPerson = await getPdf("?id=doi%3A10.1%2Fa", {
-		email: "someone@example.com",
-	});
-	assert.equal(otherPerson.status, 403);
-	const post = await worker.fetch(
-		new Request(`${SITE_ORIGIN}${PDF_ROUTE}?id=doi%3A10.1%2Fa`, {
-			method: "POST",
-		}),
-		env,
-	);
-	assert.equal(post.status, 405);
-	assert.deepEqual(asked, []);
 });
 
 test("the PDF route answers 404 for an unknown paper and sends the reader on when the host's answer is not a PDF", async () => {

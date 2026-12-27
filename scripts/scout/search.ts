@@ -8,7 +8,7 @@ import { type Fail, failer, REPO } from "../lib/cli.ts";
 import {
 	daysBefore,
 	jakartaToday,
-	runDateProblem,
+	runDay,
 	takeDateOption,
 } from "../lib/run-date.ts";
 import { arxivRequest, whatHappened } from "./arxiv/api.ts";
@@ -252,21 +252,15 @@ function planRequest(args: string[], startedAt: number) {
 		console.error(USAGE);
 		process.exit(1);
 	}
-	const today = jakartaToday();
 	const date = parsed.date;
-	let day = today;
+	const day = runDay(date, fail);
 	if (date !== null) {
-		const problem = runDateProblem(date, today);
-		if (problem !== null) {
-			fail(problem);
-		}
-		day = date;
 		runStart = Date.parse(`${date}T08:30:00+07:00`);
 	}
 	return {
 		cached: cached,
 		digestsFile: digestsFile,
-		today: today,
+		today: jakartaToday(),
 		day: day,
 		date: date,
 		runStart: runStart,

@@ -2,7 +2,7 @@
 import DOMPurify from "dompurify";
 import type { RendererObject, TokenizerAndRendererExtension } from "marked";
 import { Marked } from "marked";
-import { safeUrl } from "./text.ts";
+import { safeUrl } from "./links.ts";
 
 const ALLOWED_TAGS = [
 	"p",

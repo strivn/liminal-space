@@ -7,7 +7,7 @@ import {
 } from "../arxiv/search.ts";
 import type { Topic } from "../plan/interests.ts";
 import type { Pool } from "../plan/pool.ts";
-import { topicsOf } from "../plan/pool.ts";
+import { putInPool, topicsOf } from "../plan/pool.ts";
 import {
 	matchWords,
 	mostMissingWords,
@@ -292,26 +292,15 @@ export function addProceedingsToPool(
 			if (inDigests.has(paper.id)) {
 				continue;
 			}
-			const known = pool[paper.id];
-			let paperTopics = topicsOf(names, topics);
-			let firstSeen = day;
-			if (known !== undefined) {
-				paperTopics = known.topics.concat(
-					paperTopics.filter((topic) => !known.topics.includes(topic)),
-				);
-				if (known.firstSeen < day) {
-					firstSeen = known.firstSeen;
-				}
-			}
-			pool[paper.id] = Object.assign({}, known, {
+			putInPool(pool, {
 				id: paper.id,
 				title: paper.title,
 				abstract: paper.abstract,
 				authors: paper.authors,
 				published: paper.published,
 				note: paper.note,
-				topics: paperTopics,
-				firstSeen: firstSeen,
+				topics: topicsOf(names, topics),
+				firstSeen: day,
 				listed: list.venue,
 			});
 		}

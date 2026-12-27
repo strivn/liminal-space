@@ -53,8 +53,7 @@
 	}
 }
 
-.comment-panel,
-.takeaway-panel {
+.comment-panel {
 	margin: 0;
 	inset: 0 0 0 auto;
 	width: 360px;
@@ -67,7 +66,7 @@
 	background: var(--bg);
 	color: var(--text);
 }
-html:has(:is(dialog.comment-panel, dialog.takeaway-panel)[open]) {
+html:has(dialog.comment-panel[open]) {
 	overflow: hidden;
 }
 html:has(dialog.comment-panel[open]:not(.comment-panel--sheet)) .page {
@@ -82,13 +81,11 @@ main:focus-visible,
 	outline: none;
 	box-shadow: none;
 }
-.comment-panel::backdrop,
-.takeaway-panel::backdrop {
+.comment-panel::backdrop {
 	background: var(--backdrop);
 }
 @media (max-width: 599px) {
-	.comment-panel,
-	.takeaway-panel {
+	.comment-panel {
 		width: 100%;
 		border-left: 0;
 	}

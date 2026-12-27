@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { expect, test, vi } from "vitest";
 import {
 	hashIds,
 	hashTarget,
+	renderContents,
 	startReloadAtTop,
 } from "../../site/page/contents.ts";
 import { itemCount, shortDayLabel } from "../../site/page/days.ts";
@@ -13,29 +14,16 @@ import {
 	monthFilesOnly,
 	newsEntry,
 	openPage,
+	ownerState,
 	paperEntry,
 	pickInSearch,
-	releasePage,
+	settle,
 	siteOf,
 	texts,
-	unloadKatex,
-} from "./page-site.ts";
+	usePage,
+} from "../support/page-site.ts";
 
-beforeEach(() => {
-	vi.useFakeTimers({ toFake: ["Date"] });
-	// Sunday noon in Jakarta
-	vi.setSystemTime(new Date("2026-09-27T05:00:00Z"));
-});
-
-afterEach(() => {
-	releasePage();
-	vi.useRealTimers();
-	vi.unstubAllGlobals();
-	vi.restoreAllMocks();
-	unloadKatex();
-	history.replaceState(null, "", "/");
-	document.body.replaceChildren();
-});
+usePage();
 
 const TODAY = "2026-09-27";
 const SATURDAY = "2026-09-26";
@@ -84,8 +72,6 @@ const pageDay = (date: string) => {
 	if (day === null) throw new Error(`no day ${date}`);
 	return day;
 };
-// Fires after `open` changes
-const settle = () => new Promise((done) => setTimeout(done, 0));
 
 // Wait for the hashchange
 async function goTo(title: string) {
@@ -397,6 +383,53 @@ test("clicking a title in the contents marks it current and goes to its entry", 
 	expect(scrolled).not.toHaveBeenCalledWith(undefined);
 });
 
+test("scrolling marks the title that reached the reading line, and moves the mark back when scrolling up", async () => {
+	await openPage(eightThreeTwo(), { hash: "#papers" });
+	vi.stubGlobal("innerHeight", 800);
+	vi.spyOn(document.documentElement, "scrollHeight", "get").mockReturnValue(
+		5000,
+	);
+	let scrolled = 0;
+	const titles = document.querySelectorAll("main .entry__title");
+	titles.forEach((title, index) => {
+		title.getBoundingClientRect = () =>
+			new DOMRect(0, index * 300 - scrolled, 700, 26);
+	});
+	const scrollTo = (top: number) => {
+		scrolled = top;
+		vi.stubGlobal("scrollY", top);
+		window.dispatchEvent(new Event("scroll"));
+	};
+	scrollTo(600);
+	expect(marked()).toEqual(["2609 paper 3"]);
+	scrollTo(300);
+	expect(marked()).toEqual(["2609 paper 2"]);
+});
+
+test("the marked title stays in view inside a sidebar shorter than its list", async () => {
+	await openPage(eightThreeTwo());
+	const list = document.querySelector<HTMLElement>(".contents__list");
+	if (list === null) throw new Error("no contents list");
+	// Eight 40px rows, 100px shown
+	vi.spyOn(list, "clientHeight", "get").mockReturnValue(100);
+	vi.spyOn(list, "scrollHeight", "get").mockReturnValue(320);
+	list.getBoundingClientRect = () => new DOMRect(0, 50, 250, 100);
+	const rowOf = (number: number) => {
+		const link = contentsLink(`2609 paper ${number}`);
+		const box = () =>
+			new DOMRect(0, 50 + (number - 1) * 40 - list.scrollTop, 250, 40);
+		link.getBoundingClientRect = box;
+		link.getClientRects = () => [box()] as unknown as DOMRectList;
+		return box;
+	};
+	const second = rowOf(2);
+	const seventh = rowOf(7);
+	await goTo("2609 paper 7");
+	expect(seventh().bottom).toBe(150);
+	await goTo("2609 paper 2");
+	expect(second().top).toBe(50);
+});
+
 test("the right arrow key goes to the next entry in the contents' order, and the left arrow back", async () => {
 	await openPage(eightThreeTwo());
 	await goTo("2609 paper 1");
@@ -477,6 +510,32 @@ test("a wide window shows the contents open, and a narrow one folds them into on
 	);
 	expect(box?.open).toBe(false);
 	expect(box?.querySelector("summary")?.textContent).toBe("Contents · 8 items");
+});
+
+test("the contents fold when the window becomes narrower than 1080px, and open when it is that wide again", () => {
+	let width = 1200;
+	const listeners = new Set<() => void>();
+	vi.stubGlobal("matchMedia", (query: string) => ({
+		get matches() {
+			const least = /^\(min-width: (\d+)px\)$/.exec(query)?.[1];
+			return least !== undefined && width >= Number(least);
+		},
+		addEventListener: (_type: string, listener: () => void) =>
+			listeners.add(listener),
+	}));
+	const resizeTo = (next: number) => {
+		width = next;
+		for (const listener of listeners) listener();
+	};
+	const column = document.createElement("div");
+	column.id = "contents";
+	document.body.append(column);
+	const box = renderContents({ date: TODAY, entries: [] }, [], () => {});
+	expect(box.open).toBe(true);
+	resizeTo(1079);
+	expect(box.open).toBe(false);
+	resizeTo(1080);
+	expect(box.open).toBe(true);
 });
 
 test("on a narrow window a tapped title folds the contents", async () => {
@@ -591,15 +650,11 @@ test("a day tapped in Contents during a search draws next", async () => {
 	const site = monthFilesOnly(
 		siteOf([{ date: TODAY, entries: papers("2609", 2) }, ...august]),
 	);
-	site.owner = {
-		read: {},
+	site.owner = ownerState({
 		tags: Object.fromEntries(
 			august.map((line) => [line.entries[0]?.id, { toRead: true }]),
 		),
-		comments: {},
-		feedback: {},
-		takeaways: {},
-	};
+	});
 	await openPage(site, { owner: true });
 	const frame = holdFrames();
 	pickInSearch("read", "To read");

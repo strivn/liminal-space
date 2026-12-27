@@ -13,9 +13,13 @@ import { promisify } from "node:util";
 import { afterAll, afterEach, expect, test } from "vitest";
 import type * as FirstPage from "../../scripts/scout/arxiv/first-page.ts";
 import { expectLinearReading } from "../support/growth.ts";
+import { closeServers, serve } from "../support/local-server.ts";
 import { twoPagePdf } from "../support/pdf.ts";
-import { closeServers, serve } from "./local-server.ts";
-import { removeTempFolders, runScript, tempFolder } from "./run-script.ts";
+import {
+	removeTempFolders,
+	runScript,
+	tempFolder,
+} from "../support/run-script.ts";
 
 const SCRIPT = new URL(
 	"../../scripts/scout/arxiv/first-page.ts",

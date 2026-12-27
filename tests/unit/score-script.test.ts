@@ -2,13 +2,13 @@ import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, test } from "vitest";
-import { closeServers, serve } from "./local-server.ts";
+import { closeServers, serve } from "../support/local-server.ts";
 import {
 	removeTempFolders,
 	runScript,
 	scriptPath,
 	tempFolder,
-} from "./run-script.ts";
+} from "../support/run-script.ts";
 
 const SCORE = scriptPath("scout/score.ts");
 const KEY = "key-9d41c7e2";

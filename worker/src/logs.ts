@@ -6,16 +6,8 @@ import {
 	RUN_ID,
 } from "../../shared/log-protocol.ts";
 import { isJsonObject } from "../../shared/narrow.ts";
-import type { QueryCost } from "./d1.ts";
-import { counter, countOne, runBatch } from "./d1.ts";
-import type { Env, RequestLog } from "./env.ts";
-import {
-	BodyProblem,
-	readJson,
-	refuse,
-	refuseBody,
-	tryAgain,
-} from "./respond.ts";
+import type { Db } from "./d1.ts";
+import { BodyProblem, changeRoute } from "./respond.ts";
 
 export function daysBefore(date: string, days: number): string {
 	const day = new Date(`${date}T00:00:00Z`);
@@ -63,32 +55,22 @@ export function logOf(body: unknown): Omit<ScoutLog, "updated"> {
 }
 
 export async function saveLog(
-	db: D1Database,
+	db: Db,
 	run: Omit<ScoutLog, "updated">,
-	count: (cost: QueryCost) => void,
 ): Promise<void> {
-	const [saved] = await runBatch(
-		db,
+	const [saved] = await db.batch([
 		[
-			db
-				.prepare(
-					"INSERT INTO scout_logs (id, date, log, updated) " +
-						"SELECT ?1, ?2, ?3, ?4 WHERE (SELECT COUNT(*) FROM scout_logs WHERE date = ?2 AND id <> ?1) < ?5 " +
-						"ON CONFLICT (id) DO UPDATE SET date = excluded.date, log = excluded.log, updated = excluded.updated",
-				)
-				.bind(
-					run.id,
-					run.date,
-					run.log,
-					new Date().toISOString(),
-					MAX_RUNS_PER_DATE,
-				),
-			db
-				.prepare("DELETE FROM scout_logs WHERE date < ?1")
-				.bind(daysBefore(run.date, LOG_DAYS)),
+			"INSERT INTO scout_logs (id, date, log, updated) " +
+				"SELECT ?1, ?2, ?3, ?4 WHERE (SELECT COUNT(*) FROM scout_logs WHERE date = ?2 AND id <> ?1) < ?5 " +
+				"ON CONFLICT (id) DO UPDATE SET date = excluded.date, log = excluded.log, updated = excluded.updated",
+			run.id,
+			run.date,
+			run.log,
+			new Date().toISOString(),
+			MAX_RUNS_PER_DATE,
 		],
-		count,
-	);
+		["DELETE FROM scout_logs WHERE date < ?1", daysBefore(run.date, LOG_DAYS)],
+	]);
 	if (saved?.meta.changes === 0) {
 		throw new BodyProblem(
 			`${run.date} already holds ${MAX_RUNS_PER_DATE} runs`,
@@ -96,44 +78,19 @@ export async function saveLog(
 	}
 }
 
-export async function readLogs(
-	db: D1Database,
-	count: (cost: QueryCost) => void,
-): Promise<{ logs: ScoutLog[] }> {
-	const answer = await countOne(
-		db
-			.prepare(
-				"SELECT id, date, log, updated FROM scout_logs ORDER BY date DESC, updated DESC LIMIT ?1",
-			)
-			.bind(MAX_LISTED_RUNS)
-			.all<ScoutLog>(),
-		count,
+export async function readLogs(db: Db): Promise<{ logs: ScoutLog[] }> {
+	const answer = await db.run<ScoutLog>(
+		"SELECT id, date, log, updated FROM scout_logs ORDER BY date DESC, updated DESC LIMIT ?1",
+		MAX_LISTED_RUNS,
 	);
 	return { logs: answer.results };
 }
 
-export async function answerLogs(
-	request: Request,
-	env: Env,
-	_ctx: ExecutionContext,
-	log: RequestLog,
-): Promise<Response> {
-	let body: unknown;
-	try {
-		body = await readJson(request, MAX_LOG_BYTES + MAX_LOG_BODY_EXTRA);
-	} catch (error) {
-		if (!(error instanceof BodyProblem)) {
-			throw error;
-		}
-		return refuseBody(log, error);
-	}
-	try {
-		await saveLog(env.DB, logOf(body), counter(log));
+export const answerLogs = changeRoute(
+	MAX_LOG_BYTES + MAX_LOG_BODY_EXTRA,
+	"log save failed",
+	async ({ body, db }) => {
+		await saveLog(db, logOf(body));
 		return Response.json({});
-	} catch (error) {
-		if (error instanceof BodyProblem) {
-			return refuse(log, error.status, error.message, error.message);
-		}
-		return tryAgain(log, "log save failed", error);
-	}
-}
+	},
+);

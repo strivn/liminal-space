@@ -1,11 +1,14 @@
 import { isIP } from "node:net";
 import { Agent } from "undici";
+import { percentEncodeBytes } from "../../shared/text.ts";
 import CONSTANTS from "./constants.json" with { type: "json" };
 import { fetchProblem } from "./fetch-problem.ts";
 import { FetchRefused, publicAddress } from "./public-address.ts";
 
 const MAX_REDIRECTS = 5;
-const SHARED_HEADERS = ["user-agent", "accept"];
+// curl's limit
+const MAX_HEADER_BYTES = 300 * 1024;
+const SHARED_HEADERS = ["user-agent", "accept", "accept-encoding"];
 
 export type HttpAnswer = {
 	url: string;
@@ -17,7 +20,15 @@ export type HttpAnswer = {
 	text(): string;
 };
 
-type HttpFailure = { url: string; problem: string; error: unknown };
+export type HttpFailure = {
+	url: string;
+	finalUrl: string;
+	status: number | undefined; // set once an answer began
+	problem: string;
+	error: unknown;
+};
+
+export class BodyTooLarge extends Error {}
 
 type HttpOptions = {
 	method?: string;
@@ -32,6 +43,7 @@ type HttpOptions = {
 function pinnedTo(address: string): Agent {
 	const family = isIP(address);
 	return new Agent({
+		maxHeaderSize: MAX_HEADER_BYTES,
 		connect: {
 			lookup: (_host, options, callback) => {
 				if (options.all) {
@@ -49,7 +61,7 @@ function redirectTarget(response: Response, from: string): string | null {
 	if (response.status < 300 || response.status >= 400 || location === null) {
 		return null;
 	}
-	return new URL(location, from).href;
+	return new URL(percentEncodeBytes(location), from).href;
 }
 
 export function sourceLimit(venue: string): number {
@@ -78,6 +90,36 @@ async function readBody(
 		parts.push(Buffer.from(part));
 	}
 	return Buffer.concat(parts);
+}
+
+// Null after a 2xx answer
+export function answerProblem(answer: HttpAnswer | HttpFailure): string | null {
+	if ("problem" in answer) {
+		return answer.problem;
+	}
+	if (!answer.ok) {
+		return `answered HTTP ${answer.status}`;
+	}
+	return null;
+}
+
+export async function requestJson(
+	url: string,
+	options: HttpOptions = {},
+): Promise<{ json: unknown } | { problem: string; status?: number }> {
+	const answer = await request(url, options);
+	if ("problem" in answer) {
+		return { problem: answer.problem };
+	}
+	const problem = answerProblem(answer);
+	if (problem !== null) {
+		return { problem: problem, status: answer.status };
+	}
+	try {
+		return { json: JSON.parse(answer.text()) };
+	} catch {
+		return { problem: "answered with something that isn't JSON" };
+	}
 }
 
 export async function request(
@@ -113,6 +155,7 @@ export async function request(
 		init.body = options.body;
 	}
 	let address = url;
+	let status: number | undefined;
 	const agents: Agent[] = [];
 	try {
 		for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
@@ -132,18 +175,21 @@ export async function request(
 			const response = await fetch(address, hop);
 			const next = redirectTarget(response, address);
 			if (options.redirect === "manual" || next === null) {
+				status = response.status;
 				const bytes = await readBody(response, maxBytes);
 				if (bytes === null) {
 					return {
 						url: url,
+						finalUrl: address,
+						status: status,
 						problem: `sent more than ${maxBytes} bytes`,
-						error: new Error(`body over ${maxBytes} bytes`),
+						error: new BodyTooLarge(`body over ${maxBytes} bytes`),
 					};
 				}
 				return {
 					url: url,
 					finalUrl: address,
-					status: response.status,
+					status: status,
 					ok: response.ok,
 					headers: response.headers,
 					bytes: bytes,
@@ -173,6 +219,8 @@ export async function request(
 		}
 		return {
 			url: url,
+			finalUrl: address,
+			status: status,
 			problem: `was sent through more than ${MAX_REDIRECTS} redirects`,
 			error: new Error(`more than ${MAX_REDIRECTS} redirects`),
 		};
@@ -180,12 +228,16 @@ export async function request(
 		if (error instanceof FetchRefused) {
 			return {
 				url: url,
+				finalUrl: address,
+				status: status,
 				problem: `was refused: ${error.message}`,
 				error: error,
 			};
 		}
 		return {
 			url: url,
+			finalUrl: address,
+			status: status,
 			problem: fetchProblem(error, timeoutMs),
 			error: error,
 		};

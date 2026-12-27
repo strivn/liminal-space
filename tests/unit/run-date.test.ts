@@ -67,3 +67,18 @@ test("A --date that isn't a real YYYY-MM-DD date is refused", async () => {
 		assert.equal(runDateProblem(value, "2026-10-12"), MALFORMED, value);
 	}
 });
+
+test("The run's day is the --date day, or today without one, and a refused --date stops the run", async () => {
+	const { runDay }: typeof RunDate = await import(SCRIPT.href);
+	vi.stubEnv("LIMINAL_TODAY", "2026-10-12");
+	const stop = (message: string): never => {
+		throw new Error(message);
+	};
+	try {
+		assert.equal(runDay(null, stop), "2026-10-12");
+		assert.equal(runDay("2026-10-05", stop), "2026-10-05");
+		assert.throws(() => runDay("2026-10-04", stop), { message: TOO_EARLY });
+	} finally {
+		vi.unstubAllEnvs();
+	}
+});

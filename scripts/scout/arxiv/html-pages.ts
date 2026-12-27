@@ -1,4 +1,4 @@
-// Stored arXiv HTML pages
+// Fetch and store arXiv HTML
 import {
 	mkdirSync,
 	readFileSync,
@@ -8,7 +8,14 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as pause } from "node:timers/promises";
 import { errorCode, isJsonObject } from "../../../shared/narrow.ts";
+import CONSTANTS from "../../lib/constants.json" with { type: "json" };
+import { request } from "../../lib/http.ts";
+
+export const HTML_BASE = (
+	process.env.ARXIV_HTML_BASE || CONSTANTS.arxivHtml
+).replace(/\/+$/, "");
 
 export const STORED_PAGE_MS = 24 * 3600 * 1000;
 
@@ -18,6 +25,45 @@ export type StoredPage = {
 	text: string;
 	storedAt: string;
 };
+
+type HtmlPage = { status: number; finalUrl: string; text: string };
+
+let lastRequestEnded = 0;
+
+export async function arxivHtml(
+	id: string,
+	delayMs: number,
+): Promise<HtmlPage | { problem: string }> {
+	const stored = readStoredPage(id);
+	if (stored !== null) {
+		return stored;
+	}
+	const waitMs = lastRequestEnded + delayMs - Date.now();
+	if (waitMs > 0) {
+		await pause(waitMs);
+	}
+	try {
+		const answer = await request(`${HTML_BASE}/${id}`);
+		if ("problem" in answer) {
+			return { problem: answer.problem };
+		}
+		const page = {
+			status: answer.status,
+			finalUrl: answer.finalUrl,
+			text: answer.text(),
+		};
+		if (page.status === 200 || page.status === 404) {
+			storePage(id, { ...page, storedAt: new Date().toISOString() });
+		}
+		return page;
+	} finally {
+		lastRequestEnded = Date.now();
+	}
+}
+
+export function isFound(page: HtmlPage): boolean {
+	return page.status >= 200 && page.status < 300;
+}
 
 export function storeFolder(): string {
 	const base = process.env.ARXIV_HTML_STORE || tmpdir();

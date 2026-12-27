@@ -4,7 +4,7 @@ import {
 	discussText,
 	referenceText,
 	talkLink,
-} from "../../site/page/text.ts";
+} from "../../site/page/entry-text.ts";
 
 const entry = (type: string) => ({
 	id: `url:https://example.com/${type}`,

@@ -11,13 +11,13 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "vitest";
-import type { StoredPage } from "../../scripts/scout/arxiv/html-store.ts";
+import type { StoredPage } from "../../scripts/scout/arxiv/html-pages.ts";
 import {
 	readStoredPage,
 	STORED_PAGE_MS,
 	storeFolder,
 	storePage,
-} from "../../scripts/scout/arxiv/html-store.ts";
+} from "../../scripts/scout/arxiv/html-pages.ts";
 
 let base = "";
 let previousBase: string | undefined;

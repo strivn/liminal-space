@@ -1,5 +1,6 @@
 import type { TagName, TagsChange } from "../../shared/owner-protocol.ts";
-import { railToggles } from "./icons.ts";
+import { railToggles } from "./buttons.ts";
+import type { IconName } from "./icons.ts";
 import { type Sender, sendOrRollBack } from "./owner.ts";
 import {
 	clearTag,
@@ -13,6 +14,11 @@ import {
 	toggleTag,
 } from "./state.ts";
 import type { Entry, Tags } from "./types.ts";
+
+const TAG_ICONS: Record<TagName, IconName> = {
+	toRead: "library",
+	learnFirst: "lightbulb",
+};
 
 export type TagBoard = {
 	toggles: (entry: Entry) => HTMLElement;
@@ -79,7 +85,7 @@ export function createTagBoard(
 
 	function toggles(entry: Entry) {
 		const tagToggles = TAG_NAMES.map((name) => ({
-			icon: name,
+			icon: TAG_ICONS[name],
 			name: TAG_LABELS[name],
 			pressed: () => matchesTags(tags, entry.id, [name]),
 			press: () => {

@@ -3,15 +3,14 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, test } from "vitest";
 import CONSTANTS from "../../scripts/lib/constants.json" with { type: "json" };
-import { closeServers, serve } from "./local-server.ts";
+import { digestText, entriesOfLine } from "../support/entries.ts";
+import { closeServers, serve } from "../support/local-server.ts";
 import {
-	digestText,
-	entriesOfLine,
 	removeTempFolders,
 	runScript,
 	scriptPath,
 	tempFolder,
-} from "./run-script.ts";
+} from "../support/run-script.ts";
 
 const PROCEEDINGS = scriptPath("scout/proceedings/proceedings.ts");
 const DOI = "10.1038/s41586-026-01234-5";

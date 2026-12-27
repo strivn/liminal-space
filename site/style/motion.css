@@ -4,8 +4,7 @@
 	}
 	.rail-label,
 	.rail-button:hover .rail-label,
-	.rail-button:focus-visible .rail-label,
-	.filter-label {
+	.rail-button:focus-visible .rail-label {
 		transition: none;
 	}
 }

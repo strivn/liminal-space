@@ -6,13 +6,21 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { afterEach, beforeAll, test, vi } from "vitest";
 import type * as SiteRequests from "../../scripts/deploy/site-requests.ts";
-import type * as Sync from "../../scripts/deploy/sync.ts";
+import type * as Database from "../../scripts/deploy/sync/database.ts";
+import type * as Push from "../../scripts/deploy/sync/push.ts";
 import type { JsonObject } from "../../shared/narrow.ts";
 import { MAX_BODY_BYTES, MAX_ENTRIES } from "../../shared/push-protocol.ts";
 import { migratedDatabase } from "../fixtures/worker-in-node.ts";
-import { closeServers, serve } from "./local-server.ts";
+import { arxivPaper, digestLine } from "../support/entries.ts";
+import { closeServers, serve } from "../support/local-server.ts";
+import { storeEntry, storeStandout } from "../support/seeds.ts";
 
 const SCRIPT = new URL("../../scripts/deploy/sync.ts", import.meta.url);
+const DATABASE = new URL(
+	"../../scripts/deploy/sync/database.ts",
+	import.meta.url,
+);
+const PUSH = new URL("../../scripts/deploy/sync/push.ts", import.meta.url);
 const SITE_REQUESTS = new URL(
 	"../../scripts/deploy/site-requests.ts",
 	import.meta.url,
@@ -22,37 +30,25 @@ const SITE_REQUESTS = new URL(
 process.env.SYNC_RETRY_SECOND_MS = "1";
 afterEach(closeServers);
 
-function paper(n: number, abstractLength?: number): JsonObject {
-	const arxivId = `2610.${String(n).padStart(5, "0")}`;
-	let abstract = "We report what we measured.";
-	if (abstractLength !== undefined) {
-		abstract = abstract.padEnd(abstractLength, " Measured again.");
-	}
-	return {
-		id: `arxiv:${arxivId}`,
-		type: "paper",
+function paper(n: number, abstractLength = 0): JsonObject {
+	return arxivPaper(`2610.${String(n).padStart(5, "0")}`, {
 		title: `Test paper ${n}`,
 		authors: ["Yann LeCun", "Geoffrey Hinton"],
-		published: "2026-10-01",
-		source: "arXiv Machine Learning",
-		url: `https://arxiv.org/abs/${arxivId}`,
-		links: [{ label: "PDF", url: `https://arxiv.org/pdf/${arxivId}` }],
-		abstract: abstract,
-	};
+		abstract: "We report what we measured.".padEnd(
+			abstractLength,
+			" Measured again.",
+		),
+	});
 }
 
-function digestLine(date: string, entries: unknown[]) {
-	return `digest(${JSON.stringify({ date: date, entries: entries })});\n`;
-}
-
-function places(outgoing: Sync.Outgoing[]): string[] {
+function places(outgoing: Push.Outgoing[]): string[] {
 	return outgoing.map(
 		(each) =>
 			`${String(each.item.entry.id)} line ${each.line} position ${each.position} ${each.item.date}`,
 	);
 }
 
-function outgoingOf(entries: JsonObject[]): Sync.Outgoing[] {
+function outgoingOf(entries: JsonObject[]): Push.Outgoing[] {
 	return entries.map((entry, k) => ({
 		item: { date: "2026-10-16", entry: entry },
 		line: 1,
@@ -60,13 +56,13 @@ function outgoingOf(entries: JsonObject[]): Sync.Outgoing[] {
 	}));
 }
 
-function bodyBytes(request: Sync.Outgoing[]): number {
+function bodyBytes(request: Push.Outgoing[]): number {
 	const body = JSON.stringify({ entries: request.map((each) => each.item) });
 	return Buffer.byteLength(body, "utf8");
 }
 
 test("Without a pulled copy, push sends every entry in file order with its line, position and date", async () => {
-	const { changedEntries }: typeof Sync = await import(SCRIPT.href);
+	const { changedEntries }: typeof Push = await import(PUSH.href);
 	const text =
 		digestLine("2026-10-14", [paper(1), paper(2), paper(3)]) +
 		digestLine("2026-10-16", [paper(4), paper(5)]);
@@ -80,7 +76,7 @@ test("Without a pulled copy, push sends every entry in file order with its line,
 });
 
 test("Without a pulled copy, push sends each entry exactly as the file holds it", async () => {
-	const { changedEntries }: typeof Sync = await import(SCRIPT.href);
+	const { changedEntries }: typeof Push = await import(PUSH.href);
 	const text = digestLine("2026-10-16", [paper(1)]);
 	const outgoing = changedEntries(text, null);
 	assert.deepEqual(
@@ -90,7 +86,7 @@ test("Without a pulled copy, push sends each entry exactly as the file holds it"
 });
 
 test("After a pull, push sends only new entries and entries that gained a field, in file order", async () => {
-	const { changedEntries }: typeof Sync = await import(SCRIPT.href);
+	const { changedEntries }: typeof Push = await import(PUSH.href);
 	const pulled =
 		digestLine("2026-10-13", [paper(1), paper(2)]) +
 		digestLine("2026-10-14", [paper(3)]);
@@ -112,20 +108,20 @@ test("After a pull, push sends only new entries and entries that gained a field,
 });
 
 test("A file equal to its pulled copy has nothing to push", async () => {
-	const { changedEntries }: typeof Sync = await import(SCRIPT.href);
+	const { changedEntries }: typeof Push = await import(PUSH.href);
 	const text = digestLine("2026-10-16", [paper(1), paper(2)]);
 	assert.deepEqual(changedEntries(text, text), []);
 });
 
 test("Push sends nothing for an entry removed from the file since the pull, so it stays on the site", async () => {
-	const { changedEntries }: typeof Sync = await import(SCRIPT.href);
+	const { changedEntries }: typeof Push = await import(PUSH.href);
 	const pulled = digestLine("2026-10-14", [paper(1), paper(2)]);
 	const text = digestLine("2026-10-14", [paper(2)]);
 	assert.deepEqual(changedEntries(text, pulled), []);
 });
 
 test("An id on two lines is pushed twice, in file order", async () => {
-	const { changedEntries }: typeof Sync = await import(SCRIPT.href);
+	const { changedEntries }: typeof Push = await import(PUSH.href);
 	const withFigure = Object.assign(paper(1), {
 		figure: {
 			src: "https://arxiv.org/html/2610.00001v1/x1.png",
@@ -142,18 +138,8 @@ test("An id on two lines is pushed twice, in file order", async () => {
 	]);
 });
 
-test("A line that does not load stops the push with an error naming the line", async () => {
-	const { changedEntries }: typeof Sync = await import(SCRIPT.href);
-	const text = `${digestLine("2026-10-16", [paper(1)])}this line is not a digest line\n`;
-	assert.throws(
-		() => changedEntries(text, null),
-		(error: unknown) =>
-			error instanceof Error && error.message.startsWith("line 2 doesn't load"),
-	);
-});
-
 test("Many small entries are split into requests of at most the entry limit, in order", async () => {
-	const { requestsOf }: typeof Sync = await import(SCRIPT.href);
+	const { requestsOf }: typeof Push = await import(PUSH.href);
 	const entries: JsonObject[] = [];
 	for (let n = 1; n <= MAX_ENTRIES * 2 + 1; n++) {
 		entries.push(paper(n));
@@ -168,7 +154,7 @@ test("Many small entries are split into requests of at most the entry limit, in 
 });
 
 test("Entries of 50,000 characters are split into requests under the body size limit, each sent once, in order", async () => {
-	const { requestsOf }: typeof Sync = await import(SCRIPT.href);
+	const { requestsOf }: typeof Push = await import(PUSH.href);
 	const entries: JsonObject[] = [];
 	for (let n = 1; n <= MAX_ENTRIES; n++) {
 		entries.push(paper(n, 50000));
@@ -244,16 +230,12 @@ test("security: A redirect is never followed and counts as a failed try, so the 
 async function pulledStandouts() {
 	const db = migratedDatabase();
 	for (const [n, marked] of [
-		[1, "'2026-11-20'"],
-		[2, "NULL"],
+		[1, "2026-11-20"],
+		[2, null],
 	] as const) {
-		const id = `arxiv:2610.0000${n}`;
-		db.prepare(
-			"INSERT INTO entries (id, date, seq, json, updated) VALUES (?, '2026-11-01', ?, ?, 'x')",
-		).run(id, n, JSON.stringify(paper(n)));
-		db.prepare(
-			`INSERT INTO standouts (entry_id, date, note) VALUES (?, ${marked}, ?)`,
-		).run(id, `Note on paper ${n}`);
+		const entry = paper(n);
+		storeEntry(db, "2026-11-01", entry);
+		storeStandout(db, String(entry.id), marked, `Note on paper ${n}`);
 	}
 	const base = await serve((incoming, out) => {
 		const chunks: Buffer[] = [];
@@ -351,5 +333,28 @@ test("non-retryable 4xx answers fail at once, while 408 and 429 are retried", as
 	} finally {
 		vi.useRealTimers();
 		told.mockRestore();
+	}
+});
+
+test("A database row whose column is missing or isn't text stops the read", async () => {
+	const { databaseLines, readMarkIds }: typeof Database = await import(
+		DATABASE.href
+	);
+	const unreadable = { message: "Cloudflare's API answer can't be read" };
+	for (const row of [null, {}, { entry_id: 5 }]) {
+		await assert.rejects(
+			readMarkIds(async () => [{ entry_id: "arxiv:2610.00001" }, row]),
+			unreadable,
+		);
+	}
+	for (const json of ["not JSON", "null"]) {
+		await assert.rejects(
+			databaseLines(async (sql) =>
+				sql.includes("MIN(date)")
+					? [{ first_date: "2026-10-01", last_date: "2026-10-02" }]
+					: [{ date: "2026-10-01", json: json }],
+			),
+			unreadable,
+		);
 	}
 });

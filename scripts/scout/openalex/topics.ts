@@ -1,21 +1,21 @@
 // Add OpenAlex topics to papers
 import { setTimeout as sleep } from "node:timers/promises";
-import { isArxivId, normalizeId } from "../../../shared/arxiv-id.ts";
+import {
+	ARXIV_ADDRESS,
+	isArxivId,
+	normalizeId,
+} from "../../../shared/arxiv-id.ts";
 import { isJsonObject, type JsonObject } from "../../../shared/narrow.ts";
 import {
 	type EntryOpenAlex,
 	OPENALEX_CAPS,
 	type OpenAlexTopic,
 } from "../../../shared/openalex.ts";
-import {
-	type DigestsFile,
-	readDigests,
-	writeChangedLines,
-} from "../../digests/digests-file.ts";
+import { openDigests, type PlacedEntry } from "../../digests/digests-file.ts";
 import { type Fail, failer } from "../../lib/cli.ts";
 import CONSTANTS from "../../lib/constants.json" with { type: "json" };
 import { htmlToText } from "../../lib/html.ts";
-import { request } from "../../lib/http.ts";
+import { requestJson } from "../../lib/http.ts";
 import { daysBefore, jakartaToday } from "../../lib/run-date.ts";
 
 const fail: Fail = failer("topics.ts");
@@ -33,8 +33,6 @@ const PER_PAGE = 50;
 const RECENT_DAYS = 30;
 const SELECT = "title,doi,primary_topic,topics,keywords,locations";
 const ARXIV_DOI_PREFIX = "10.48550/arXiv.";
-const ARXIV_ADDRESS =
-	/^https?:\/\/(?:www\.)?arxiv\.org\/(?:abs|pdf)\/(.+?)(?:v\d+)?(?:\.pdf)?$/i;
 
 type OpenAlexQuestion = { id: string; title: string; doi: string };
 
@@ -181,8 +179,7 @@ export function topicsFromAnswer(
 
 type Target = {
 	question: OpenAlexQuestion;
-	entries: JsonObject[];
-	lines: number[];
+	places: PlacedEntry[];
 };
 
 function doiToAsk(id: string) {
@@ -200,26 +197,18 @@ function doiToAsk(id: string) {
 }
 
 function saveFound(
-	file: string,
-	read: DigestsFile,
+	digests: ReturnType<typeof openDigests>,
 	targets: Map<string, Target>,
 	found: Map<string, EntryOpenAlex>,
 ) {
 	const changed = new Set<number>();
 	for (const [id, openalex] of found) {
-		const target = targets.get(id);
-		for (const entry of target?.entries ?? []) {
+		for (const { index, entry } of targets.get(id)?.places ?? []) {
 			entry.openalex = openalex;
-		}
-		for (const line of target?.lines ?? []) {
-			changed.add(line);
+			changed.add(index);
 		}
 	}
-	if (changed.size > 0) {
-		writeChangedLines(file, read, changed, (path, code) =>
-			fail(`${path} not written: ${code ?? "unknown error"}`),
-		);
-	}
+	digests.save(changed);
 }
 
 async function main(args: string[]) {
@@ -232,42 +221,27 @@ async function main(args: string[]) {
 		fail(USAGE);
 	}
 	const since = daysBefore(jakartaToday(), RECENT_DAYS);
-	const read = readDigests(file, (line, problem) =>
-		fail(`line ${line} of ${file} ${problem}`),
-	);
+	const digests = openDigests(file, fail);
 	const targets = new Map<string, Target>();
-	for (const { index, digest } of read.digests) {
-		if (!isJsonObject(digest) || !Array.isArray(digest.entries)) {
+	for (const place of digests.entries) {
+		const { date, entry } = place;
+		if (flag === undefined && date < since) {
 			continue;
 		}
-		if (
-			flag === undefined &&
-			!(typeof digest.date === "string" && digest.date >= since)
-		) {
+		if (entry.type !== "paper" || entry.openalex !== undefined) {
 			continue;
 		}
-		for (const entry of digest.entries) {
-			if (
-				!isJsonObject(entry) ||
-				entry.type !== "paper" ||
-				entry.openalex !== undefined
-			) {
-				continue;
-			}
-			const id = String(entry.id);
-			const doi = doiToAsk(id);
-			if (doi === null || typeof entry.title !== "string") {
-				continue;
-			}
-			const target = targets.get(id) ?? {
-				question: { id: id, title: entry.title, doi: doi },
-				entries: [],
-				lines: [],
-			};
-			target.entries.push(entry);
-			target.lines.push(index);
-			targets.set(id, target);
+		const id = String(entry.id);
+		const doi = doiToAsk(id);
+		if (doi === null || typeof entry.title !== "string") {
+			continue;
 		}
+		const target = targets.get(id) ?? {
+			question: { id: id, title: entry.title, doi: doi },
+			places: [],
+		};
+		target.places.push(place);
+		targets.set(id, target);
 	}
 	const questions = [...targets.values()].map((target) => target.question);
 	if (questions.length === 0) {
@@ -277,7 +251,7 @@ async function main(args: string[]) {
 
 	const found = new Map<string, EntryOpenAlex>();
 	const stop: (reason: string) => never = (reason) => {
-		saveFound(file, read, targets, found);
+		saveFound(digests, targets, found);
 		if (found.size > 0) {
 			return fail(
 				`${found.size} of ${questions.length} papers saved before OpenAlex ${reason}`,
@@ -293,22 +267,17 @@ async function main(args: string[]) {
 		const batch = questions.slice(start, start + PER_PAGE);
 		const dois = batch.map((question) => encodeURIComponent(question.doi));
 		const url = `${OPENALEX_API}/works?filter=doi:${dois.join("|")}&per_page=${PER_PAGE}&select=${SELECT}`;
-		const response = await request(url, {
+		const response = await requestJson(url, {
 			timeoutMs: TIMEOUT_MS,
 			maxBytes: MAX_ANSWER_BYTES,
 		});
 		if ("problem" in response) {
+			if (response.status !== undefined) {
+				stop(`${response.problem}, so its free budget may be spent`);
+			}
 			stop(response.problem);
 		}
-		if (!response.ok) {
-			stop(`answered HTTP ${response.status}, so its free budget may be spent`);
-		}
-		let answer: unknown;
-		try {
-			answer = JSON.parse(response.text());
-		} catch {
-			stop("answered with something that isn't JSON");
-		}
+		const answer = response.json;
 		if (!isJsonObject(answer) || !Array.isArray(answer.results)) {
 			stop("answered with no results");
 		}
@@ -317,7 +286,7 @@ async function main(args: string[]) {
 		}
 	}
 
-	saveFound(file, read, targets, found);
+	saveFound(digests, targets, found);
 	console.log(`OpenAlex topics: ${found.size} of ${questions.length} papers`);
 }
 

@@ -195,7 +195,7 @@ When no image is such a figure, pick none. A post with no figure is fine.
   `node scripts/scout/web/describe.ts ...`, `node scripts/scout/arxiv/first-page.ts ...`,
   `node scripts/scout/web/post-figure.ts ...`,
   `node scripts/scout/proceedings/proceedings.ts ...`,
-  `scripts/scout/web/fulltext.sh ...`,
+  `node scripts/scout/web/fulltext.ts ...`,
   `TZ=Asia/Jakarta date +%F`, the Read tool, WebFetch, WebSearch, and writing files in
   your scratchpad. Stay inside this folder and your scratchpad. No `curl`, no helper
   scripts, no `grep` on site/digests.js, and don't pipe one command into another.
@@ -231,10 +231,10 @@ Final message: one line per entry (type · title · url), then anything that fai
 4. Copy each publisher's description:
        node scripts/scout/web/describe.ts site/digests.js '<url>' '<url>' ...
    For an entry the script names as failed, read the page's full text with
-   `scripts/scout/web/fulltext.sh '<url>' <your scratchpad directory>`, write a short summary
+   `node scripts/scout/web/fulltext.ts '<url>' <your scratchpad directory>`, write a short summary
    of that text, and add it with
    `node scripts/scout/web/describe.ts site/digests.js --summary '<url>' '<summary>'`, writing
-   an apostrophe in the summary as '\''; the script adds "[AI Summarized] ". Never summarise from WebFetch. If fulltext.sh fails
+   an apostrophe in the summary as '\''; the script adds "[AI Summarized] ". Never summarise from WebFetch. If fulltext.ts fails
    or the text gives nothing to summarise, leave the description out. Keep the entry
    either way.
 5. Check: `node scripts/digests/digests.ts check site/digests.js`.

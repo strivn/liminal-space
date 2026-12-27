@@ -17,8 +17,9 @@ import {
 	startAccess,
 	workerEnv,
 } from "../fixtures/worker-in-node.ts";
-import { closeServers, serve } from "./local-server.ts";
-import { workerModule } from "./owner-worker.ts";
+import { countedDb } from "../support/counted-db.ts";
+import { closeServers, serve } from "../support/local-server.ts";
+import { workerModule } from "../support/owner-worker.ts";
 
 type Answer = {
 	status?: number;
@@ -410,6 +411,24 @@ describe("checks", () => {
 		expect(refused).toEqual({});
 	});
 
+	test("limit: a page and a JSON service that give no answer are both given up after the time limit", async () => {
+		process.env.VERSIONS_TIMEOUT_MS = "300";
+		const printed = vi.spyOn(console, "error").mockImplementation(() => {});
+		try {
+			for (const path of ["/faculty_scholarship/3820", "/openalex/works"]) {
+				printed.mockClear();
+				await standIn({ ...KAFKA_ROUTES, [path]: { hang: true } });
+				await findVersions(KAFKA_PAPER);
+				expect(printed.mock.calls.join("\n"), path).toContain(
+					"gave no answer within 0.3 seconds",
+				);
+				await closeServers();
+			}
+		} finally {
+			printed.mockRestore();
+		}
+	});
+
 	test("an address that is not https, or names this machine or a private network, is never stored", async () => {
 		const bad = [
 			"http://dl.acm.org/doi/pdf/10.1145/3442188.3445922",
@@ -475,7 +494,6 @@ describe("checks", () => {
 		push(
 			db: unknown,
 			items: { date: string; entry: JsonObject }[],
-			count: (cost: { rowsRead: number; rowsWritten: number }) => void,
 		): Promise<{ results: Result[] }>;
 	};
 	let pushing: PushModule;
@@ -492,7 +510,7 @@ describe("checks", () => {
 
 	test("a stored paper gets the versions it lacks through the push's fill", async () => {
 		const sqlite = migratedDatabase();
-		const db = workerEnv(access, sqlite).DB;
+		const db = countedDb(workerEnv(access, sqlite).DB);
 		const stored = { ...KAFKA_PAPER, abstract: "An abstract." };
 		const versions = {
 			camera_ready: {
@@ -504,12 +522,10 @@ describe("checks", () => {
 				"https://scholarship.law.bu.edu/cgi/viewcontent.cgi?article=4797&context=faculty_scholarship",
 			preprint: SSRN_PREPRINT,
 		};
-		await pushing.push(db, [{ date: "2026-11-20", entry: stored }], () => {});
-		const answer = await pushing.push(
-			db,
-			[{ date: "2026-11-29", entry: { ...stored, ...versions } }],
-			() => {},
-		);
+		await pushing.push(db, [{ date: "2026-11-20", entry: stored }]);
+		const answer = await pushing.push(db, [
+			{ date: "2026-11-29", entry: { ...stored, ...versions } },
+		]);
 		expect(answer.results).toEqual([
 			{
 				id: "doi:10.2139/ssrn.4685553",

@@ -6,32 +6,17 @@ export async function readBody(
 	if (declared > maxBytes) {
 		return null;
 	}
-	if (request.body === null) {
-		return new Uint8Array(0);
-	}
 	const chunks: Uint8Array[] = [];
 	let total = 0;
-	const reader = request.body.getReader();
-	while (true) {
-		// biome-ignore lint/performance/noAwaitInLoops: a stream gives its chunks one after another
-		const chunk = await reader.read();
-		if (chunk.done) {
-			break;
-		}
-		total += chunk.value.byteLength;
+	// Leaving the loop cancels it
+	for await (const chunk of request.body ?? []) {
+		total += chunk.byteLength;
 		if (total > maxBytes) {
-			await reader.cancel();
 			return null;
 		}
-		chunks.push(chunk.value);
+		chunks.push(chunk);
 	}
-	const bytes = new Uint8Array(total);
-	let offset = 0;
-	for (const chunk of chunks) {
-		bytes.set(chunk, offset);
-		offset += chunk.byteLength;
-	}
-	return bytes;
+	return new Uint8Array(await new Blob(chunks).arrayBuffer());
 }
 
 export function jsonOf(bytes: Uint8Array): unknown {

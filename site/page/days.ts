@@ -23,6 +23,22 @@ export const DAY_MONTH = new Intl.DateTimeFormat("en-GB", {
 });
 const DAY_MS = 86400000;
 
+// Dates are read as UTC
+export function utcDay(date: string): Date {
+	return new Date(`${date}T00:00:00Z`);
+}
+
+export function addDays(date: string, count: number): string {
+	const day = utcDay(date);
+	day.setUTCDate(day.getUTCDate() + count);
+	return day.toISOString().slice(0, 10);
+}
+
+// Monday is 0
+export function weekday(date: string): number {
+	return (utcDay(date).getUTCDay() + 6) % 7;
+}
+
 // Merge same-date lines
 export function mergeDays(lines: Day[]): Day[] {
 	const byDate = new Map<string, Entry[]>();
@@ -43,13 +59,12 @@ export function jakartaToday(now: Date): string {
 	return JAKARTA_DATE.format(now);
 }
 
-// Dates are read as UTC
 export function dayLabel(date: string): string {
-	return DAY_LABEL.format(new Date(`${date}T00:00:00Z`));
+	return DAY_LABEL.format(utcDay(date));
 }
 
 // Intl says Sept, not Sep
-const SHORT_WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const SHORT_WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 export const SHORT_MONTHS = [
 	"Jan",
 	"Feb",
@@ -65,14 +80,8 @@ export const SHORT_MONTHS = [
 	"Dec",
 ];
 export function shortDayLabel(date: string): string {
-	const day = new Date(`${date}T00:00:00Z`);
-	return (
-		SHORT_WEEKDAYS[day.getUTCDay()] +
-		" " +
-		day.getUTCDate() +
-		" " +
-		SHORT_MONTHS[day.getUTCMonth()]
-	);
+	const day = utcDay(date);
+	return `${SHORT_WEEKDAYS[weekday(date)]} ${day.getUTCDate()} ${SHORT_MONTHS[day.getUTCMonth()]}`;
 }
 
 export function itemCount(n: number) {
@@ -88,9 +97,7 @@ export function headerDay(days: Day[], today: string): HeaderDay | null {
 	const newest = days[0];
 	if (newest === undefined) return null;
 	const age = Math.round(
-		(Date.parse(`${today}T00:00:00Z`) -
-			Date.parse(`${newest.date}T00:00:00Z`)) /
-			DAY_MS,
+		(utcDay(today).getTime() - utcDay(newest.date).getTime()) / DAY_MS,
 	);
 	let warning: string | null = null;
 	if (age >= 2) warning = `No new digest for ${age} days`;
@@ -126,10 +133,8 @@ export function weekCrowned(
 	entriesByDate: Map<string, { id: string; type: string }[]>,
 	state: ReadState,
 ): boolean {
-	const start = Date.parse(`${monday}T00:00:00Z`);
 	for (let offset = 0; offset < 7; offset++) {
-		const date = new Date(start + offset * DAY_MS).toISOString().slice(0, 10);
-		const entries = entriesByDate.get(date) || [];
+		const entries = entriesByDate.get(addDays(monday, offset)) || [];
 		if (readCounts(entries, state).read === 0) return false;
 	}
 	return true;
@@ -144,14 +149,12 @@ export function heatLevel(read: number, total: number): HeatLevel {
 	return "all";
 }
 
-// Counted in UTC
 const HEATMAP_DAYS = 84;
 export function heatmapDays(today: string): string[] {
-	const end = Date.parse(`${today}T00:00:00Z`);
-	const days: string[] = [];
-	for (let back = HEATMAP_DAYS - 1; back >= 0; back--)
-		days.push(new Date(end - back * DAY_MS).toISOString().slice(0, 10));
-	return days;
+	const first = addDays(today, 1 - HEATMAP_DAYS);
+	return Array.from({ length: HEATMAP_DAYS }, (_, index) =>
+		addDays(first, index),
+	);
 }
 
 function plural(n: number, word: string) {

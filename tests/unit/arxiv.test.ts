@@ -22,7 +22,8 @@ import type * as Arxiv from "../../scripts/scout/arxiv/api.ts";
 import type { Paper } from "../../scripts/scout/arxiv/api.ts";
 import { FIELD_CAPS } from "../../shared/entry-checks.ts";
 import type { JsonObject } from "../../shared/narrow.ts";
-import { allowLocal } from "./local-server.ts";
+import { digestLine } from "../support/entries.ts";
+import { allowLocal } from "../support/local-server.ts";
 
 const SCRIPT = new URL("../../scripts/scout/arxiv/api.ts", import.meta.url);
 const fixture = (name: string) =>
@@ -368,10 +369,6 @@ test("An old-style id such as hep-th/9901001 keeps its archive and loses its ver
 
 // Duplicate ids
 
-function digestLine(entries: JsonObject[]) {
-	return `digest(${JSON.stringify({ date: "2026-09-20", entries: entries })});\n`;
-}
-
 function entryWithId(id: string, type: string): JsonObject {
 	return {
 		id: id,
@@ -387,10 +384,11 @@ function entryWithId(id: string, type: string): JsonObject {
 
 test("The ids already in the file include every arXiv paper on every line", () => {
 	const text =
-		digestLine([
+		digestLine("2026-09-20", [
 			entryWithId("arxiv:2507.11473", "paper"),
 			entryWithId("arxiv:1706.03762", "paper"),
-		]) + digestLine([entryWithId("arxiv:hep-th/9901001", "paper")]);
+		]) +
+		digestLine("2026-09-20", [entryWithId("arxiv:hep-th/9901001", "paper")]);
 
 	assert.deepEqual(
 		idsInText(text).arxiv,
@@ -411,7 +409,7 @@ test("The ids already in the file are found when spaces surround the colons", ()
 
 test("A prefix or version does not hide a duplicate", async () => {
 	const arxiv: typeof Arxiv = await import(SCRIPT.href);
-	const text = digestLine([
+	const text = digestLine("2026-09-20", [
 		entryWithId("arxiv:2507.11473v2", "paper"),
 		entryWithId("arxiv:hep-th/9901001v3", "paper"),
 	]);
@@ -426,7 +424,7 @@ test("A prefix or version does not hide a duplicate", async () => {
 });
 
 test("News, article and DOI ids in the file are not counted as arXiv ids", () => {
-	const text = digestLine([
+	const text = digestLine("2026-09-20", [
 		entryWithId("news:fixture-1", "news"),
 		entryWithId("url:https://arxiv.org/abs/2303.08774", "article"),
 		entryWithId("doi:10.1143/PTP.101.1155", "paper"),
@@ -443,7 +441,7 @@ test("An arXiv id cited in a title or abstract is not counted as an id in the fi
 		'We build on "id":"arxiv:2507.11473" and on arXiv:hep-th/9901001v3.';
 
 	assert.deepEqual(
-		idsInText(digestLine([citing])).arxiv,
+		idsInText(digestLine("2026-09-20", [citing])).arxiv,
 		new Set(["1706.03762"]),
 	);
 });

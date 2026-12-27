@@ -10,15 +10,15 @@ import type * as Pool from "../../scripts/scout/plan/pool.ts";
 import type * as TopicSearch from "../../scripts/scout/plan/topic-search.ts";
 import type * as VenueLists from "../../scripts/scout/proceedings/venue-lists.ts";
 import { expectLinearReading } from "../support/growth.ts";
-import { closeServers } from "./local-server.ts";
-import type { ArxivPaper } from "./search-stand-ins.ts";
+import { closeServers } from "../support/local-server.ts";
+import type { ArxivPaper } from "../support/search-stand-ins.ts";
 import {
 	atomFeed,
 	newsItem,
 	pageOf,
 	rss,
 	startStandIns,
-} from "./search-stand-ins.ts";
+} from "../support/search-stand-ins.ts";
 
 const TMP = mkdtempSync(join(tmpdir(), "liminal-unit-plan-"));
 const stand = await startStandIns();

@@ -1,22 +1,27 @@
 // @vitest-environment jsdom
-import { afterEach, expect, test, vi } from "vitest";
+import { expect, test, vi } from "vitest";
 import type { SearchEntry } from "../../shared/site-data-shape.ts";
 import { PHONE_QUERY } from "../../site/page/phone.ts";
 import {
 	createSearch,
+	type SearchDeps,
+} from "../../site/page/search/search.ts";
+import {
 	type EntryMarks,
 	matchesSentence,
-	type SearchDeps,
 	type Sentence,
 	startingSentence,
-} from "../../site/page/search.ts";
+} from "../../site/page/search/sentence.ts";
 import {
 	newsEntry,
 	openPage,
+	ownerState,
 	paperEntry,
 	releasePage,
+	settle,
 	siteOf,
-} from "./page-site.ts";
+	usePage,
+} from "../support/page-site.ts";
 
 const TODAY = "2026-11-26";
 const WIDE_QUERY = "(min-width: 1080px)";
@@ -29,14 +34,7 @@ const unmarked: EntryMarks = {
 	highlighted: false,
 };
 
-afterEach(() => {
-	releasePage();
-	vi.useRealTimers();
-	vi.unstubAllGlobals();
-	vi.restoreAllMocks();
-	history.replaceState(null, "", "/");
-	document.body.replaceChildren();
-});
+usePage(null);
 
 function entry(fields: Partial<SearchEntry> & { id: string }): SearchEntry {
 	return {
@@ -485,6 +483,40 @@ test("typing in the subject box lists the topics and keywords that contain the t
 	expect(page.panel().hidden).toBe(true);
 	expect(page.changes).toHaveLength(changes + 1);
 });
+test("choosing a venue closes its choices and puts the focus back on the venue blank", () => {
+	const page = mount(ENTRIES);
+	blank("venue").click();
+	expect(page.panel().hidden).toBe(false);
+	word("ACL 2026").click();
+	expect(page.panel().hidden).toBe(true);
+	expect(document.activeElement).toBe(blank("venue"));
+});
+test("topics are listed from the most entries to the fewest, equal ones by name, and those with fewer than 5 under their field", () => {
+	const about = (name: string, count: number, field?: string) =>
+		Array.from({ length: count }, (_, i) =>
+			entry({ id: `${name}-${i}`, topic: topic(name, field) }),
+		);
+	mount([
+		...about("Speech", 1, "Linguistics"),
+		...about("Vision", 2),
+		...about("Audio", 2),
+		...about("Robustness", 5),
+		...about("Alignment", 5),
+		...about("Fairness", 6),
+	]);
+	blank("subject").click();
+	expect(labels()).toEqual([
+		"any subject",
+		"Fairness",
+		"Alignment",
+		"Robustness",
+		"anything in Computer Science",
+		"Audio",
+		"Vision",
+		"anything in Linguistics",
+		"Speech",
+	]);
+});
 // Loads that settle when told
 function heldLoads() {
 	const calls: {
@@ -503,7 +535,6 @@ const looking = () => {
 	if (found === null) throw new Error("no looking note");
 	return found;
 };
-const settle = () => new Promise((done) => setTimeout(done, 0));
 
 test("a picked choice shows checked and Search says it is still looking while older months load", () => {
 	const held = heldLoads();
@@ -705,13 +736,7 @@ async function openOwnerPage(entries: ReturnType<typeof paperEntry>[]) {
 	vi.useFakeTimers({ toFake: ["Date"] });
 	vi.setSystemTime(new Date("2026-09-27T05:00:00Z"));
 	const site = siteOf([{ date: "2026-09-27", entries: entries }]);
-	site.owner = {
-		read: {},
-		tags: {},
-		comments: {},
-		feedback: {},
-		takeaways: {},
-	};
+	site.owner = ownerState();
 	await openPage(site, { owner: true });
 }
 const openalex = (topic: string, keywords: string[] = []) => ({

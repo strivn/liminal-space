@@ -109,12 +109,15 @@ export function createPanel(options: {
 	});
 	const closeButton = el(
 		"button",
-		{ type: "button", class: "comment-panel__close", "aria-label": "Close" },
+		{
+			type: "button",
+			class: "comment-panel__close",
+			"aria-label": "Close",
+			click: () => dialog.close(),
+		},
 		"×",
 	);
-	let dialogClass = "comment-panel";
-	if (options.extraClass !== undefined)
-		dialogClass = `comment-panel ${options.extraClass}`;
+	const dialogClass = `comment-panel ${options.extraClass ?? ""}`.trimEnd();
 	const dialog = el(
 		"dialog",
 		{ class: dialogClass, "aria-labelledby": options.titleId },
@@ -133,7 +136,6 @@ export function createPanel(options: {
 	);
 	const keyboard = keyboardFit(dialog);
 	const refit = () => fitBesidePanel(dialog);
-	closeButton.addEventListener("click", () => dialog.close());
 	closeOnPressOutside(dialog);
 	dialog.addEventListener("close", () => {
 		keyboard.stop();

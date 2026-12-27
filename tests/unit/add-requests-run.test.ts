@@ -12,7 +12,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { closeServers, serve } from "./local-server.ts";
+import { closeServers, serve } from "../support/local-server.ts";
+import { stepOf, workflowText } from "../support/workflow.ts";
 
 const SCRIPT = new URL("../../scripts/deploy/add-requests.ts", import.meta.url);
 const run = promisify(execFile);
@@ -809,10 +810,7 @@ describe("papers added by DOI", () => {
 	});
 
 	test("a DOI paper Crossref gave no abstract gets Semantic Scholar's before the push", async () => {
-		const workflow = readFileSync(
-			new URL("../../.github/workflows/add.yml", import.meta.url),
-			"utf8",
-		);
+		const workflow = workflowText("add.yml");
 		const handle = workflow.indexOf("- name: Handle the queued requests");
 		const fill = workflow.indexOf("- name: Fill in the DOI papers' abstracts");
 		const push = workflow.indexOf("- name: Push the added entries");
@@ -847,10 +845,7 @@ describe("papers added by DOI", () => {
 	});
 
 	test("the papers an add run adds get their OpenAlex topics", async () => {
-		const workflow = readFileSync(
-			new URL("../../.github/workflows/add.yml", import.meta.url),
-			"utf8",
-		);
+		const workflow = workflowText("add.yml");
 		const handle = workflow.indexOf("- name: Handle the queued requests");
 		const topics = workflow.indexOf(
 			"- name: Add OpenAlex topics to the added papers",
@@ -952,21 +947,7 @@ describe("a published version given by hand", () => {
 });
 
 test("add.yml skips enrichment, push and study when handle finishes with zero added items", () => {
-	const workflow = readFileSync(
-		new URL("../../.github/workflows/add.yml", import.meta.url),
-		"utf8",
-	);
-	const stepOf = (name: string) => {
-		const header = `      - name: ${name}\n`;
-		const from = workflow.indexOf(header);
-		expect(from, `missing step: ${name}`).toBeGreaterThan(-1);
-		const next = workflow.indexOf("\n      - ", from + header.length);
-		const deploy = workflow.indexOf("\n  deploy:\n", from + header.length);
-		const end = [next, deploy, workflow.length]
-			.filter((at) => at > -1)
-			.reduce((a, b) => Math.min(a, b));
-		return workflow.slice(from, end);
-	};
+	const workflow = workflowText("add.yml");
 
 	for (const name of [
 		"Fill in the DOI papers' abstracts",
@@ -974,16 +955,16 @@ test("add.yml skips enrichment, push and study when handle finishes with zero ad
 		"Find the added papers' published and preprint versions",
 		"Push the added entries",
 	]) {
-		const step = stepOf(name);
+		const step = stepOf(workflow, name);
 		expect(step).toMatch(
 			/\n {8}if: [^\n]*steps\.handle\.outputs\.added != '0'/,
 		);
 		expect(step).not.toContain("steps.handle.outputs.handled");
 	}
-	expect(stepOf("Report each request's result")).toMatch(
+	expect(stepOf(workflow, "Report each request's result")).toMatch(
 		/\n {8}if: always\(\) && steps\.handle\.outcome != 'skipped'\n/,
 	);
-	expect(stepOf("Study the added Chinese entries")).toMatch(
+	expect(stepOf(workflow, "Study the added Chinese entries")).toMatch(
 		/\n {8}if: [^\n]*steps\.push\.outcome == 'success'/,
 	);
 });

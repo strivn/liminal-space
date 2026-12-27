@@ -1,8 +1,7 @@
 // Google News headlines per topic
 import { decodeXML } from "entities";
-import CONSTANTS from "../../lib/constants.json" with { type: "json" };
 import { contentsOf } from "../../lib/html.ts";
-import { daysBefore } from "../../lib/run-date.ts";
+import { daysBefore, jakartaDay } from "../../lib/run-date.ts";
 import type { Run } from "../arxiv/search.ts";
 import { HOUR_MS, TITLE_CHARS } from "../arxiv/search.ts";
 import type { Topic } from "../plan/interests.ts";
@@ -10,9 +9,6 @@ import { cut, newsQueries } from "../plan/interests.ts";
 import { download, downloadProblem } from "../proceedings/venue-lists.ts";
 
 const NEWS_RSS = process.env.NEWS_RSS || "https://news.google.com/rss/search";
-const JAKARTA_DATE = new Intl.DateTimeFormat("en-CA", {
-	timeZone: CONSTANTS.timeZone,
-});
 const NEWS_LINES = 5;
 const NEWS_HOURS = 48;
 
@@ -109,7 +105,7 @@ export async function searchNews(
 	}
 	const lines = [`${header}):`];
 	for (const item of printed) {
-		const parts = [JAKARTA_DATE.format(new Date(item.time))];
+		const parts = [jakartaDay(new Date(item.time))];
 		if (item.source !== "") {
 			parts.push(`${item.source}:`);
 		}

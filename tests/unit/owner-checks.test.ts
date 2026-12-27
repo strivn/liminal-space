@@ -4,7 +4,7 @@ import {
 	MAX_ID_LENGTH,
 	OWNER_TEXT_CHARS,
 } from "../../shared/owner-protocol.ts";
-import { type BodyProblem, workerModule } from "./owner-worker.ts";
+import { type BodyProblem, workerModule } from "../support/owner-worker.ts";
 
 type Checks = Record<string, (body: unknown) => unknown>;
 type Respond = { BodyProblem: new (message: string) => BodyProblem };
@@ -262,4 +262,14 @@ test("a comment whose created time isn't a UTC time the browser can read is refu
 		});
 		assert.equal(refusalOf("commentsChangeOf", body).status, 400, created);
 	}
+});
+
+test("security: a field a body only inherits is not read as the body's own", () => {
+	const inherited = Object.create({
+		id: "arxiv:2601.00001",
+		depth: "paper",
+		date: "2026-11-05",
+	});
+	const refusal = refusalOf("readChangeOf", inherited);
+	assert.match(refusal.message, /^id must be text/);
 });

@@ -4,15 +4,14 @@ import { join } from "node:path";
 import { afterAll, afterEach, expect, test } from "vitest";
 import CONSTANTS from "../../scripts/lib/constants.json" with { type: "json" };
 import { topicsFromAnswer } from "../../scripts/scout/openalex/topics.ts";
-import { closeServers, serve } from "./local-server.ts";
+import { digestText, entriesOfLine } from "../support/entries.ts";
+import { closeServers, serve } from "../support/local-server.ts";
 import {
-	digestText,
-	entriesOfLine,
 	removeTempFolders,
 	runScript,
 	scriptPath,
 	tempFolder,
-} from "./run-script.ts";
+} from "../support/run-script.ts";
 
 const SCRIPT = scriptPath("scout/openalex/topics.ts");
 const TODAY = "2026-11-24";

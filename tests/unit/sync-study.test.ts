@@ -12,7 +12,7 @@ import { promisify } from "node:util";
 import { afterAll, expect, test } from "vitest";
 import { isJsonObject } from "../../shared/narrow.ts";
 import { MAX_STUDY_BYTES } from "../../shared/study-protocol.ts";
-import { closeServers, serve } from "./local-server.ts";
+import { closeServers, serve } from "../support/local-server.ts";
 
 const SCRIPT = new URL("../../scripts/deploy/sync.ts", import.meta.url);
 const run = promisify(execFile);

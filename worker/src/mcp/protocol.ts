@@ -1,12 +1,32 @@
 import {
 	MAX_MCP_BODY_BYTES,
 	PROTOCOL_VERSIONS,
-} from "../../shared/connector-protocol.ts";
-import { isJsonObject, type JsonObject } from "../../shared/narrow.ts";
-import { counter, type QueryCost } from "./d1.ts";
-import type { Env, RequestLog } from "./env.ts";
-import { BadParams, TOOLS, type ToolAnswer } from "./mcp-tools.ts";
-import { BodyProblem, json, readJson, refuseBody } from "./respond.ts";
+} from "../../../shared/connector-protocol.ts";
+import { isJsonObject, type JsonObject } from "../../../shared/narrow.ts";
+import { countedDb } from "../d1.ts";
+import type { Env, RequestLog } from "../env.ts";
+import {
+	BodyProblem,
+	json,
+	readJson,
+	refuseBody,
+	withMessage,
+} from "../respond.ts";
+import { addLinksTool, addPapersTool, getAddResultsTool } from "./add.ts";
+import { getDigestTool, getReadingDaysTool } from "./digest.ts";
+import { searchTool } from "./search.ts";
+import { proposeTakeawayTool } from "./takeaway.ts";
+import { BadParams, type Tool, type ToolAnswer } from "./tool.ts";
+
+export const TOOLS: Tool[] = [
+	addPapersTool,
+	addLinksTool,
+	searchTool,
+	getDigestTool,
+	getReadingDaysTool,
+	getAddResultsTool,
+	proposeTakeawayTool,
+];
 
 const PARSE_ERROR = -32700;
 const INVALID_REQUEST = -32600;
@@ -42,7 +62,6 @@ async function callTool(
 	params: unknown,
 	env: Env,
 	log: RequestLog,
-	count: (cost: QueryCost) => void,
 ): Promise<Response> {
 	if (!isJsonObject(params) || typeof params.name !== "string") {
 		return rpcError(log, id, INVALID_PARAMS, "tools/call needs a tool name");
@@ -62,7 +81,11 @@ async function callTool(
 
 	let answer: ToolAnswer;
 	try {
-		answer = await tool.run(args, { env: env, log: log, count: count });
+		answer = await tool.run(args, {
+			env: env,
+			db: countedDb(env.DB, log),
+			log: log,
+		});
 	} catch (error) {
 		if (error instanceof BadParams) {
 			return rpcError(log, id, INVALID_PARAMS, error.message);
@@ -73,10 +96,7 @@ async function callTool(
 			INTERNAL_ERROR,
 			"the database failed; try again",
 		);
-		log.reason = "the database failed";
-		if (error instanceof Error) {
-			log.reason = `the database failed: ${error.message}`;
-		}
+		log.reason = withMessage("the database failed", error);
 		return response;
 	}
 	const result: JsonObject = { content: [{ type: "text", text: answer.text }] };
@@ -84,15 +104,6 @@ async function callTool(
 		result.isError = true;
 	}
 	return rpcResult(id, result);
-}
-
-export function answerMcpMessage(
-	request: Request,
-	env: Env,
-	_ctx: ExecutionContext,
-	log: RequestLog,
-): Promise<Response> {
-	return answerMcp(request, env, log, counter(log));
 }
 
 function pageRequestReason(request: Request): string | null {
@@ -107,11 +118,11 @@ function pageRequestReason(request: Request): string | null {
 	return null;
 }
 
-export async function answerMcp(
+export async function answerMcpMessage(
 	request: Request,
 	env: Env,
+	_ctx: ExecutionContext,
 	log: RequestLog,
-	count: (cost: QueryCost) => void,
 ): Promise<Response> {
 	const refusal = pageRequestReason(request);
 	if (refusal !== null) {
@@ -199,7 +210,7 @@ export async function answerMcp(
 		return rpcResult(id, { tools: listed });
 	}
 	if (method === "tools/call") {
-		return callTool(id, message.params, env, log, count);
+		return callTool(id, message.params, env, log);
 	}
 	return rpcError(log, id, METHOD_NOT_FOUND, "method not found");
 }

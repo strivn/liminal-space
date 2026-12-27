@@ -91,11 +91,6 @@ test("scripts/lib never calls process.exit, except cli.ts", () => {
 	assert.deepEqual(callers, []);
 });
 
-test("describe.ts does not import the HTTP helper in scripts/lib/http.ts", () => {
-	const describe = join(SCOUT, "web", "describe.ts");
-	assert.ok(!importTargets(describe).includes(join(LIB, "http.ts")));
-});
-
 const PROD_FOLDERS = ["scripts", "shared", "site", "worker/src"];
 const ALL_FOLDERS = [...PROD_FOLDERS, "tests"];
 

@@ -47,12 +47,3 @@ export function runScript(
 		);
 	});
 }
-
-export function digestText(date: string, entries: unknown[]): string {
-	return `digest(${JSON.stringify({ date: date, entries: entries })});`;
-}
-
-export function entriesOfLine(line: string): Record<string, unknown>[] {
-	const digest = JSON.parse(line.slice("digest(".length, -");".length));
-	return digest.entries;
-}

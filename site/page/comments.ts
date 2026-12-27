@@ -3,7 +3,7 @@
 import { isJsonObject } from "../../shared/narrow.ts";
 import type { ThreadPlace } from "../../shared/owner-protocol.ts";
 import { SHORT_MONTHS } from "./days.ts";
-import type { AllComments, StoredThread, Thread } from "./types.ts";
+import type { AllComments, SavedComment, Thread } from "./types.ts";
 
 export function commentTime(iso: string, now: Date, timeZone?: string): string {
 	const format = new Intl.DateTimeFormat("en-GB", {
@@ -15,16 +15,13 @@ export function commentTime(iso: string, now: Date, timeZone?: string): string {
 		minute: "2-digit",
 		hourCycle: "h23",
 	});
-	// Labelled date pieces
-	const parts: Record<string, string> = {};
-	for (const part of format.formatToParts(new Date(iso)))
-		parts[part.type] = part.value;
-	let nowYear = "";
-	for (const part of format.formatToParts(now)) {
-		if (part.type === "year") nowYear = part.value;
-	}
+	const partsOf = (date: Date): Record<string, string> =>
+		Object.fromEntries(
+			format.formatToParts(date).map((part) => [part.type, part.value]),
+		);
+	const parts = partsOf(new Date(iso));
 	let day = `${Number(parts.day)} ${SHORT_MONTHS[Number(parts.month) - 1]}`;
-	if (parts.year !== nowYear) day += ` ${parts.year}`;
+	if (parts.year !== partsOf(now).year) day += ` ${parts.year}`;
 	return `${day}, ${parts.hour}:${parts.minute}`;
 }
 
@@ -66,83 +63,62 @@ export function deleteQuestion(thread: Thread, index: number): string {
 }
 
 export function removeComment(
-	threads: unknown[],
+	threads: Thread[],
 	threadId: string,
 	commentId: string,
-): unknown[] {
-	const kept: unknown[] = [];
-	for (const thread of threads) {
-		if (!isJsonObject(thread) || thread.id !== threadId) {
-			kept.push(thread);
-			continue;
-		}
-		if (!Array.isArray(thread.comments))
-			throw new TypeError(`Thread ${threadId} has no list of comments`);
-		const threadComments: unknown[] = thread.comments;
-		const first = threadComments[0];
-		const takesThread =
-			threadComments.length > 0 &&
-			isJsonObject(first) &&
-			first.id === commentId;
-		if (takesThread && thread.highlight !== true) continue;
-		const copy: Record<string, unknown> = {};
-		for (const key of Object.keys(thread)) {
-			copy[key] = thread[key];
-		}
-		copy.comments = threadComments.filter(
-			(comment) => !isJsonObject(comment) || comment.id !== commentId,
-		);
-		if (takesThread) copy.comments = [];
-		kept.push(copy);
-	}
-	return kept;
+): Thread[] {
+	return threads.flatMap((thread) => {
+		if (thread.id !== threadId) return [thread];
+		// First comment takes the thread
+		if (thread.comments[0]?.id === commentId)
+			return thread.highlight === true ? [{ ...thread, comments: [] }] : [];
+		const kept = thread.comments.filter((comment) => comment.id !== commentId);
+		return [{ ...thread, comments: kept }];
+	});
+}
+
+function isComment(value: unknown): value is SavedComment {
+	return (
+		isJsonObject(value) &&
+		typeof value.id === "string" &&
+		typeof value.text === "string" &&
+		!Number.isNaN(Date.parse(String(value.created)))
+	);
+}
+
+function isThread(value: unknown): value is Thread {
+	if (!isJsonObject(value) || typeof value.id !== "string") return false;
+	if (!Array.isArray(value.comments) || !value.comments.every(isComment))
+		return false;
+	const empty = value.comments.length === 0;
+	if (value.field === null || value.field === undefined) return !empty;
+	return (
+		(value.field === "title" || value.field === "abstract") &&
+		typeof value.passage === "string" &&
+		value.passage !== "" &&
+		Number.isInteger(value.occurrence) &&
+		Number(value.occurrence) >= 1 &&
+		(!empty || value.highlight === true)
+	);
 }
 
 export function usableThreads(value: unknown): Thread[] {
-	if (!Array.isArray(value)) return [];
-	const threads: unknown[] = value;
-	const usable: Thread[] = [];
-	for (const thread of threads) {
-		if (!isJsonObject(thread) || typeof thread.id !== "string") continue;
-		if (!Array.isArray(thread.comments)) continue;
-		const empty = thread.comments.length === 0;
-		if (empty && thread.highlight !== true) continue;
-		const comments: unknown[] = thread.comments;
-		let commentsOk = true;
-		for (const comment of comments) {
-			if (
-				!isJsonObject(comment) ||
-				typeof comment.id !== "string" ||
-				typeof comment.text !== "string"
-			)
-				commentsOk = false;
-			else if (Number.isNaN(Date.parse(String(comment.created))))
-				commentsOk = false;
-		}
-		if (!commentsOk) continue;
-		const anchored = thread.field === "title" || thread.field === "abstract";
-		const whole = thread.field === null || thread.field === undefined;
-		if (!anchored && !whole) continue;
-		if (empty && !anchored) continue;
-		if (
-			anchored &&
-			(typeof thread.passage !== "string" || thread.passage === "")
-		)
-			continue;
-		const occurrence = thread.occurrence;
-		if (
-			anchored &&
-			!(
-				typeof occurrence === "number" &&
-				Number.isInteger(occurrence) &&
-				occurrence >= 1
-			)
-		)
-			continue;
-		// Narrowed by the checks above
-		usable.push(thread as Thread);
+	return Array.isArray(value) ? value.filter(isThread) : [];
+}
+
+export function commentsOf(saved: Record<string, unknown>): AllComments {
+	// Prototype-free, so __proto__ is safe
+	const all: AllComments = Object.create(null);
+	for (const [entryId, stored] of Object.entries(saved)) {
+		const threads = usableThreads(stored);
+		if (!Array.isArray(stored) || threads.length < stored.length)
+			console.warn(
+				`Comments on ${entryId} that can't be shown were skipped:`,
+				stored,
+			);
+		all[entryId] = threads;
 	}
-	return usable;
+	return all;
 }
 
 export function replyCountText(hidden: number): string {
@@ -177,41 +153,19 @@ export function findThread(
 	all: AllComments,
 	entryId: string,
 	threadId: string,
-): StoredThread | null {
-	for (const thread of threadList(all, entryId)) {
-		// Narrowed by the isArray check
-		if (
-			isJsonObject(thread) &&
-			thread.id === threadId &&
-			Array.isArray(thread.comments)
-		)
-			return thread as StoredThread;
-	}
-	return null;
+): Thread | null {
+	return all[entryId]?.find((thread) => thread.id === threadId) ?? null;
 }
 
-export function threadPlace(thread: Record<string, unknown>): ThreadPlace {
-	const place: ThreadPlace = {
-		id: String(thread.id),
-		field: null,
-		passage: null,
-		occurrence: null,
-	};
-	if (thread.field === "title" || thread.field === "abstract") {
-		place.field = thread.field;
-	}
-	if (typeof thread.passage === "string") {
-		place.passage = thread.passage;
-	}
-	if (typeof thread.occurrence === "number") {
-		place.occurrence = thread.occurrence;
-	}
-	return place;
+export function threadPlace(thread: Thread): ThreadPlace {
+	if (!thread.field)
+		return { id: thread.id, field: null, passage: null, occurrence: null };
+	const { id, field, passage, occurrence } = thread;
+	return { id, field, passage, occurrence };
 }
 
-export function threadList(all: AllComments, entryId: string): unknown[] {
-	if (Array.isArray(all[entryId])) return all[entryId];
-	return [];
+export function threadList(all: AllComments, entryId: string): Thread[] {
+	return all[entryId] ?? [];
 }
 
 // Local changes the site lacks
@@ -223,41 +177,38 @@ type Unstored = {
 };
 
 export function mergeThreads(
-	site: unknown[],
-	local: unknown[],
+	site: Thread[],
+	local: Thread[],
 	unstored: Unstored,
-): unknown[] {
-	const idOf = (value: unknown) =>
-		isJsonObject(value) ? String(value.id) : "";
-	const merged = site.flatMap((thread) => {
-		if (!isJsonObject(thread) || !Array.isArray(thread.comments))
-			return [thread];
-		if (unstored.droppingThread(idOf(thread))) return [];
-		const comments = thread.comments.filter(
-			(comment) => !unstored.deleting(idOf(comment)),
-		);
-		return [{ ...thread, comments: comments }];
-	});
+): Thread[] {
+	const merged = site
+		.filter((thread) => !unstored.droppingThread(thread.id))
+		.map((thread) => ({
+			...thread,
+			comments: thread.comments.filter(
+				(comment) => !unstored.deleting(comment.id),
+			),
+		}));
 	for (const thread of local) {
-		if (!isJsonObject(thread) || !Array.isArray(thread.comments)) continue;
 		const mine = thread.comments.filter((comment) =>
-			unstored.sending(idOf(comment)),
+			unstored.sending(comment.id),
 		);
-		const stored = merged.find((each) => idOf(each) === idOf(thread));
-		if (!isJsonObject(stored) || !Array.isArray(stored.comments)) {
-			if (mine.length > 0 || unstored.addingThread(idOf(thread)))
+		const stored = merged.find((each) => each.id === thread.id);
+		if (stored === undefined) {
+			if (mine.length > 0 || unstored.addingThread(thread.id))
 				merged.push({ ...thread, comments: mine });
 			continue;
 		}
 		for (const comment of mine) {
-			const at = stored.comments.findIndex(
-				(each) => idOf(each) === idOf(comment),
-			);
+			const at = stored.comments.findIndex((each) => each.id === comment.id);
 			if (at === -1) stored.comments.push(comment);
 			else stored.comments[at] = comment;
 		}
 	}
-	return merged;
+	// Deletes can empty a thread
+	return merged.filter(
+		(thread) => thread.comments.length > 0 || thread.highlight === true,
+	);
 }
 
 // Slides down near page end

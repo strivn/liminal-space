@@ -16,7 +16,8 @@ import {
 	readDigests,
 	writeChangedLines,
 } from "../../scripts/digests/digests-file.ts";
-import { digestText, removeTempFolders, tempFolder } from "./run-script.ts";
+import { digestText } from "../support/entries.ts";
+import { removeTempFolders, tempFolder } from "../support/run-script.ts";
 
 afterAll(removeTempFolders);
 

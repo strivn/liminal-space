@@ -21,11 +21,8 @@
 .heatmap__crown {
 	width: 11px;
 	height: 11px;
-	fill: none;
 	stroke: #faf7f5;
 	stroke-width: 2.5;
-	stroke-linecap: round;
-	stroke-linejoin: round;
 	filter: drop-shadow(0 0 0.75px #041534);
 	pointer-events: none;
 }
@@ -38,11 +35,7 @@
 .heatmap__week-crown svg {
 	width: 14px;
 	height: 14px;
-	fill: none;
 	stroke: var(--heat-all);
-	stroke-width: 2;
-	stroke-linecap: round;
-	stroke-linejoin: round;
 }
 button.heatmap__day {
 	cursor: pointer;

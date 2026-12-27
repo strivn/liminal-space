@@ -1,13 +1,8 @@
 // @vitest-environment jsdom
 import { describe, expect, test } from "vitest";
-import { status, svgIcon } from "../../site/page/dom.ts";
-import {
-	crownIcon,
-	iconSvg,
-	menuIcon,
-	refreshIcon,
-	withIcon,
-} from "../../site/page/icons.ts";
+import { withIcon } from "../../site/page/buttons.ts";
+import { status } from "../../site/page/dom.ts";
+import { iconSvg, svgIcon } from "../../site/page/icons.ts";
 
 const SVG = "http://www.w3.org/2000/svg";
 
@@ -43,14 +38,14 @@ describe("icons", () => {
 	});
 
 	test("the crown and the menu icon take the class they are given, and the crown has none without one", () => {
-		expect(crownIcon("phone-bar__crown").getAttribute("class")).toBe(
+		expect(iconSvg("crown", "phone-bar__crown").getAttribute("class")).toBe(
 			"phone-bar__crown",
 		);
-		expect(crownIcon().hasAttribute("class")).toBe(false);
-		expect(menuIcon("contents__icon").getAttribute("class")).toBe(
+		expect(iconSvg("crown").hasAttribute("class")).toBe(false);
+		expect(iconSvg("menu", "contents__icon").getAttribute("class")).toBe(
 			"contents__icon",
 		);
-		expect(refreshIcon().children.length).toBeGreaterThan(0);
+		expect(iconSvg("refresh-cw").children.length).toBeGreaterThan(0);
 		expect(iconSvg("copy").children.length).toBeGreaterThan(0);
 	});
 

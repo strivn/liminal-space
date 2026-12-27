@@ -488,12 +488,14 @@ test("security: An issue link to another site is left out of AAAI's archive", as
 	);
 });
 
-test("security: A 2 MB paper page with unclosed <meta tags gives no paper in under a second", async () => {
+test("security: A 2 MB paper page with unclosed <meta tags gives no paper, in time in step with its size", async () => {
 	const { pagePaper }: typeof Proceedings = await import(SCRIPT.href);
-	const html = `<html><head>${"<meta ".repeat(350_000)}`;
-	const started = performance.now();
-	assert.equal(pagePaper(html, "https://petsymposium.org/p.php"), null);
-	assert.ok(performance.now() - started < 1000, "read in under 1 second");
+	expectLinearReading("<meta ", 2_100_000, (unclosed) => {
+		assert.equal(
+			pagePaper(`<html><head>${unclosed}`, "https://petsymposium.org/p.php"),
+			null,
+		);
+	});
 });
 
 test("security: A paper page whose PDF link is not a web address gives the paper without a PDF", async () => {
@@ -532,20 +534,19 @@ test("security: A citation_pdf_url without a scheme that names another host is r
 	);
 });
 
-test("a proceedings page with a 200,000-character unclosed abstract block is read in under one second", async () => {
+test("a proceedings page with a 200,000-character unclosed abstract block is read in time in step with its size", async () => {
 	const { pagePaper }: typeof Proceedings = await import(SCRIPT.href);
 	const meta = '<meta name="citation_title" content="Fixture paper 1" />';
 	for (const opening of [
 		'<div class="card-body acl-abstract"><span>',
 		"<p><b>Abstract:</b><p>",
 	]) {
-		const html = meta + opening.repeat(Math.ceil(200_000 / opening.length));
-		const started = performance.now();
-		assert.equal(
-			pagePaper(html, "https://petsymposium.org/p.php")?.abstract,
-			"",
-		);
-		assert.ok(performance.now() - started < 1000, "read in under 1 second");
+		expectLinearReading(opening, 200_000, (unclosed) => {
+			assert.equal(
+				pagePaper(meta + unclosed, "https://petsymposium.org/p.php")?.abstract,
+				"",
+			);
+		});
 	}
 });
 

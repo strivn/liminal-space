@@ -25,5 +25,5 @@ export function expectLinearReading(
 	const atOnce = cpuMs(() => read(large));
 
 	// Quadratic reading costs 16 times
-	expect(atOnce).toBeLessThan(4 * inParts + 50);
+	expect(atOnce, unit).toBeLessThan(4 * inParts + 50);
 }

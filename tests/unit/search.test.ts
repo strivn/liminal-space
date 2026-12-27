@@ -13,7 +13,7 @@ import type * as TitleMatch from "../../scripts/scout/plan/title-match.ts";
 import type * as VenueLists from "../../scripts/scout/proceedings/venue-lists.ts";
 import type * as Search from "../../scripts/scout/search.ts";
 import { expectLinearReading } from "../support/growth.ts";
-import { allowLocal, closeServers, serve } from "./local-server.ts";
+import { allowLocal, closeServers, serve } from "../support/local-server.ts";
 
 const SCRIPT = new URL("../../scripts/scout/search.ts", import.meta.url);
 const ARXIV_SEARCH = new URL(

@@ -51,7 +51,6 @@ export type Tags = Record<string, Partial<Record<TagName, true>>>;
 
 export type HeatLevel = "no-digest" | "none" | "some" | "most" | "all";
 
-export type AllComments = Record<string, unknown>;
 export type SavedComment = {
 	id: string;
 	text: string;
@@ -75,7 +74,7 @@ export type Thread = {
 	answering?: boolean;
 	comments: SavedComment[];
 } & (PassageAnchor | WholeAnchor);
-export type StoredThread = Record<string, unknown> & { comments: unknown[] };
+export type AllComments = Record<string, Thread[]>;
 
 export type FeedbackMarks = Record<string, FeedbackMark>;
 

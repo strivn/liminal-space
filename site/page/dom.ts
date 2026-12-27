@@ -1,17 +1,27 @@
+import { iconSvg } from "./icons.ts";
+
+type Listener = (event: Event) => void;
+type Attribute = string | null | undefined | Listener;
+type Child = Node | string | null | undefined | false;
+
+// A function is a listener
 export function el<Tag extends keyof HTMLElementTagNameMap>(
 	tag: Tag,
-	attrs?: Record<string, string> | null,
-	...children: (Node | string | null | undefined)[]
+	attrs?: Record<string, Attribute> | null,
+	...children: Child[]
 ) {
 	const node = document.createElement(tag);
-	for (const [key, value] of Object.entries(attrs || {}))
-		node.setAttribute(key, value);
-	const kept: (Node | string)[] = [];
-	for (const child of children) {
-		if (child === null || child === undefined || child === "") continue;
-		kept.push(child);
+	for (const [key, value] of Object.entries(attrs ?? {})) {
+		if (typeof value === "function") node.addEventListener(key, value);
+		else if (typeof value === "string") node.setAttribute(key, value);
 	}
-	node.append(...kept);
+	for (const child of children) if (child) node.append(child);
+	return node;
+}
+
+export function byId(id: string): HTMLElement {
+	const node = document.getElementById(id);
+	if (node === null) throw new Error(`index.html has no #${id}`);
 	return node;
 }
 
@@ -30,44 +40,16 @@ export function targetElement(event: Event) {
 	return target;
 }
 
-const SVG_NS = "http://www.w3.org/2000/svg";
-const SVG_ELEMENT = /<(\w+)([^>]*)\/>/g;
-const SVG_ATTRIBUTE = /([\w-]+)="([^"]*)"/g;
-
-// Builds svg without HTML strings
-export function svgIcon(name: string, paths: string): SVGSVGElement {
-	const svg = document.createElementNS(SVG_NS, "svg");
-	svg.setAttribute("viewBox", "0 0 24 24");
-	svg.setAttribute("aria-hidden", "true");
-	svg.setAttribute("data-icon", name);
-	for (const shape of paths.matchAll(SVG_ELEMENT)) {
-		const node = document.createElementNS(SVG_NS, shape[1] || "path");
-		for (const attribute of (shape[2] || "").matchAll(SVG_ATTRIBUTE))
-			node.setAttribute(attribute[1] || "", attribute[2] || "");
-		svg.append(node);
-	}
-	return svg;
-}
-
 // Icon plus word, never colour
-const ICONS: Record<"warning" | "danger", { name: string; paths: string }> = {
-	warning: {
-		name: "triangle-alert",
-		paths:
-			'<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
-	},
-	danger: {
-		name: "circle-x",
-		paths:
-			'<circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/>',
-	},
-};
-export function status(kind: "warning" | "danger", text: string) {
-	const icon = ICONS[kind];
+export function status(
+	kind: "warning" | "danger",
+	text: string,
+	extraClass = "",
+) {
 	return el(
 		"p",
-		{ class: `status status--${kind}` },
-		svgIcon(icon.name, icon.paths),
+		{ class: `status status--${kind} ${extraClass}`.trimEnd() },
+		iconSvg(kind === "warning" ? "triangle-alert" : "circle-x"),
 		el("span", null, text),
 	);
 }

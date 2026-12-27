@@ -71,14 +71,12 @@ function measure(article: HTMLElement): PostBox {
 }
 
 export function pinReading(parts: PinParts, signal: AbortSignal): PinnedCopies {
-	const title = el("div", {
-		class: "pinned-title",
-		"aria-hidden": "true",
-		hidden: "",
-	});
-	title.inert = true;
 	const text = el("span", { class: "pinned-title__text" });
-	title.append(text);
+	const title = el(
+		"div",
+		{ class: "pinned-title", "aria-hidden": "true", hidden: "", inert: "" },
+		text,
+	);
 	const row = el("div", {
 		class: "pinned-row",
 		"aria-hidden": "true",

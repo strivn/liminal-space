@@ -54,23 +54,19 @@ async function loadRenderer(): Promise<Render> {
 
 function logNode(log: string, render: Render): HTMLElement {
 	if (render === null) return el("pre", { class: "scout-log__text" }, log);
-	const box = el("div", { class: "scout-log__text" });
-	box.append(render(log));
-	return box;
+	return el("div", { class: "scout-log__text" }, render(log));
 }
 
 function runNode(run: ScoutLog, newest: boolean, render: Render): HTMLElement {
 	const heading = [dayLabel(run.date), outcomeWord(run.log), `run ${run.id}`]
 		.filter((part) => part !== null)
 		.join(" · ");
-	const section = el(
+	return el(
 		"details",
-		{ class: "scout-log" },
+		{ class: "scout-log", open: newest ? "" : null },
 		el("summary", null, el("h3", { class: "scout-log__date" }, heading)),
 		logNode(run.log, render),
 	);
-	section.open = newest;
-	return section;
 }
 
 function body(runs: ScoutLog[] | null, render: Render): HTMLElement[] {

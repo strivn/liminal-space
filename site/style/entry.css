@@ -10,11 +10,6 @@
 	border-top: 1px solid var(--border);
 	overflow-wrap: break-word;
 }
-
-/* display outranks [hidden] */
-.entry[hidden] {
-	display: none;
-}
 .entry__kicker {
 	grid-area: kicker;
 }
@@ -24,9 +19,6 @@
 .entry__body {
 	grid-area: body;
 	min-width: 0;
-}
-section.day > h2 + .entry {
-	border-top: 0;
 }
 section.day > .entry:nth-child(1 of .entry:not([hidden])) {
 	border-top: 0;
@@ -71,14 +63,6 @@ details.day:nth-last-child(1 of details.day:not([hidden])) {
 	margin: 0;
 }
 .entry__subject {
-	appearance: none;
-	margin: 0;
-	padding: 0;
-	border: 0;
-	background: none;
-	color: inherit;
-	font: inherit;
-	cursor: pointer;
 	text-decoration: underline 1px solid var(--mark-muted);
 	text-underline-offset: 3px;
 }
@@ -88,11 +72,6 @@ details.day:nth-last-child(1 of details.day:not([hidden])) {
 .entry__subject[aria-pressed="true"] {
 	color: var(--text);
 	text-decoration: underline 2px solid var(--accent);
-}
-.entry__subject:focus-visible {
-	outline: none;
-	border-radius: 4px;
-	box-shadow: var(--focus-ring);
 }
 .small-caps {
 	font-variant-caps: small-caps;
@@ -147,11 +126,6 @@ details.day:nth-last-child(1 of details.day:not([hidden])) {
 
 .entry__kicker {
 	margin-bottom: 4px;
-	font-size: 12px;
-	line-height: 16px;
-	font-weight: 600;
-	letter-spacing: 2px;
-	text-transform: uppercase;
 	color: var(--text-secondary);
 }
 .entry__venue {
@@ -227,11 +201,6 @@ details.day:nth-last-child(1 of details.day:not([hidden])) {
 .entry__conference svg {
 	height: 0.9em;
 	width: 0.9em;
-	fill: none;
-	stroke: currentColor;
-	stroke-width: 2;
-	stroke-linecap: round;
-	stroke-linejoin: round;
 }
 
 .katex-display {
@@ -259,7 +228,6 @@ a:hover {
 	user-select: text;
 }
 
-.discuss,
 .highlight-float,
 .comment-float {
 	font: 500 14px / 20px var(--font-sans);
@@ -288,22 +256,9 @@ a:hover {
 .selection-float svg {
 	width: 16px;
 	height: 16px;
-	fill: none;
-	stroke: currentColor;
-	stroke-width: 2;
-	stroke-linecap: round;
-	stroke-linejoin: round;
 }
-.discuss:hover,
 .highlight-float:hover {
 	background: var(--surface);
-}
-.discuss {
-	color: var(--text);
-	text-decoration: none;
-}
-.discuss:hover {
-	color: var(--text);
 }
 .rail-button {
 	position: relative;
@@ -335,14 +290,15 @@ a:hover {
 	z-index: var(--z-raised);
 	width: 20px;
 	height: 20px;
-	fill: none;
-	stroke: currentColor;
-	stroke-width: 2;
-	stroke-linecap: round;
-	stroke-linejoin: round;
 }
 .rail-button:hover {
 	color: var(--text);
+}
+.discuss {
+	transition: background 0.15s var(--ease);
+}
+.discuss:hover {
+	background: var(--surface);
 }
 .rail-button:hover::before,
 .rail-button:focus-visible::before {

@@ -1,43 +1,27 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { notesOfThreads } from "../../site/page/search.ts";
+import { expect, test, vi } from "vitest";
+import { notesOfThreads } from "../../site/page/search/sentence.ts";
 import {
 	type FakeSite,
 	listedTitles,
 	monthFilesOnly,
 	newsEntry,
 	openPage,
+	ownerState,
 	paperEntry,
 	releasePage,
+	type SavedState,
+	settle,
 	shownTitles,
 	siteOf,
 	texts,
-} from "./page-site.ts";
+	usePage,
+} from "../support/page-site.ts";
 
-beforeEach(() => {
-	vi.useFakeTimers({ toFake: ["Date"] });
-	// Sunday noon in Jakarta
-	vi.setSystemTime(new Date("2026-09-27T05:00:00Z"));
-});
-
-afterEach(() => {
-	releasePage();
-	sessionStorage.clear();
-	vi.useRealTimers();
-	vi.unstubAllGlobals();
-	vi.restoreAllMocks();
-	history.replaceState(null, "", "/");
-	document.body.replaceChildren();
-});
+usePage();
 
 const TODAY = "2026-09-27";
 const THREE_DAYS_AGO = "2026-09-24";
-
-type Saved = {
-	read?: Record<string, unknown>;
-	tags?: Record<string, unknown>;
-	comments?: Record<string, unknown>;
-};
 
 const papers = (count: number, prefix = "2609") =>
 	Array.from({ length: count }, (_, i) =>
@@ -47,14 +31,8 @@ const papers = (count: number, prefix = "2609") =>
 		),
 	);
 
-async function owner(site: FakeSite, saved: Saved = {}) {
-	site.owner = {
-		read: saved.read ?? {},
-		tags: saved.tags ?? {},
-		comments: saved.comments ?? {},
-		feedback: {},
-		takeaways: {},
-	};
+async function owner(site: FakeSite, saved: SavedState = {}) {
+	site.owner = ownerState(saved);
 	await openPage(site, { owner: true });
 }
 
@@ -62,7 +40,6 @@ async function owner(site: FakeSite, saved: Saved = {}) {
 const monthSite = (lines: Parameters<typeof siteOf>[0]) =>
 	monthFilesOnly(siteOf(lines));
 
-const settle = () => new Promise((done) => setTimeout(done, 0));
 const blank = (name: string) => {
 	const found = document.querySelector<HTMLElement>(`[data-blank="${name}"]`);
 	if (found === null) throw new Error(`no blank ${name}`);
@@ -185,13 +162,10 @@ test("the read blank's counts follow a state read again when the page comes back
 	await owner(site);
 	blank("read").click();
 	expect(countOf("unread")).toBe("2");
-	site.owner = {
+	site.owner = ownerState({
 		read: { "arxiv:2609.00001": { depth: "abstract", date: TODAY } },
 		tags: { "arxiv:2609.00002": { toRead: true } },
-		comments: {},
-		feedback: {},
-		takeaways: {},
-	};
+	});
 	document.dispatchEvent(new Event("visibilitychange"));
 	await vi.waitFor(() => expect(countOf("unread")).toBe("1"));
 	expect([countOf("abstract read"), countOf("To read")]).toEqual(["1", "1"]);
@@ -327,6 +301,26 @@ test("the feed filter touches only entries whose visibility changes", async () =
 	expect(
 		[...touched].filter((one) => !flipped.has(one as Element)).map(named),
 	).toEqual([]);
+});
+
+test("a Contents group with nothing to show is hidden with its heading, and comes back when the sentence shows it again", async () => {
+	const report = {
+		id: "url:https://example.com/report",
+		type: "report",
+		title: "A report",
+		url: "https://example.com/report",
+	};
+	await owner(siteOf([{ date: TODAY, entries: [...papers(2), report] }]));
+	const shownGroups = () =>
+		[...document.querySelectorAll<HTMLElement>(".contents__group")]
+			.filter((heading) => !heading.hidden)
+			.map((heading) => heading.textContent);
+	expect(shownGroups()).toEqual(["Papers", "News"]);
+	pick("kind", "papers");
+	expect(shownGroups()).toEqual(["Papers"]);
+	expect(listedTitles()).toEqual(["P1", "P2"]);
+	pick("kind", "everything");
+	expect(shownGroups()).toEqual(["Papers", "News"]);
 });
 
 test("a sentence that shows nothing says so, and the note's Reset brings the Feed back", async () => {

@@ -1,25 +1,15 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { expect, test, vi } from "vitest";
 import {
 	openPage,
 	paperEntry,
 	releasePage,
 	siteOf,
 	texts,
-} from "./page-site.ts";
+	usePage,
+} from "../support/page-site.ts";
 
-beforeEach(() => {
-	vi.useFakeTimers({ toFake: ["Date"] });
-	vi.setSystemTime(new Date("2026-10-16T05:00:00Z"));
-});
-
-afterEach(() => {
-	releasePage();
-	vi.useRealTimers();
-	vi.unstubAllGlobals();
-	vi.restoreAllMocks();
-	document.body.replaceChildren();
-});
+usePage("2026-10-16T05:00:00Z");
 
 const topics = (name: string) => ({
 	openalex: { topics: [{ name: name, field: "Computer Science" }] },

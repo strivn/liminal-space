@@ -7,8 +7,13 @@ import {
 } from "jose";
 import type { Env } from "./env.ts";
 
-type AccessCheck =
-	{ ok: true } | { ok: false; status: 403 | 503; reason: string };
+type Denied = { ok: false; status: 403 | 503; reason: string };
+type AccessCheck = { ok: true } | Denied;
+type VerifiedToken = { ok: true; payload: JWTPayload } | Denied;
+
+function denied(reason: string, status: 403 | 503 = 403): Denied {
+	return { ok: false, status: status, reason: reason };
+}
 
 const DEFAULT_COOLDOWN_SECONDS = 60;
 
@@ -44,10 +49,6 @@ function failureReason(error: unknown) {
 	return "unknown error";
 }
 
-type VerifiedToken =
-	| { ok: true; payload: JWTPayload }
-	| { ok: false; status: 403 | 503; reason: string };
-
 async function verifyAccessToken(
 	request: Request,
 	env: Env,
@@ -55,11 +56,7 @@ async function verifyAccessToken(
 ): Promise<VerifiedToken> {
 	const token = request.headers.get("Cf-Access-Jwt-Assertion");
 	if (!token) {
-		return {
-			ok: false,
-			status: 403,
-			reason: "no Cf-Access-Jwt-Assertion header",
-		};
+		return denied("no Cf-Access-Jwt-Assertion header");
 	}
 	return verifyToken(token, env, audience);
 }
@@ -95,13 +92,12 @@ async function verifyToken(
 		return { ok: true, payload: verified.payload };
 	} catch (error) {
 		if (keysUnavailable) {
-			return {
-				ok: false,
-				status: 503,
-				reason: `Access's keys can't be fetched (${failureReason(error)})`,
-			};
+			return denied(
+				`Access's keys can't be fetched (${failureReason(error)})`,
+				503,
+			);
 		}
-		return { ok: false, status: 403, reason: failureReason(error) };
+		return denied(failureReason(error));
 	}
 }
 
@@ -110,11 +106,7 @@ export async function checkSyncToken(
 	env: Env,
 ): Promise<AccessCheck> {
 	if (!env.SYNC_AUD || !env.SYNC_CLIENT_ID) {
-		return {
-			ok: false,
-			status: 403,
-			reason: "SYNC_AUD or SYNC_CLIENT_ID is not set",
-		};
+		return denied("SYNC_AUD or SYNC_CLIENT_ID is not set");
 	}
 	const verified = await verifyAccessToken(request, env, env.SYNC_AUD);
 	if (!verified.ok) {
@@ -123,14 +115,10 @@ export async function checkSyncToken(
 	const payload = verified.payload;
 
 	if (payload.email !== undefined) {
-		return { ok: false, status: 403, reason: "a person's login token" };
+		return denied("a person's login token");
 	}
 	if (payload.common_name !== env.SYNC_CLIENT_ID) {
-		return {
-			ok: false,
-			status: 403,
-			reason: "common_name is not the sync client id",
-		};
+		return denied("common_name is not the sync client id");
 	}
 	return { ok: true };
 }
@@ -173,26 +161,21 @@ async function checkOwnerCookie(
 ): Promise<AccessCheck> {
 	const token = cookieValue(request, "CF_Authorization");
 	if (!token) {
-		return { ok: false, status: 403, reason: "no CF_Authorization cookie" };
+		return denied("no CF_Authorization cookie");
 	}
 	const verified = await verifyToken(token, env, env.OWNER_AUD);
 	if (!verified.ok) {
-		return {
-			ok: false,
-			status: verified.status,
-			reason: `CF_Authorization cookie: ${verified.reason}`,
-		};
+		return denied(
+			`CF_Authorization cookie: ${verified.reason}`,
+			verified.status,
+		);
 	}
 	const reason = notOwnerReason(verified.payload, env);
 	if (reason !== null) {
-		return {
-			ok: false,
-			status: 403,
-			reason: `CF_Authorization cookie: ${reason}`,
-		};
+		return denied(`CF_Authorization cookie: ${reason}`);
 	}
 	if (isConnectorToken(verified.payload, env)) {
-		return { ok: false, status: 403, reason: CONNECTOR_ON_OWNER_ROUTE };
+		return denied(CONNECTOR_ON_OWNER_ROUTE);
 	}
 	return { ok: true };
 }
@@ -208,11 +191,7 @@ export async function checkOwnerToken(
 	env: Env,
 ): Promise<AccessCheck> {
 	if (!env.OWNER_AUD || !env.OWNER_EMAIL) {
-		return {
-			ok: false,
-			status: 403,
-			reason: "OWNER_AUD or OWNER_EMAIL is not set",
-		};
+		return denied("OWNER_AUD or OWNER_EMAIL is not set");
 	}
 	const verified = await verifyAccessToken(request, env, env.OWNER_AUD);
 	if (!verified.ok) {
@@ -220,10 +199,10 @@ export async function checkOwnerToken(
 	}
 	const reason = notOwnerReason(verified.payload, env);
 	if (reason !== null) {
-		return { ok: false, status: 403, reason: reason };
+		return denied(reason);
 	}
 	if (isConnectorToken(verified.payload, env)) {
-		return { ok: false, status: 403, reason: CONNECTOR_ON_OWNER_ROUTE };
+		return denied(CONNECTOR_ON_OWNER_ROUTE);
 	}
 
 	return checkOwnerCookie(request, env);
@@ -234,11 +213,7 @@ export async function checkConnectorToken(
 	env: Env,
 ): Promise<AccessCheck> {
 	if (!env.MCP_AUD || !env.OWNER_EMAIL) {
-		return {
-			ok: false,
-			status: 503,
-			reason: "misconfigured: MCP_AUD or OWNER_EMAIL is not set",
-		};
+		return denied("misconfigured: MCP_AUD or OWNER_EMAIL is not set", 503);
 	}
 	const verified = await verifyAccessToken(request, env, env.MCP_AUD);
 	if (!verified.ok) {
@@ -246,7 +221,7 @@ export async function checkConnectorToken(
 	}
 	const reason = notOwnerReason(verified.payload, env);
 	if (reason !== null) {
-		return { ok: false, status: 403, reason: reason };
+		return denied(reason);
 	}
 	return { ok: true };
 }

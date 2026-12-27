@@ -34,7 +34,7 @@ The daily run, in the order `scout.yml` runs it:
 4. `score.ts` scores the pool.
 5. The owner's read marks and `feedback.json` are removed, then `scout.ts` runs the scout, which adds papers and items
    through `arxiv.ts`, `proceedings.ts`, `paper.ts`, `surprise.ts` and `digests.ts`, and enriches them with
-   `first-page.ts`, `figure.ts`, `describe.ts` and `fulltext.sh`. Steps 1-5 are the job `scout`, which holds no secret
+   `first-page.ts`, `figure.ts`, `describe.ts` and `fulltext.ts`. Steps 1-5 are the job `scout`, which holds no secret
    after the session. It packs `site/digests.js`, `site/study.jsonl`, their pulled copies, `.cache/` and
    `.scout-logs/` (regular files only) into one tar file, encrypts it for a key only `publish` holds, and uploads it as an
    artifact.
@@ -98,24 +98,26 @@ pnpm exec bddgen && pnpm exec playwright test --grep "<scenario name>"
     HTML), `proceedings/`, `openalex/` (`topics.ts` adds a paper's OpenAlex topics and keywords), `newsfeed/`, `news/`
     (Google News), `hugging-face/`, and `web/` (`describe.ts` copies a
     publisher's description, `paper.ts` appends a paper without an arXiv id once Crossref's record (with a DOI) or
-    its page (without) agrees with its metadata, `fulltext.sh` fetches an item's full text, checked by `fetch-guard.ts`).
+    its page (without) agrees with its metadata, `fulltext.ts` downloads an item with `curl`, after checking each
+    address, and turns it into text).
   - `digests/`: `digests.ts` answers questions about the digests file, adds items to it and checks every line.
-  - `deploy/`: building the site (`build-site.ts`), syncing with D1 (`sync.ts`) and the connector's add requests
-    (`add-requests.ts`).
+  - `deploy/`: building the site (`build-site.ts`), syncing with D1 (`sync.ts`, with one module per job in `sync/`)
+    and the connector's add requests (`add-requests.ts`).
   - `lib/`: what every group shares: the CLI exit and paths (`cli.ts`), one HTTP helper (`http.ts`) and its public
     address check (`public-address.ts`), the run date, the owner's feedback, HTML reading and `constants.json`.
   No program imports another program, `lib/` imports only `lib/` and `shared/`, only `scout/` imports from `scout/`,
   and only `cli.ts` in `lib/` calls `process.exit`; `tests/unit/layout.test.ts` checks all four. Outside `scripts/`,
   only tests import from it.
 - `shared/`: the files the scripts, the Worker and the page all import, which import nothing from `scripts/`,
-  `site/` or `worker/` (`tests/unit/layout.test.ts` checks it): `narrow.ts`, `entry-checks.ts` (what a digest line and
-  an entry may hold), `clean-text.ts` (turns a source's entities and markup into plain text as an entry is appended),
+  `site/` or `worker/` (`tests/unit/layout.test.ts` checks it): `narrow.ts`, `entry-checks.ts` (what an entry may
+  hold), `problems.ts` (collects failed checks as messages), `digest-lines.ts` (reads the lines of `site/digests.js`), `text.ts` (checks and helpers for URLs, text and
+  days), `clean-text.ts` (turns a source's entities and markup into plain text as an entry is appended),
   `openalex.ts` (a paper's OpenAlex topics and what a stored one may hold), `entry-groups.ts`,
   `entry-markdown.ts`, `arxiv-id.ts`, `local-address.ts`, `site-data-shape.ts`
   and the Worker request shapes and limits in `owner-protocol.ts`, `push-protocol.ts`, `log-protocol.ts`,
   `connector-protocol.ts` and `notify-protocol.ts`.
 - `site/`: the page. `index.html`, `app.ts`, which esbuild bundles with the modules in `site/page/` (the comment
-  board's pieces in `site/page/comments/`) into `app.js`, and the stylesheet: `styles.css` imports one file per part
+  board's pieces in `site/page/comments/`, the search's in `site/page/search/`) into `app.js`, and the stylesheet: `styles.css` imports one file per part
   of the page from `site/style/`, and the build bundles them into `style.css`, which is build output like `app.js`.
   `sw.ts` is the owner's service worker, built into `sw.js`. The same page serves the public copy and
   the owner's copy; it knows which from its address. `site/katex/` is vendored KaTeX for TeX in
@@ -132,8 +134,8 @@ pnpm exec bddgen && pnpm exec playwright test --grep "<scenario name>"
 - `worker/src/`: the Cloudflare Worker (`wrangler.jsonc`): sync, owner, connector (MCP) and log routes, Access
   checks, and the crons that dispatch GitHub workflows. `index.ts` holds the route table (`ROUTES`), which
   `routes.ts` dispatches through the path, method, token and same-site checks in that order; each route's handler
-  sits in its module (`owner/` for the owner's checks, writes, reads and handlers; `mcp-tools.ts` for the connector's
-  tools). `worker/migrations/` holds the D1 schema.
+  sits in its module (`owner/` for the owner's checks, writes, reads and handlers; `mcp/` for the connector's
+  messages and tools). `worker/migrations/` holds the D1 schema.
 - `tests/unit/` holds the Vitest tests, `tests/support/` the Worker harness some of them share, `tests/fixtures/`
   the stand-in pages and files. The page's DOM tests run under jsdom (`// @vitest-environment jsdom`); jsdom lays
   nothing out, so sizes, scrolling and text selection are left to the scenarios in Chrome.
@@ -145,8 +147,8 @@ pnpm exec bddgen && pnpm exec playwright test --grep "<scenario name>"
 
 Rules that hold across folders:
 
-- `site/digests.js` changes only through the scripts. Each line is `digest(<JSON>);` and is checked by
-  `shared/entry-checks.ts`; the Worker runs the same checks.
+- `site/digests.js` changes only through the scripts. Each line is `digest(<JSON>);`, read by
+  `shared/digest-lines.ts`, and its entries are checked by `shared/entry-checks.ts`; the Worker runs the same checks.
 - "Today" is the date in Asia/Jakarta, in the scripts (`scripts/lib/run-date.ts`) and on the page (`site/page/days.ts`).
 - A push never changes or removes a field a stored entry has: `worker/src/push.ts` adds a new entry, or adds the
   fields a stored entry of the same type lacks, if the result passes the checks and is at most 256 KB. The sync token
