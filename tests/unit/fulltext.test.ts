@@ -181,6 +181,7 @@ test.each([
 	["doi:10.1145/3442188.3445922", "/doi/10.1145/3442188.3445922"],
 	["SITE/news/ferry.html?page=2", "/news/ferry.html?page=2"],
 	["SITE/news/[1-5].html", "/news/[1-5].html"],
+	["SITE/news/$(id)`id`;id", "/news/$(id)`id`;id"],
 	["url:SITE/news/ferry.html", "/news/ferry.html"],
 ])(
 	"%s is fetched once, from %s, with the shared user agent",
@@ -543,6 +544,35 @@ esac`,
 		"--connect-to ::8.8.8.8:80 -- http://8.8.8.8/first",
 		"--connect-to ::[2606:4700:4700::1111]:443 -- https://[2606:4700:4700::1111]/second",
 	]);
+});
+
+test("limit: curl stops a download at the time limit", async () => {
+	const bin = tempFolder("liminal-fulltext-unit-bin-");
+	writeProgram(
+		bin,
+		"curl",
+		`case " $* " in
+*" -m ${CONSTANTS.curlTimeoutSeconds} "*) printf '000\\n\\n\\ntimed out' >&2; exit 28 ;;
+esac
+printf '200\\ntext/html\\n\\n' >&2`,
+	);
+	const site = await standIn();
+	const url = `${site.url}/news/slow.html`;
+	expectFailure(
+		await run(site.url, url, { env: { PATH: `${bin}:${process.env.PATH}` } }),
+		`could not fetch ${url}: timed out`,
+	);
+});
+
+test("security: a .curlrc file in the home folder is ignored", async () => {
+	const site = await standIn();
+	const home = tempFolder("liminal-fulltext-unit-home-");
+	writeFileSync(join(home, ".curlrc"), `url = "${site.url}/injected"\n`);
+	const ran = await run(site.url, `${site.url}/news/ferry.html`, {
+		env: { HOME: home, CURL_HOME: home },
+	});
+	expect(textOf(ran)).toContain(FERRY);
+	expect(site.paths).toEqual(["/news/ferry.html"]);
 });
 
 test("limit: a download that passes 100 MB without declaring its size is stopped", async () => {
