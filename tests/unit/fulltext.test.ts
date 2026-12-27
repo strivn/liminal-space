@@ -6,6 +6,7 @@ import {
 	readFileSync,
 	realpathSync,
 	rmSync,
+	symlinkSync,
 	writeFileSync,
 } from "node:fs";
 import net from "node:net";
@@ -20,7 +21,7 @@ import {
 	tempFolder,
 } from "../support/run-script.ts";
 
-const SCRIPT = scriptPath("scout/web/fulltext.sh");
+const SCRIPT = scriptPath("scout/web/fulltext.ts");
 const REFUSING_PROXY = "http://127.0.0.1:9";
 const HTML = "text/html; charset=utf-8";
 
@@ -123,8 +124,8 @@ async function run(url: string, item: string, options: RunOptions = {}) {
 		stderr: string;
 	}>((done) => {
 		execFile(
-			SCRIPT,
-			[item, outDir],
+			process.execPath,
+			[SCRIPT, item, outDir],
 			{ cwd: cwd, env: env, timeout: 60_000 },
 			(error, stdout, stderr) =>
 				done({ code: error?.code ?? 0, stdout: stdout, stderr: stderr }),
@@ -146,7 +147,7 @@ type Ran = Awaited<ReturnType<typeof run>>;
 
 // Fails naming the reason only
 function expectFailure(ran: Ran, reason: string) {
-	expect(ran.stderr).toBe(`fulltext.sh: ${reason}\n`);
+	expect(ran.stderr).toBe(`fulltext.ts: ${reason}\n`);
 	expect(ran.code).toBe(1);
 	expect(ran.stdout).toBe("");
 	expect(ran.left).toEqual([]);
@@ -199,6 +200,9 @@ writeFileSync(join(SAVED, "secret.html"), "<p>Secret saved page</p>");
 
 test.each([
 	"2507.114",
+	"x2507.11473",
+	"2507.11473x",
+	"2507.11473\n",
 	"arxiv:hello",
 	"ftp://example.com/a.pdf",
 	"url:example.com/news/ferry.html",
@@ -481,17 +485,88 @@ test("security: an output folder outside the temporary folders is refused before
 	}
 });
 
+test("security: a link in TMPDIR that leads out of it is refused, naming where it leads", async () => {
+	const site = await standIn();
+	const tmp = tempFolder("liminal-fulltext-unit-link-");
+	const target = join(import.meta.dirname, "not-a-temporary-folder");
+	symlinkSync(import.meta.dirname, join(tmp, "link"));
+	const ran = await run(site.url, "2507.11473", {
+		outDir: join(tmp, "link", "not-a-temporary-folder"),
+		env: { TMPDIR: tmp },
+	});
+	expect(ran.code).toBe(1);
+	expect(ran.stderr).toContain(
+		`it resolves to ${realpathSync(import.meta.dirname)}`,
+	);
+	expect(existsSync(target)).toBe(false);
+	expect(site.paths).toEqual([]);
+});
+
+test("security: a folder whose name only starts with TMPDIR's is refused", async () => {
+	const site = await standIn();
+	const dir = `${import.meta.dirname}-beside`;
+	try {
+		const ran = await run(site.url, "2507.11473", {
+			outDir: dir,
+			env: { TMPDIR: import.meta.dirname },
+		});
+		expect(ran.code).toBe(1);
+		expect(ran.stderr).toMatch(/is not inside TMPDIR or /);
+		expect(site.paths).toEqual([]);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+function writeProgram(folder: string, name: string, body: string) {
+	writeFileSync(join(folder, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+}
+
+test("security: curl connects to the checked address, on the first request and after a redirect", async () => {
+	const bin = tempFolder("liminal-fulltext-unit-bin-");
+	const log = join(bin, "log");
+	writeProgram(
+		bin,
+		"curl",
+		`echo "$@" | grep -o -e '--connect-to.*' >> '${log}'
+case "$*" in
+*first*) printf '302\\n\\nhttps://[2606:4700:4700::1111]/second\\n' >&2 ;;
+*) printf '200\\ntext/html\\n\\n' >&2; echo '<p>${FERRY}</p>' ;;
+esac`,
+	);
+	const site = await standIn();
+	const ran = await run(site.url, "http://8.8.8.8/first", {
+		env: { PATH: `${bin}:${process.env.PATH}` },
+	});
+	expect(textOf(ran)).toContain(FERRY);
+	expect(readFileSync(log, "utf8").trim().split("\n")).toEqual([
+		"--connect-to ::8.8.8.8:80 -- http://8.8.8.8/first",
+		"--connect-to ::[2606:4700:4700::1111]:443 -- https://[2606:4700:4700::1111]/second",
+	]);
+});
+
+test("limit: a download that passes 100 MB without declaring its size is stopped", async () => {
+	const url = await serve((_incoming, out) => {
+		const part = Buffer.alloc(1024 * 1024);
+		const send = () => {
+			while (out.write(part));
+			out.once("drain", send);
+		};
+		send();
+	});
+	expectFailure(
+		await run(url, `${url}/endless`),
+		`could not fetch ${url}/endless: larger than 100 MB`,
+	);
+});
+
 test("a converter that runs past its time limit is stopped", async () => {
 	const bin = tempFolder("liminal-fulltext-unit-bin-");
 	// Marks this test's sleeps
 	const mark = `${process.pid}${Date.now() % 100_000}`;
-	const naps = { pdftotext: `30.1${mark}`, w3m: `30.2${mark}` };
-	for (const [name, body] of [
-		["pdftotext", `exec sleep ${naps.pdftotext}`],
-		["w3m", `exec sleep ${naps.w3m}`],
-		["uname", "echo Linux"],
-	] as const) {
-		writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+	const pageConverter = process.platform === "darwin" ? "textutil" : "w3m";
+	for (const name of ["pdftotext", pageConverter]) {
+		writeProgram(bin, name, `exec sleep 30.1${mark}`);
 	}
 	const site = await standIn();
 	const env = {
@@ -501,16 +576,16 @@ test("a converter that runs past its time limit is stopped", async () => {
 	const started = Date.now();
 	for (const [item, converter] of [
 		["2507.11473", "pdftotext"],
-		[`${site.url}/news/ferry.html`, "w3m"],
+		[`${site.url}/news/ferry.html`, pageConverter],
 	] as const) {
 		const ran = await run(site.url, item, { env: env });
 		expect(ran.code, ran.stderr).toBe(1);
 		expect(ran.stderr).toContain(
-			`fulltext.sh: ${converter} ran more than 1 seconds`,
+			`fulltext.ts: ${converter} ran more than 1 seconds`,
 		);
 		expect(ran.stdout).toBe("");
 		expect(filesUnder(ran.outDir)).toEqual([]);
-		const running = spawnSync("pgrep", ["-f", `sleep ${naps[converter]}`]);
+		const running = spawnSync("pgrep", ["-f", `sleep 30.1${mark}`]);
 		expect(running.status, String(running.stdout)).toBe(1);
 	}
 	expect(Date.now() - started, "ended long before 30 s").toBeLessThan(15_000);
