@@ -174,10 +174,16 @@ async function download(url: string) {
 }
 
 function charsetOf(contentType: string, page: Buffer): string {
-	const named =
-		/charset="?([a-z0-9._:-]+)/i.exec(contentType) ??
+	let named = /charset="?([a-z0-9._:-]+)/i.exec(contentType);
+	if (named === null) {
 		// latin1 keeps ASCII tags readable
-		/<meta[^<>]*charset=["']?([a-z0-9._:-]+)/i.exec(page.toString("latin1"));
+		for (const [tag] of page.toString("latin1").matchAll(/<meta[^>]*/gi)) {
+			named = /^.*charset=["']?([a-z0-9._:-]+)/is.exec(tag);
+			if (named !== null) {
+				break;
+			}
+		}
+	}
 	return named?.[1]?.toLowerCase() ?? "UTF-8";
 }
 

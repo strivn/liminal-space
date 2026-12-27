@@ -433,6 +433,16 @@ test.each<[string, Answer, string]>([
 		CAFE,
 	],
 	[
+		"windows-1252 named by a <meta> with a < in an attribute",
+		windows1252("text/html", '<meta name="a<b" charset="windows-1252">'),
+		CAFE,
+	],
+	[
+		"a page of more than 3,000 characters that says Just a moment...",
+		page(`<p>Just a moment... ${"word ".repeat(600)}</p>`),
+		"Just a moment...",
+	],
+	[
 		"windows-1252 named by the header, over the page's own <meta charset>",
 		windows1252("text/html; charset=windows-1252", '<meta charset="utf-8">'),
 		CAFE,
@@ -458,6 +468,16 @@ test("a PDF is kept beside its text, a page leaves only its text, and a long nam
 	textOf(article);
 	const name = url.replace(/[^\w.-]/g, "_").slice(0, 80);
 	expect(article.left).toEqual([`${name}.txt`]);
+});
+
+test("a PDF known only by its content type is read and kept as a PDF", async () => {
+	const site = await standIn(() => ({
+		type: "application/pdf",
+		body: Buffer.concat([Buffer.from("\n"), twoPagePdf("a late start")]),
+	}));
+	const ran = await run(site.url, "doi:10.1/late");
+	expect(textOf(ran)).toContain("Page one of a late start");
+	expect(ran.left).toEqual(["doi_10.1_late.pdf", "doi_10.1_late.txt"]);
 });
 
 test('an output folder named "-out" is taken as a folder', async () => {
