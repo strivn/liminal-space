@@ -227,16 +227,18 @@ test("a redirect to another origin sends on only the user agent and accept heade
 });
 
 test("a redirect whose address holds raw Chinese characters is followed to that address", async () => {
+	const asked: string[] = [];
 	const site = await serve((incoming, out) => {
+		asked.push(decodeURI(String(incoming.url)));
 		if (incoming.url === "/moved") {
 			const location = Buffer.from("/文章").toString("latin1");
 			out.writeHead(302, { location: location }).end();
 			return;
 		}
-		out.end(decodeURI(String(incoming.url)));
+		out.end("the page");
 	});
-	const answer = await request(`${site}/moved`);
-	expect("problem" in answer ? answer.problem : answer.text()).toBe("/文章");
+	expect(answerOf(await request(`${site}/moved`)).text()).toBe("the page");
+	expect(asked).toEqual(["/moved", "/文章"]);
 });
 
 test("5 redirects are followed and a sixth is a failure", async () => {
