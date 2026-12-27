@@ -34,7 +34,7 @@ The daily run, in the order `scout.yml` runs it:
 4. `score.ts` scores the pool.
 5. The owner's read marks and `feedback.json` are removed, then `scout.ts` runs the scout, which adds papers and items
    through `arxiv.ts`, `proceedings.ts`, `paper.ts`, `surprise.ts` and `digests.ts`, and enriches them with
-   `first-page.ts`, `figure.ts`, `describe.ts` and `fulltext.sh`. Steps 1-5 are the job `scout`, which holds no secret
+   `first-page.ts`, `figure.ts`, `describe.ts` and `fulltext.ts`. Steps 1-5 are the job `scout`, which holds no secret
    after the session. It packs `site/digests.js`, `site/study.jsonl`, their pulled copies, `.cache/` and
    `.scout-logs/` (regular files only) into one tar file, encrypts it for a key only `publish` holds, and uploads it as an
    artifact.
@@ -98,7 +98,8 @@ pnpm exec bddgen && pnpm exec playwright test --grep "<scenario name>"
     HTML), `proceedings/`, `openalex/` (`topics.ts` adds a paper's OpenAlex topics and keywords), `newsfeed/`, `news/`
     (Google News), `hugging-face/`, and `web/` (`describe.ts` copies a
     publisher's description, `paper.ts` appends a paper without an arXiv id once Crossref's record (with a DOI) or
-    its page (without) agrees with its metadata, `fulltext.sh` fetches an item's full text, checked by `fetch-guard.ts`).
+    its page (without) agrees with its metadata, `fulltext.ts` downloads an item with `curl`, after checking each
+    address, and turns it into text).
   - `digests/`: `digests.ts` answers questions about the digests file, adds items to it and checks every line.
   - `deploy/`: building the site (`build-site.ts`), syncing with D1 (`sync.ts`, with one module per job in `sync/`)
     and the connector's add requests (`add-requests.ts`).

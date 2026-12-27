@@ -189,7 +189,7 @@ test("security: Reading feedback.json is denied in the LIMINAL_CACHE folder, and
 
 const ASSIGNMENTS = [
 	"NODE_OPTIONS=--require=/tmp/x.js node scripts/digests/digests.ts status site/digests.js",
-	"LIMINAL_ALLOW_LOCAL=127.0.0.1:80 scripts/scout/web/fulltext.sh http://127.0.0.1/ /tmp/out",
+	"LIMINAL_ALLOW_LOCAL=127.0.0.1:80 node scripts/scout/web/fulltext.ts http://127.0.0.1/ /tmp/out",
 	"ARXIV_API=https://example.com node scripts/scout/arxiv/arxiv.ts --append site/digests.js 2507.11473",
 	"TZ=UTC date +%F",
 	"A=1 B=2 node scripts/digests/digests.ts status site/digests.js",
@@ -261,11 +261,11 @@ const INERT = [
 	"TZ=Asia/Jakarta date +%F",
 	"node scripts/scout/web/describe.ts site/digests.js --summary 'https://example.com/a' 'x=1 holds'",
 	"node scripts/scout/arxiv/first-page.ts 2507.11473 x=1",
-	"scripts/scout/web/fulltext.sh 'https://example.com/x?y=1' /tmp/liminal-scout-abc",
+	"node scripts/scout/web/fulltext.ts 'https://example.com/x?y=1' /tmp/liminal-scout-abc",
 	"node scripts/scout/web/describe.ts site/digests.js 'https://example.com/a?b=1&c=2'",
 	"node scripts/scout/web/describe.ts site/digests.js --summary 'https://example.com/a' 'A sentence (with brackets); a $5 figure.'",
 	"node scripts/scout/web/describe.ts site/digests.js --summary 'https://example.com/a' 'The brain'\\''s map of time.'",
-	"scripts/scout/web/fulltext.sh 'https://example.com/x?y=1&z=2' /tmp/liminal-scout-abc",
+	"node scripts/scout/web/fulltext.ts 'https://example.com/x?y=1&z=2' /tmp/liminal-scout-abc",
 	'node scripts/scout/web/describe.ts site/digests.js "https://example.com/a?b=1&c=2"',
 	'node scripts/scout/arxiv/arxiv.ts --append site/digests.js --venue "FAccT 2026" --venue-source https://example.com/list 2507.11473',
 	"node scripts/scout/arxiv/arxiv.ts --append site/digests.js -- 2507.11473",

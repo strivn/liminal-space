@@ -20,7 +20,7 @@
 			"Bash(node scripts/scout/search.ts site/digests.js --author *)",
 			"Bash(node scripts/scout/surprise.ts site/digests.js)",
 			"Bash(node scripts/scout/surprise.ts site/digests.js --date *)",
-			"Bash(scripts/scout/web/fulltext.sh *)",
+			"Bash(node scripts/scout/web/fulltext.ts *)",
 			"Bash(TZ=Asia/Jakarta date +%F)",
 			"WebFetch",
 			"WebSearch"
