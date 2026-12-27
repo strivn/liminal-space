@@ -1,11 +1,14 @@
 import { execFile, spawnSync } from "node:child_process";
 import {
+	chmodSync,
 	existsSync,
+	mkdirSync,
 	mkdtempSync,
 	readdirSync,
 	readFileSync,
 	realpathSync,
 	rmSync,
+	statSync,
 	symlinkSync,
 	writeFileSync,
 } from "node:fs";
@@ -136,7 +139,9 @@ async function run(url: string, item: string, options: RunOptions = {}) {
 		...ended,
 		outDir: written,
 		left: [
-			...(existsSync(written) ? filesUnder(written) : []),
+			...(statSync(written, { throwIfNoEntry: false })?.isDirectory()
+				? filesUnder(written)
+				: []),
 			...filesUnder(tmp),
 			...filesUnder(cwd).filter((file) => !inCwd.includes(file)),
 		],
@@ -551,6 +556,46 @@ test("security: a folder whose name only starts with TMPDIR's is refused", async
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
+});
+
+test.each<[string, (folder: string, name: string) => void]>([
+	["the output folder is a file", (folder) => writeFileSync(folder, "")],
+	[
+		"the output folder is a link that leads nowhere",
+		(folder) => symlinkSync(`${folder}-missing`, folder),
+	],
+	[
+		"the output folder is read-only",
+		(folder) => {
+			mkdirSync(folder);
+			chmodSync(folder, 0o555);
+		},
+	],
+	[
+		"the text file's path is a folder",
+		(folder, name) => mkdirSync(join(folder, name), { recursive: true }),
+	],
+])("%s: one line says the file could not be written", async (_what, make) => {
+	const site = await standIn();
+	const url = `${site.url}/news/ferry.html`;
+	const name = `${url.replace(/[^\w.-]/g, "_")}.txt`;
+	const folder = join(tempFolder("liminal-fulltext-unit-blocked-"), "out");
+	make(folder, name);
+	const ran = await run(site.url, url, { outDir: folder });
+	expect(ran.stderr).toMatch(/^fulltext\.ts: could not write .+\n$/);
+	expect(ran.code).toBe(1);
+	expect(ran.stdout).toBe("");
+});
+
+test("security: a link at the PDF's path is replaced, and the file it leads to keeps its content", async () => {
+	const site = await standIn();
+	const outDir = tempFolder("liminal-fulltext-unit-out-");
+	const target = join(tempFolder("liminal-fulltext-unit-target-"), "kept");
+	writeFileSync(target, "kept");
+	symlinkSync(target, join(outDir, "2507.11473.pdf"));
+	textOf(await run(site.url, "2507.11473", { outDir: outDir }));
+	expect(readFileSync(target, "utf8")).toBe("kept");
+	expect(filesUnder(outDir)).toContain("2507.11473.pdf");
 });
 
 function writeProgram(folder: string, name: string, body: string) {

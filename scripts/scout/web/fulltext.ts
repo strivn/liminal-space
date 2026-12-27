@@ -1,6 +1,6 @@
 // Full text of an item
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync } from "node:fs";
 import { isIP } from "node:net";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { percentEncodeBytes } from "../../../shared/text.ts";
@@ -8,6 +8,7 @@ import { type Fail, failer } from "../../lib/cli.ts";
 import CONSTANTS from "../../lib/constants.json" with { type: "json" };
 import { failureReason } from "../../lib/fetch-problem.ts";
 import { publicAddress } from "../../lib/public-address.ts";
+import { writeWhole } from "../../lib/write-whole.ts";
 
 const MAX_REDIRECTS = 5;
 const MAX_DOWNLOAD_MB = 100;
@@ -242,6 +243,15 @@ function isChallengePage(text: string): boolean {
 	);
 }
 
+function save(path: string, content: Buffer) {
+	try {
+		mkdirSync(dirname(path), { recursive: true });
+		writeWhole(path, content);
+	} catch (error) {
+		fail(`could not write ${path}: ${failureReason(error)}`);
+	}
+}
+
 async function main(item: string | undefined, folder: string) {
 	if (item === undefined) {
 		fail("usage: node scripts/scout/web/fulltext.ts <item> [output-dir]");
@@ -270,8 +280,7 @@ async function main(item: string | undefined, folder: string) {
 			`the PDF for ${item}`,
 			`could not read the PDF for ${item}`,
 		);
-		mkdirSync(outDir, { recursive: true });
-		writeFileSync(join(outDir, `${name}.pdf`), bytes);
+		save(join(outDir, `${name}.pdf`), bytes);
 	} else {
 		text = pageText(bytes, charsetOf(contentType, bytes));
 		if (isChallengePage(text.toString("utf8"))) {
@@ -279,9 +288,8 @@ async function main(item: string | undefined, folder: string) {
 				`${url} answered with a page that asks for JavaScript or cookies, not the article`,
 			);
 		}
-		mkdirSync(outDir, { recursive: true });
 	}
-	writeFileSync(txt, text);
+	save(txt, text);
 	console.log(txt);
 }
 
