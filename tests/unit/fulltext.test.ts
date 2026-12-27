@@ -366,6 +366,20 @@ test("a DOI that redirects to an http address gives the text of the PDF it lands
 	expect(site.paths).toEqual(["/doi/10.1234/moved", "/papers/landing.pdf"]);
 });
 
+test.each([
+	["Latin-1 bytes in its path", "/news/caf\xe9", "/news/caf%e9"],
+	["GBK bytes in its query", "/news/a?t=\xc4\xe3", "/news/a?t=%c4%e3"],
+])(
+	"a redirect to a full address with %s is followed to those bytes",
+	async (_what, target, asked) => {
+		const site: Awaited<ReturnType<typeof standIn>> = await standIn((path) =>
+			path === "/moved" ? movedTo(`${site.url}${target}`) : page(FERRY),
+		);
+		expect(textOf(await run(site.url, `${site.url}/moved`))).toContain(FERRY);
+		expect(site.paths).toEqual(["/moved", asked]);
+	},
+);
+
 test("arXiv answering with a web page instead of a PDF is reported, and no file is left", async () => {
 	const site = await standIn(() => page("<h1>Rate exceeded</h1>"));
 	expectFailure(
@@ -561,6 +575,28 @@ printf '200\\ntext/html\\n\\n' >&2`,
 	expectFailure(
 		await run(site.url, url, { env: { PATH: `${bin}:${process.env.PATH}` } }),
 		`could not fetch ${url}: timed out`,
+	);
+});
+
+test("a machine without curl is reported in one line", async () => {
+	const bin = tempFolder("liminal-fulltext-unit-bin-");
+	symlinkSync("/usr/bin/getconf", join(bin, "getconf"));
+	const site = await standIn();
+	const url = `${site.url}/news/a.html`;
+	expectFailure(
+		await run(site.url, url, { env: { PATH: bin } }),
+		`could not fetch ${url}: spawnSync curl ENOENT`,
+	);
+});
+
+test("curl's own error text keeps its characters outside ASCII", async () => {
+	const bin = tempFolder("liminal-fulltext-unit-bin-");
+	writeProgram(bin, "curl", "printf '000\\n\\n\\nno host 例子' >&2; exit 6");
+	const site = await standIn();
+	const url = `${site.url}/news/a.html`;
+	expectFailure(
+		await run(site.url, url, { env: { PATH: `${bin}:${process.env.PATH}` } }),
+		`could not fetch ${url}: no host 例子`,
 	);
 });
 

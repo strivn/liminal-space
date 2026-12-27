@@ -1,5 +1,6 @@
 import { isIP } from "node:net";
 import { Agent } from "undici";
+import { percentEncodeBytes } from "../../shared/text.ts";
 import CONSTANTS from "./constants.json" with { type: "json" };
 import { fetchProblem } from "./fetch-problem.ts";
 import { FetchRefused, publicAddress } from "./public-address.ts";
@@ -60,12 +61,7 @@ function redirectTarget(response: Response, from: string): string | null {
 	if (response.status < 300 || response.status >= 400 || location === null) {
 		return null;
 	}
-	// Header bytes above ASCII, percent-encoded
-	const ascii = location.replace(
-		/[\x80-\xff]/g,
-		(byte) => `%${byte.charCodeAt(0).toString(16)}`,
-	);
-	return new URL(ascii, from).href;
+	return new URL(percentEncodeBytes(location), from).href;
 }
 
 export function sourceLimit(venue: string): number {

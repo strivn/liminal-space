@@ -3,6 +3,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { isIP } from "node:net";
 import { basename, dirname, join, resolve, sep } from "node:path";
+import { percentEncodeBytes } from "../../../shared/text.ts";
 import { type Fail, failer } from "../../lib/cli.ts";
 import CONSTANTS from "../../lib/constants.json" with { type: "json" };
 import { failureReason } from "../../lib/fetch-problem.ts";
@@ -115,8 +116,9 @@ function curl(url: string, pin: string[]) {
 		],
 		{ maxBuffer: MAX_BYTES },
 	);
-	const [status, contentType = "", location = "", problem] = String(
-		ran.stderr,
+	// A redirect may hold raw bytes
+	const [status, contentType = "", location = "", problem = ""] = String(
+		ran.stderr?.toString("latin1"),
 	).split("\n");
 	const tooLarge =
 		ran.status === CURL_TOO_LARGE ||
@@ -127,12 +129,15 @@ function curl(url: string, pin: string[]) {
 	if (tooLarge) {
 		error = `larger than ${MAX_DOWNLOAD_MB} MB`;
 	} else if (ran.status !== 0) {
-		error = problem || ran.error?.message || `curl exit code ${ran.status}`;
+		error =
+			Buffer.from(problem, "latin1").toString() ||
+			ran.error?.message ||
+			`curl exit code ${ran.status}`;
 	}
 	return {
 		status: Number(status),
 		contentType: contentType,
-		location: location,
+		location: percentEncodeBytes(location),
 		bytes: ran.stdout,
 		error: error,
 	};

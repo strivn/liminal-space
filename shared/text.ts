@@ -70,6 +70,14 @@ export function isHttpsUrl(value: unknown): value is string {
 	return isHttpUrl(value) && value.startsWith("https:");
 }
 
+// One character per byte
+export function percentEncodeBytes(latin1: string): string {
+	return latin1.replace(
+		/[\x80-\xff]/g,
+		(byte) => `%${byte.charCodeAt(0).toString(16)}`,
+	);
+}
+
 export function linkLabel(item: unknown, place: string): string {
 	if (!isJsonObject(item)) {
 		return place;
