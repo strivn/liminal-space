@@ -1,3 +1,4 @@
+import { isJsonObject } from "../../../shared/narrow.ts";
 import { cutAtWord } from "../../../shared/text.ts";
 import { attribute, tagsNamed } from "../../lib/html.ts";
 import { type Item, markupToText, ReadProblem } from "./item.ts";
@@ -98,6 +99,67 @@ export function pageItems(
 	});
 	if (items.length === 0) {
 		throw new ReadProblem("answered with a page that links to no dated post");
+	}
+	return items;
+}
+
+// Posts in a script's JSON
+function postList(html: string, id: string): unknown[] {
+	const open = tagsNamed(html, ["script"]).find(
+		(tag) => !tag.closing && attribute(tag.text, "id") === id,
+	);
+	if (open === undefined) {
+		return [];
+	}
+	try {
+		const posts: unknown = JSON.parse(
+			html.slice(open.end, html.indexOf("</script", open.end)),
+		);
+		return Array.isArray(posts) ? posts : [];
+	} catch {
+		return [];
+	}
+}
+
+export function listedItems(
+	html: string,
+	pageUrl: string,
+	links: string,
+	listId: string,
+): Item[] {
+	const pattern = new RegExp(links);
+	const items: Item[] = [];
+	for (const post of postList(html, listId)) {
+		if (
+			!isJsonObject(post) ||
+			typeof post.href !== "string" ||
+			typeof post.title !== "string" ||
+			typeof post.date !== "string"
+		) {
+			continue;
+		}
+		const url = URL.parse(post.href, pageUrl);
+		const at = new Date(post.date);
+		const title = cutAtWord(markupToText(post.title), TITLE_MAX);
+		if (
+			url === null ||
+			!pattern.test(url.href) ||
+			Number.isNaN(at.getTime()) ||
+			title === ""
+		) {
+			continue;
+		}
+		items.push({
+			title: title,
+			url: url.href,
+			at: at,
+			authors: [],
+			description: "",
+			categories: [],
+		});
+	}
+	if (items.length === 0) {
+		throw new ReadProblem("answered with a page that lists no dated post");
 	}
 	return items;
 }

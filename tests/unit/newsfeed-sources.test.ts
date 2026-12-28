@@ -6,7 +6,7 @@ import { promisify } from "node:util";
 import { afterAll, describe, expect, test } from "vitest";
 import { feedItems } from "../../scripts/scout/newsfeed/feed.ts";
 import { releaseItems } from "../../scripts/scout/newsfeed/openrouter.ts";
-import { pageItems } from "../../scripts/scout/newsfeed/page.ts";
+import { listedItems, pageItems } from "../../scripts/scout/newsfeed/page.ts";
 import { closeServers, serve } from "../support/local-server.ts";
 
 const FIXTURES = new URL("../fixtures/newsfeed/", import.meta.url);
@@ -166,31 +166,22 @@ describe("lab blog pages without a feed", () => {
 		});
 	});
 
-	test("Goodfire's research page gives each dated post with its title, date and link, and leaves out the undated featured post", () => {
-		const items = pageItems(
+	test("Goodfire's research page gives each research post in its post list with its title, date and link, and leaves out its announcements", () => {
+		const items = listedItems(
 			saved("goodfire-research.html"),
 			"https://www.goodfire.com/research",
 			"^https://www\\.goodfire\\.com/research/[^/]+$",
+			"gf-posts",
 		);
-		expect(items).toHaveLength(47);
+		expect(items).toHaveLength(40);
 		expect(items[0]).toMatchObject({
-			title: "Discovering Neuron Communities in Language Models",
-			url: "https://www.goodfire.com/research/neuron-communities",
-			at: new Date("2026-11-17"),
+			title: "Neuron-Based Attention Might Just Work",
+			url: "https://www.goodfire.com/research/neuron-based-attention-might-just-work",
+			at: new Date("2026-12-23"),
 		});
-		// Featured post kept once
-		const featured = items.filter((item) =>
-			item.url.endsWith("/research/neurons-as-an-interpretable-basis"),
+		expect(items.map((item) => item.title)).not.toContain(
+			"We raised $200M to solve interpretability",
 		);
-		expect(featured).toEqual([
-			expect.objectContaining({
-				title: "Neurons as an Interpretable Basis",
-				at: new Date("2026-11-10"),
-			}),
-		]);
-		expect(
-			items.some((item) => item.title.includes("Read our latest research")),
-		).toBe(false);
 	});
 });
 
