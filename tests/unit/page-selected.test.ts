@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { expect, test, vi } from "vitest";
-import { feedViewOf, openingView } from "../../site/page/selected.ts";
+import { openingView } from "../../site/page/selected.ts";
 import {
 	listedTitles as contentsTitles,
 	type FakeSite,
@@ -737,7 +737,7 @@ test("A link to a news item opens News on that item, and a link to a paper opens
 	expect(shownTitles()).toEqual(["P1"]);
 });
 
-test("Papers holds papers and reports; News holds news items and articles", async () => {
+test("Papers holds only papers; News holds reports, news items and articles", async () => {
 	const site = siteOf([
 		{
 			date: TODAY,
@@ -750,13 +750,13 @@ test("Papers holds papers and reports; News holds news items and articles", asyn
 		},
 	]);
 	await openPage(site, { hash: "#papers" });
-	expect(shownTitles()).toEqual(["P1", "A report"]);
-	expect(contentsTitles()).toEqual(["P1", "A report"]);
+	expect(shownTitles()).toEqual(["P1"]);
+	expect(contentsTitles()).toEqual(["P1"]);
 
 	location.hash = "#news";
 	await settle();
-	expect(shownTitles()).toEqual(["A news item", "An article"]);
-	expect(contentsTitles()).toEqual(["A news item", "An article"]);
+	expect(shownTitles()).toEqual(["A report", "A news item", "An article"]);
+	expect(contentsTitles()).toEqual(["A report", "A news item", "An article"]);
 });
 
 test("Papers, News and Logs show the same papers heatmap and 7-day bar, each feed view has its own Contents, and a day picked on Logs opens in Papers", async () => {
@@ -805,14 +805,21 @@ test("Papers, News and Logs show the same papers heatmap and 7-day bar, each fee
 	).toBe(false);
 });
 
-test("A lab's report, article or news item is in News; another site's report is in Papers", () => {
-	const lab = "url:https://www.anthropic.com/news/risk-report-updates";
-	expect(feedViewOf({ id: lab, type: "report" })).toBe("news");
-	expect(feedViewOf({ id: lab, type: "article" })).toBe("news");
-	expect(feedViewOf({ id: "url:https://epoch.ai/a", type: "report" })).toBe(
-		"papers",
-	);
-	expect(feedViewOf({ id: "arxiv:2501.00001", type: "paper" })).toBe("papers");
+test("A link to a report opens News on that report, whoever published it", async () => {
+	const labReport = newsEntry("l", "A lab's report", {
+		type: "report",
+		url: "https://www.anthropic.com/news/risk-report-updates",
+	});
+	const site = siteOf([
+		{
+			date: TODAY,
+			entries: [paperEntry("2609.00001", "P1"), reportEntry, labReport],
+		},
+	]);
+	await openPage(site, { hash: `#${reportEntry.id}` });
+	expect(shownTitles()).toContain("A report");
+	expect(shownTitles()).toContain("A lab's report");
+	expect(shownTitles()).not.toContain("P1");
 });
 
 const feedHeld = () => {

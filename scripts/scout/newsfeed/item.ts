@@ -13,6 +13,7 @@ export type Source = {
 	url: string;
 	// Page sources only
 	links?: string;
+	list?: string;
 	// OpenRouter sources only
 	providers?: string[];
 	view?: "frontpage" | "offFrontpage";

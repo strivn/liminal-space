@@ -123,7 +123,7 @@ pnpm exec bddgen && pnpm exec playwright test --grep "<scenario name>"
   the owner's copy; it knows which from its address. `site/katex/` is vendored KaTeX for TeX in
   titles and abstracts. On a mouse, `site/page/study.ts` opens a tooltip for the word under the pointer in a Chinese
   entry's title or description, from the words file the index names; it changes none of the entry's text. The page has the views Selected (the papers the owner
-  selected, by main OpenAlex topic, each with its public note), Papers (the days' papers and the reports from outside the labs), News (the days' news items, articles and lab reports) and, on the owner's copy
+  selected, by main OpenAlex topic, each with its public note), Papers (the days' papers), News (the days' news items, articles and reports) and, on the owner's copy
   only, Logs (the scout's runs, read when Logs first shows). `site/page/selected.ts` names them and says which opens
   first (the public page on Selected, the owner's on Papers, `#feed` and `#papers` Papers, `#news` News, `#selected` either, `#logs` on the owner's;
   a link to an entry opens the view holding it); Papers and News draw the same days, filtered by kind;

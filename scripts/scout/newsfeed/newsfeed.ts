@@ -21,7 +21,7 @@ import {
 } from "./item.ts";
 import { lesswrongItems } from "./lesswrong.ts";
 import { releaseItems } from "./openrouter.ts";
-import { pageItems } from "./page.ts";
+import { listedItems, pageItems } from "./page.ts";
 
 const fail: Fail = failer("newsfeed.ts");
 
@@ -74,6 +74,14 @@ function sourceProblem(entry: unknown): string | null {
 	}
 	if (entry.kind !== "page" && entry.links !== undefined) {
 		return "links must be a regular expression, on a page source";
+	}
+	if (
+		entry.list !== undefined &&
+		(entry.kind !== "page" ||
+			typeof entry.list !== "string" ||
+			entry.list === "")
+	) {
+		return "list must be the id of a script element, on a page source";
 	}
 	if (!ADDED_TYPES.includes(entry.type)) {
 		return "type must be news, article or report";
@@ -181,13 +189,15 @@ async function readSource(source: Source, now: number): Promise<Item[]> {
 				source.url,
 			);
 			break;
-		case "page":
-			items = pageItems(
-				await download(source.url, source.timeoutMs),
-				source.url,
-				source.links || "",
-			);
+		case "page": {
+			const html = await download(source.url, source.timeoutMs);
+			const links = source.links || "";
+			items =
+				source.list === undefined
+					? pageItems(html, source.url, links)
+					: listedItems(html, source.url, links, source.list);
 			break;
+		}
 		case "openrouter":
 			items = releaseItems(
 				await download(source.url, source.timeoutMs),
