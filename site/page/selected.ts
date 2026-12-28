@@ -1,5 +1,3 @@
-import { entryGroup } from "../../shared/entry-groups.ts";
-
 export type FeedView = "papers" | "news";
 export type View = FeedView | "selected" | "logs";
 export const VIEW_NAMES: Record<View, string> = {
@@ -33,14 +31,8 @@ export function isFeedView(view: View): view is FeedView {
 	return view === "papers" || view === "news";
 }
 
-// Papers: papers, reports not from labs
-export function feedViewOf(entry: { id: string; type: string }): FeedView {
-	if (entry.type === "paper") return "papers";
-	const url = entry.id.startsWith("url:") ? entry.id.slice(4) : "";
-	if (entryGroup({ type: entry.type, url: url }) === "From the labs") {
-		return "news";
-	}
-	return entry.type === "report" ? "papers" : "news";
+export function feedViewOf(entry: { type: string }): FeedView {
+	return entry.type === "paper" ? "papers" : "news";
 }
 
 // A hash other than a view's names an entry
