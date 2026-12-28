@@ -147,14 +147,6 @@
 			"icon": "https://epoch.ai/favicon.svg"
 		},
 		{
-			"name": "GeekPark",
-			"kind": "feed",
-			"type": "news",
-			"url": "https://www.geekpark.net/rss",
-			"max": 2,
-			"timeoutMs": 120000
-		},
-		{
 			"name": "Thinking Machines",
 			"kind": "page",
 			"type": "article",

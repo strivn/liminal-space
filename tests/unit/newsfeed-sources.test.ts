@@ -1,24 +1,11 @@
-import { execFile } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { promisify } from "node:util";
-import { afterAll, describe, expect, test } from "vitest";
+import { readFileSync } from "node:fs";
+import { describe, expect, test } from "vitest";
 import { feedItems } from "../../scripts/scout/newsfeed/feed.ts";
 import { releaseItems } from "../../scripts/scout/newsfeed/openrouter.ts";
 import { listedItems, pageItems } from "../../scripts/scout/newsfeed/page.ts";
-import { closeServers, serve } from "../support/local-server.ts";
 
 const FIXTURES = new URL("../fixtures/newsfeed/", import.meta.url);
-const SCRIPT = new URL(
-	"../../scripts/scout/newsfeed/newsfeed.ts",
-	import.meta.url,
-);
-const run = promisify(execFile);
-
 const saved = (name: string) => readFileSync(new URL(name, FIXTURES), "utf8");
-
-afterAll(closeServers);
 
 describe("lab and research feeds", () => {
 	test("Sakana AI's Atom feed gives its posts as news entries", () => {
@@ -99,55 +86,6 @@ describe("lab and research feeds", () => {
 			description:
 				"Our Inference Performance Index and chip sales data show agentic inference capacity grew nearly twice as much as 8-bit compute.",
 		});
-	});
-});
-
-describe("Chinese tech news", () => {
-	test("GeekPark's RSS feed gives at most 2 stories a day, with their Chinese titles as published", async () => {
-		const xml = saved("geekpark-feed.xml");
-		const published = feedItems(xml, "https://www.geekpark.net/rss").map(
-			(item) => item.title,
-		);
-		expect(published).toHaveLength(4);
-		expect(published[0]).toBe("「北美大豆包」谷歌，终于杀回 AI 牌桌中央");
-		// All dated an hour ago
-		const recent = new Date(Date.now() - 3600 * 1000).toUTCString();
-		const today = xml.replace(
-			/<pubDate>[^<]*<\/pubDate>/g,
-			`<pubDate>${recent}</pubDate>`,
-		);
-		const base = await serve((_incoming, out) => {
-			out.writeHead(200);
-			out.end(today);
-		});
-		const dir = mkdtempSync(join(tmpdir(), "liminal-unit-geekpark-"));
-		try {
-			const feedsFile = join(dir, "feeds.json");
-			const itemsFile = join(dir, "items.json");
-			const source = {
-				name: "GeekPark",
-				kind: "feed",
-				type: "news",
-				url: `${base}/rss`,
-				max: 2,
-			};
-			writeFileSync(feedsFile, JSON.stringify({ sources: [source] }));
-			await run(process.execPath, [
-				SCRIPT.pathname,
-				feedsFile,
-				join(dir, "digests.js"),
-				itemsFile,
-			]);
-			const items: { title: string }[] = JSON.parse(
-				readFileSync(itemsFile, "utf8"),
-			);
-			expect(items).toHaveLength(2);
-			for (const item of items) {
-				expect(published).toContain(item.title);
-			}
-		} finally {
-			rmSync(dir, { recursive: true, force: true });
-		}
 	});
 });
 
