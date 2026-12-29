@@ -759,6 +759,72 @@ test("Papers holds only papers; News holds reports, news items and articles", as
 	expect(contentsTitles()).toEqual(["A report", "A news item", "An article"]);
 });
 
+const newsLines = () =>
+	[...document.querySelectorAll<HTMLAnchorElement>("main .day-news")].filter(
+		(line) => line.closest("[hidden], details:not([open])") === null,
+	);
+
+test("In Papers, a day's papers end with a line that counts the day's news, and News has no such line", async () => {
+	const site = siteOf([
+		{
+			date: TODAY,
+			entries: [newsItem, paperEntry("2609.00001", "P1"), articleEntry],
+		},
+	]);
+	await openPage(site, { hash: "#papers" });
+	expect(newsLines().map((line) => line.firstChild?.textContent)).toEqual([
+		"2 news items this day",
+	]);
+	expect(newsLines()[0]).toBe(
+		document.querySelector("main section.day")?.lastElementChild,
+	);
+
+	location.hash = "#news";
+	await settle();
+	expect(newsLines()).toEqual([]);
+
+	location.hash = "#papers";
+	await settle();
+	expect(newsLines()).toHaveLength(1);
+});
+
+test("A day without news has no news line", async () => {
+	const site = siteOf([
+		{ date: TODAY, entries: [paperEntry("2609.00001", "P1")] },
+	]);
+	await openPage(site, { hash: "#papers" });
+	expect(newsLines()).toEqual([]);
+});
+
+test("The news line of a day in an earlier month opens News on that day's first news item", async () => {
+	const site = siteOf([
+		{ date: TODAY, entries: [paperEntry("2609.00001", "P1"), newsItem] },
+		...BETWEEN,
+		{
+			date: "2026-08-20",
+			entries: [
+				paperEntry("2608.00001", "Older paper"),
+				newsEntry("old", "Older news"),
+			],
+		},
+	]);
+	await openPage(site, { hash: "#arxiv:2608.00001" });
+	await vi.waitFor(() => expect(shownTitles()).toContain("Older paper"));
+	const line = newsLines().at(-1);
+	expect(line?.firstChild?.textContent).toBe("1 news item this day");
+	expect(line?.hash).toBe("#news:old");
+	location.hash = line?.hash ?? "";
+	await settle();
+	expect(shownTitles()).toContain("Older news");
+	expect(shownTitles()).not.toContain("Older paper");
+	releasePage();
+
+	// The day is drawn in News
+	await openPage(site, { hash: "#news:old" });
+	await vi.waitFor(() => expect(shownTitles()).toContain("Older news"));
+	expect(newsLines()).toEqual([]);
+});
+
 test("Papers, News and Logs show the same papers heatmap and 7-day bar, each feed view has its own Contents, and a day picked on Logs opens in Papers", async () => {
 	const site = siteOf([
 		{

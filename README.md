@@ -7,7 +7,7 @@
 
 Liminal space is a personal research feed. Every morning an AI agent, the scout, searches arXiv, this year's conference acceptance lists and the news for a short list of topics, and adds what it picks to a web page. The owner reads the page in a browser or on a phone, marks it up, and asks Claude about any entry. Claude then reads the paper's full text and discusses it.
 
-The page has the views Selected, Papers and News. Selected holds the papers the owner selected, grouped by their main OpenAlex topic, each with the owner's note. Papers holds the days' papers, and News holds the days' news items, articles and reports. The public page opens on Selected and the owner's copy on Papers. The owner's copy also has Logs, the scout's runs.
+The page has the views Selected, Papers and News. Selected holds the papers the owner selected, grouped by their main OpenAlex topic, each with the owner's note. Papers holds the days' papers, each day ending with a link to its news, and News holds the days' news items, articles and reports. The public page opens on Selected and the owner's copy on Papers. The owner's copy also has Logs, the scout's runs.
 
 A day's digest holds:
 
