@@ -25,6 +25,7 @@ import {
 	searchEntriesOf,
 	siteFile,
 } from "./data.ts";
+import { dayNewsLine } from "./day-news.ts";
 import { dayLabel, headerDay, jakartaToday, mergeDays } from "./days.ts";
 import {
 	announce,
@@ -581,16 +582,24 @@ function render(
 	}
 	const publicMarks = new Set(marked.papers.map((paper) => paper.entry.id));
 	const adHocIds = new Set<string>();
-	const dayEntries = (day: Day, typesetting: Typesetting) =>
-		contentsGroups(day.entries)
-			.flatMap((group) => group.entries)
-			.map((entry) => {
-				if (entry.ad_hoc === true) adHocIds.add(entry.id);
-				const article = renderEntry(entry, controls, typesetting);
-				showSubjects(article, searching?.subjects() ?? []);
-				if (owner === null && publicMarks.has(entry.id)) markKicker(article);
-				return article;
-			});
+	const dayEntries = (day: Day, typesetting: Typesetting) => {
+		const entries = contentsGroups(day.entries).flatMap(
+			(group) => group.entries,
+		);
+		const drawn: HTMLElement[] = entries.map((entry) => {
+			if (entry.ad_hoc === true) adHocIds.add(entry.id);
+			const article = renderEntry(entry, controls, typesetting);
+			showSubjects(article, searching?.subjects() ?? []);
+			if (owner === null && publicMarks.has(entry.id)) markKicker(article);
+			return article;
+		});
+		const newsLine = dayNewsLine(entries);
+		if (newsLine !== null) {
+			newsLine.hidden = feedViewNow === "news";
+			drawn.push(newsLine);
+		}
+		return drawn;
+	};
 	const {
 		drawDays,
 		fillMonth,
@@ -722,6 +731,8 @@ function render(
 		if (view === "selected") selected.draw();
 		else if (isFeedView(view)) {
 			feedViewNow = view;
+			for (const line of main.querySelectorAll<HTMLElement>(".day-news"))
+				line.hidden = view === "news";
 			searching?.search.rescope();
 			redraw();
 			countShownDays();
