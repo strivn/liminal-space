@@ -9,6 +9,7 @@ import { closeServers, serve } from "../support/local-server.ts";
 import {
 	removeTempFolders,
 	runScript,
+	runScriptProcess,
 	scriptPath,
 	tempFolder,
 } from "../support/run-script.ts";
@@ -107,11 +108,12 @@ async function run(
 	base: string,
 	args: string[] = [],
 	env: Record<string, string> = {},
+	start: typeof runScript = runScript,
 ) {
 	const file = join(tempFolder("liminal-unit-openalex-"), "digests.js");
 	const before = `${days.map((day) => digestText(day.date, day.entries)).join("\n")}\n`;
 	writeFileSync(file, before);
-	const ran = await runScript(SCRIPT, [file, ...args], {
+	const ran = await start(SCRIPT, [file, ...args], {
 		LIMINAL_TODAY: TODAY,
 		OPENALEX_API: base,
 		OPENALEX_PAUSE_MS: "0",
@@ -205,6 +207,9 @@ test("A matched paper gets OpenAlex's topics, with their field and score, and it
 	const ran = await run(
 		today(ATTENTION_PAPER, MONITORABILITY_PAPER),
 		stand.base,
+		[],
+		{},
+		runScriptProcess,
 	);
 	expect(ran.code).toBe(0);
 	expect(ran.entries[0]?.[0]?.openalex).toEqual({

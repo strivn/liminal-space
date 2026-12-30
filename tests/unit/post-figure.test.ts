@@ -9,6 +9,7 @@ import { closeServers, serve, serveUnlisted } from "../support/local-server.ts";
 import {
 	removeTempFolders,
 	runScript,
+	runScriptProcess,
 	scriptPath,
 	tempFolder,
 } from "../support/run-script.ts";
@@ -172,7 +173,9 @@ test("A post that is not from a listed lab is refused without being fetched", as
 	const { base, seen } = await standIn(postPage(ARTICLE));
 	const url = "https://blog.redwoodresearch.org/p/a-post";
 	const file = digestsWith(post({ id: `url:${url}`, url: url }));
-	const ran = await runScript(SCRIPT, [file, url], { LAB_PAGE_BASE: base });
+	const ran = await runScriptProcess(SCRIPT, [file, url], {
+		LAB_PAGE_BASE: base,
+	});
 	assert.equal(ran.code, 1);
 	assert.match(ran.stderr, /not from a listed lab/);
 	assert.equal(seen.requests, 0);
