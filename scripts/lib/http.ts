@@ -1,5 +1,5 @@
 import { isIP } from "node:net";
-import { Agent } from "undici";
+import type { Agent } from "undici";
 import { percentEncodeBytes } from "../../shared/text.ts";
 import CONSTANTS from "./constants.json" with { type: "json" };
 import { fetchProblem } from "./fetch-problem.ts";
@@ -40,7 +40,9 @@ type HttpOptions = {
 	redirect?: "follow" | "manual";
 };
 
-function pinnedTo(address: string): Agent {
+async function pinnedTo(address: string): Promise<Agent> {
+	// Loading undici is slow
+	const { Agent } = await import("undici");
 	const family = isIP(address);
 	return new Agent({
 		maxHeaderSize: MAX_HEADER_BYTES,
@@ -167,7 +169,7 @@ export async function request(
 			const checked = await publicAddress(address);
 			const hop: RequestInit = { ...init };
 			if (checked !== null) {
-				const agent = pinnedTo(checked.address);
+				const agent = await pinnedTo(checked.address);
 				agents.push(agent);
 				// Node's fetch takes undici's dispatcher
 				Object.assign(hop, { dispatcher: agent });
