@@ -8,6 +8,7 @@ import { closeServers, serve } from "../support/local-server.ts";
 import {
 	removeTempFolders,
 	runScript,
+	runScriptProcess,
 	scriptPath,
 	tempFolder,
 } from "../support/run-script.ts";
@@ -475,7 +476,7 @@ test("A --date after today, and missing arguments, stop before any request", asy
 	const late = await runSurprise(stand, null, ["--date", "2026-10-13"]);
 	assert.notEqual(late.code, 0);
 	assert.match(late.stderr, /--date is after today/);
-	const usage = await runScript(SURPRISE, [], { LIMINAL_TODAY: TODAY });
+	const usage = await runScriptProcess(SURPRISE, [], { LIMINAL_TODAY: TODAY });
 	assert.notEqual(usage.code, 0);
 	assert.match(usage.stderr, /usage: node scripts\/scout\/surprise\.ts/);
 	assert.deepEqual(stand.seen, []);

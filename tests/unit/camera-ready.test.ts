@@ -14,6 +14,7 @@ import { closeServers, serve } from "../support/local-server.ts";
 import {
 	removeTempFolders,
 	runScript,
+	runScriptProcess,
 	scriptPath,
 	tempFolder,
 } from "../support/run-script.ts";
@@ -101,7 +102,11 @@ async function fill(
 	lines: unknown[][],
 	answers: Record<string, { status: number; body: string }>,
 	args: string[] = [],
-	options: { extraProceedings?: string; dates?: string[] } = {},
+	options: {
+		extraProceedings?: string;
+		dates?: string[];
+		start?: typeof runScript;
+	} = {},
 ) {
 	const folder = tempFolder("camera-ready-");
 	const interests = join(folder, "interests.md");
@@ -120,7 +125,7 @@ ${options.extraProceedings ?? ""}`,
 		`${lines.map((entries, i) => digestText(dates[i] ?? TODAY, entries)).join("\n")}\n`,
 	);
 	const stand = await proceedingsStandIn(answers);
-	const ran = await runScript(SCRIPT, [file, ...args], {
+	const ran = await (options.start ?? runScript)(SCRIPT, [file, ...args], {
 		INTERESTS_FILE: interests,
 		PROCEEDINGS_BASE: stand.base,
 		LIMINAL_TODAY: TODAY,
@@ -541,6 +546,8 @@ test("A paper of another conference or year is not matched, and a conference wit
 			],
 		],
 		ICML_FILE,
+		[],
+		{ start: runScriptProcess },
 	);
 	expect(ran.code).toBe(0);
 	expect(ran.stderr).toContain(

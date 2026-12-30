@@ -1,4 +1,3 @@
-import { execFile } from "node:child_process";
 import {
 	chmodSync,
 	existsSync,
@@ -13,7 +12,6 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { promisify } from "node:util";
 import {
 	afterAll,
 	afterEach,
@@ -25,9 +23,13 @@ import {
 import { isArxivId } from "../../shared/arxiv-id.ts";
 import { FIELD_CAPS } from "../../shared/entry-checks.ts";
 import { allowLocal, closeServers, serve } from "../support/local-server.ts";
+import {
+	type Ran,
+	runScript,
+	runScriptProcess,
+} from "../support/run-script.ts";
 
 const SCRIPT = new URL("../../scripts/scout/arxiv/arxiv.ts", import.meta.url);
-const run = promisify(execFile);
 const TODAY = "2026-10-20";
 const WORK = mkdtempSync(join(tmpdir(), "liminal-unit-arxiv-script-"));
 let folder = "";
@@ -179,31 +181,29 @@ async function closedAddress() {
 	return `http://127.0.0.1:${address.port}`;
 }
 
-type Result = { code: number; stdout: string; stderr: string };
+function arxivEnv(addresses: { api: string; oai: string }) {
+	return {
+		ARXIV_API: addresses.api,
+		ARXIV_OAI: addresses.oai,
+		ARXIV_PAUSE_MS: "1",
+		LIMINAL_TODAY: TODAY,
+		TMPDIR: WORK,
+	};
+}
 
-async function arxiv(
+function arxiv(
+	args: string[],
+	addresses: { api: string; oai: string },
+): Promise<Ran> {
+	return runScript(SCRIPT.pathname, args, arxivEnv(addresses));
+}
+
+function arxivInFolder(
 	args: string[],
 	addresses: { api: string; oai: string },
 	script: string = SCRIPT.pathname,
-): Promise<Result> {
-	try {
-		const done = await run(process.execPath, [script, ...args], {
-			cwd: folder,
-			env: {
-				...process.env,
-				ARXIV_API: addresses.api,
-				ARXIV_OAI: addresses.oai,
-				ARXIV_PAUSE_MS: "1",
-				LIMINAL_TODAY: TODAY,
-				TMPDIR: WORK,
-			},
-			timeout: 60_000,
-		});
-		return { code: 0, stdout: done.stdout, stderr: done.stderr };
-	} catch (error) {
-		const failed = error as { code: number; stdout: string; stderr: string };
-		return { code: failed.code, stdout: failed.stdout, stderr: failed.stderr };
-	}
+): Promise<Ran> {
+	return runScriptProcess(script, args, arxivEnv(addresses), folder);
 }
 
 const OLD_LINE =
@@ -560,7 +560,7 @@ describe("when arXiv's API fails", () => {
 			oai: () => ({ status: 503, body: "" }),
 		});
 		const file = digestsFile();
-		const result = await arxiv(
+		const result = await arxivInFolder(
 			["--append", file, "2507.11473", "1706.03762"],
 			stand,
 		);
@@ -708,7 +708,7 @@ describe("a command line the program refuses", () => {
 				) {
 					args.push("2507.11473");
 				}
-				return { said: said, result: await arxiv(args, stand) };
+				return { said: said, result: await arxivInFolder(args, stand) };
 			}),
 		);
 		results.forEach(({ said, result }, k) => {
@@ -726,7 +726,7 @@ describe("a command line the program refuses", () => {
 		const stand = await standIn();
 		const link = join(folder, "arxiv-link.ts");
 		symlinkSync(SCRIPT.pathname, link);
-		const result = await arxiv(["2507.11473"], stand, link);
+		const result = await arxivInFolder(["2507.11473"], stand, link);
 		expect(idsOf(lineOf(result.stdout.trimEnd()))).toEqual([
 			"arxiv:2507.11473",
 		]);

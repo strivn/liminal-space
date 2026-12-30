@@ -9,6 +9,7 @@ import { closeServers, serve } from "../support/local-server.ts";
 import {
 	removeTempFolders,
 	runScript,
+	runScriptProcess,
 	scriptPath,
 	tempFolder,
 } from "../support/run-script.ts";
@@ -291,7 +292,7 @@ test("privacy: Lines the run does not change keep their bytes, and a line that d
 
 test("Missing arguments print the usage line, and a digests file that does not exist is reported", async () => {
 	const run = setup([]);
-	const usage = await runScript(FIGURE, [run.file]);
+	const usage = await runScriptProcess(FIGURE, [run.file]);
 	assert.notEqual(usage.code, 0);
 	assert.match(usage.stderr, /usage: node scripts\/scout\/arxiv\/figure\.ts/);
 	const missing = await runScript(FIGURE, [

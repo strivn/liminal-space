@@ -1,10 +1,8 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
 import { afterEach, test } from "vitest";
 import {
 	digestFiles,
@@ -21,11 +19,11 @@ import {
 	newsStory,
 } from "../support/entries.ts";
 import { closeServers, serve } from "../support/local-server.ts";
+import { runScript, runScriptProcess } from "../support/run-script.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const SCRIPT = path.join(ROOT, "scripts", "deploy", "build-site.ts");
 const COMMIT = "5ec760d";
-const run = promisify(execFile);
 
 const folders: string[] = [];
 afterEach(closeServers);
@@ -59,17 +57,14 @@ async function tryBuild(
 	copy: Copy,
 	options: string[] = [],
 	env: Record<string, string> = {},
+	start: typeof runScript = runScript,
 ) {
-	const args = [SCRIPT, ...options, copy.digests, copy.dist];
-	try {
-		await run(process.execPath, args, {
-			env: { ...process.env, LIMINAL_SITE: copy.site, ...env },
-		});
-		return { code: 0, stderr: "" };
-	} catch (error) {
-		const failed = error as { code: number; stderr: string };
-		return { code: failed.code, stderr: failed.stderr };
-	}
+	const args = [...options, copy.digests, copy.dist];
+	const { code, stderr } = await start(SCRIPT, args, {
+		LIMINAL_SITE: copy.site,
+		...env,
+	});
+	return { code: code, stderr: code === 0 ? "" : stderr };
 }
 
 async function build(
@@ -166,7 +161,12 @@ test("security: --staging refuses anything but a commit id, and builds nothing",
 test("an unknown option or a third path prints the usage line and builds nothing", async () => {
 	const copy = siteCopy();
 	for (const extra of ["--stagin", "another-file.js"]) {
-		const { code, stderr } = await tryBuild(copy, [extra]);
+		const { code, stderr } = await tryBuild(
+			copy,
+			[extra],
+			{},
+			runScriptProcess,
+		);
 		assert.equal(code, 1, extra);
 		assert.match(stderr, /^usage: .*build-site\.ts .*\n$/, extra);
 		assert.equal(fs.existsSync(copy.dist), false, `a build with ${extra}`);
@@ -420,11 +420,12 @@ test("the build writes the index, month files and public Markdown, a pull of the
 		out.end(fs.readFileSync(file));
 	});
 	const pulled = siteCopy();
-	await run(
-		process.execPath,
-		[path.join(ROOT, "scripts", "deploy", "sync.ts"), "pull", pulled.digests],
-		{ env: { ...process.env, LIMINAL_URL: site } },
+	const pull = await runScript(
+		path.join(ROOT, "scripts", "deploy", "sync.ts"),
+		["pull", pulled.digests],
+		{ LIMINAL_URL: site },
 	);
+	assert.equal(pull.code, 0, pull.stderr);
 	await build(pulled);
 	assert.deepEqual(
 		filesUnder(path.join(pulled.page, "data")),

@@ -24,7 +24,7 @@ import { digestText } from "../support/entries.ts";
 import { closeServers, serve } from "../support/local-server.ts";
 import {
 	removeTempFolders,
-	runScript,
+	runScriptProcess,
 	scriptPath,
 	tempFolder,
 } from "../support/run-script.ts";
@@ -529,7 +529,7 @@ test("a run whose dictionary cannot be loaded studies nothing and says why", asy
 		500,
 	);
 
-	const ran = await runScript(scriptPath("scout/study/study.ts"), [
+	const ran = await runScriptProcess(scriptPath("scout/study/study.ts"), [
 		world.digests,
 		world.studyFile,
 		"--since",

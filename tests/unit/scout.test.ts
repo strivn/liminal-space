@@ -39,7 +39,7 @@ import {
 } from "../support/allow-list-readers.ts";
 import {
 	removeTempFolders,
-	runScript,
+	runScriptProcess,
 	scriptPath,
 	tempFolder,
 } from "../support/run-script.ts";
@@ -618,13 +618,17 @@ async function dryRun(token: string, env = {}, feedback?: string) {
 	if (feedback !== undefined) {
 		writeFileSync(join(folder, "feedback.json"), feedback);
 	}
-	const ran = await runScript(scriptPath("scout/scout.ts"), ["--dry-run"], {
-		CLAUDE_CODE_OAUTH_TOKEN: token,
-		TMPDIR: folder,
-		LIMINAL_CACHE: folder,
-		SCOUT_SDK: join(folder, "no-sdk.js"),
-		...env,
-	});
+	const ran = await runScriptProcess(
+		scriptPath("scout/scout.ts"),
+		["--dry-run"],
+		{
+			CLAUDE_CODE_OAUTH_TOKEN: token,
+			TMPDIR: folder,
+			LIMINAL_CACHE: folder,
+			SCOUT_SDK: join(folder, "no-sdk.js"),
+			...env,
+		},
+	);
 	return { ...ran, folder: folder };
 }
 afterAll(removeTempFolders);
@@ -668,7 +672,7 @@ test("security: a run whose session ends on an error naming the subscription tok
 		writeFileSync(join(repo, tool), "", { mode: 0o755 });
 	}
 
-	const ran = await runScript(
+	const ran = await runScriptProcess(
 		join(repo, "scripts/scout/scout.ts"),
 		["--foreground"],
 		{

@@ -1,4 +1,3 @@
-import { execFile } from "node:child_process";
 import {
 	existsSync,
 	mkdirSync,
@@ -10,13 +9,16 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { closeServers, serve } from "../support/local-server.ts";
+import {
+	type Ran,
+	runScript,
+	runScriptProcess,
+} from "../support/run-script.ts";
 import { stepOf, workflowText } from "../support/workflow.ts";
 
 const SCRIPT = new URL("../../scripts/deploy/add-requests.ts", import.meta.url);
-const run = promisify(execFile);
 const TODAY = "2026-10-20";
 const LIMIT = "5000";
 const PUBLISHER = "https://publisher.example.org";
@@ -156,8 +158,6 @@ async function standIn(queue: (base: string) => Queued[], hang: string[] = []) {
 	return { base: base, updates: updates };
 }
 
-type Result = { code: number; stdout: string; stderr: string };
-
 let counter = 0;
 
 function setup(content: string) {
@@ -169,46 +169,47 @@ function setup(content: string) {
 	return { dir: dir, digests: digests, results: join(dir, "results.json") };
 }
 
-async function addRequests(
+function addEnv(dir: string, base: string, limit: string) {
+	return {
+		ACCESS_SYNC_ID: "test-id",
+		ACCESS_SYNC_SECRET: "test-secret",
+		LIMINAL_URL: `${base}/site`,
+		ARXIV_API: `${base}/api`,
+		ARXIV_OAI: `${base}/oai`,
+		ARXIV_HTML_BASE: `${base}/html`,
+		ARXIV_HTML_STORE: join(dir, "html-store"),
+		CROSSREF_API: `${base}/crossref`,
+		PUBLISHED_BASE: base,
+		SEMANTIC_SCHOLAR_API: `${base}/s2`,
+		SEMANTIC_SCHOLAR_API_KEY: "test-key",
+		SEMANTIC_SCHOLAR_PAUSE_MS: "0",
+		SEMANTIC_SCHOLAR_RETRY_MS: "0",
+		ARXIV_PAUSE_MS: "1",
+		FIGURE_DELAY_MS: "0",
+		SYNC_RETRY_SECOND_MS: "1",
+		ADD_SCRIPT_TIMEOUT_MS: limit,
+		LIMINAL_TODAY: TODAY,
+		LIMINAL_CACHE: join(dir, "cache"),
+		LIMINAL_ALLOW_LOCAL: `${new URL(base).host},${new URL(PUBLISHER).host}:443`,
+		TMPDIR: WORK,
+	};
+}
+
+function addRequests(
 	dir: string,
 	args: string[],
 	base: string,
 	limit = LIMIT,
-): Promise<Result> {
-	try {
-		const done = await run(process.execPath, [SCRIPT.pathname, ...args], {
-			cwd: dir,
-			env: {
-				...process.env,
-				ACCESS_SYNC_ID: "test-id",
-				ACCESS_SYNC_SECRET: "test-secret",
-				LIMINAL_URL: `${base}/site`,
-				ARXIV_API: `${base}/api`,
-				ARXIV_OAI: `${base}/oai`,
-				ARXIV_HTML_BASE: `${base}/html`,
-				ARXIV_HTML_STORE: join(dir, "html-store"),
-				CROSSREF_API: `${base}/crossref`,
-				PUBLISHED_BASE: base,
-				SEMANTIC_SCHOLAR_API: `${base}/s2`,
-				SEMANTIC_SCHOLAR_API_KEY: "test-key",
-				SEMANTIC_SCHOLAR_PAUSE_MS: "0",
-				SEMANTIC_SCHOLAR_RETRY_MS: "0",
-				ARXIV_PAUSE_MS: "1",
-				FIGURE_DELAY_MS: "0",
-				SYNC_RETRY_SECOND_MS: "1",
-				ADD_SCRIPT_TIMEOUT_MS: limit,
-				LIMINAL_TODAY: TODAY,
-				LIMINAL_CACHE: join(dir, "cache"),
-				LIMINAL_ALLOW_LOCAL: `${new URL(base).host},${new URL(PUBLISHER).host}:443`,
-				TMPDIR: WORK,
-			},
-			timeout: 120_000,
-		});
-		return { code: 0, stdout: done.stdout, stderr: done.stderr };
-	} catch (error) {
-		const failed = error as { code: number; stdout: string; stderr: string };
-		return { code: failed.code, stdout: failed.stdout, stderr: failed.stderr };
-	}
+): Promise<Ran> {
+	return runScript(SCRIPT.pathname, args, addEnv(dir, base, limit));
+}
+
+function addRequestsInFolder(
+	dir: string,
+	args: string[],
+	base: string,
+): Promise<Ran> {
+	return runScriptProcess(SCRIPT.pathname, args, addEnv(dir, base, LIMIT), dir);
 }
 
 const OLD_LINE = `digest(${JSON.stringify({
@@ -262,7 +263,7 @@ function writeResults(file: string, items: { id: string; outcome: string }[]) {
 // The runs
 
 type Handled = {
-	result: Result;
+	result: Ran;
 	updates: Update[];
 	digests: string;
 	done: Update[];
@@ -299,13 +300,13 @@ const outcomes: {
 	handled?: Handled;
 	paperLimit?: Handled;
 	linkLimit?: Handled;
-	refusedPush?: { result: Result; sent: Update[] };
+	refusedPush?: { result: Ran; sent: Update[] };
 	pushFailed?: { sent: Update[] };
 	cutOff?: { sent: Update[] };
-	noResults?: { result: Result; sent: Update[] };
-	notAccepted?: { result: Result; sent: string[] };
-	badLimit?: { result: Result; sent: Update[] };
-	usage?: { args: string[]; result: Result }[];
+	noResults?: { result: Ran; sent: Update[] };
+	notAccepted?: { result: Ran; sent: string[] };
+	badLimit?: { result: Ran; sent: Update[] };
+	usage?: { args: string[]; result: Ran }[];
 } = {};
 
 beforeAll(async () => {
@@ -464,7 +465,7 @@ beforeAll(async () => {
 					const files = setup(OLD_LINE);
 					return {
 						args: args,
-						result: await addRequests(files.dir, args, stand.base),
+						result: await addRequestsInFolder(files.dir, args, stand.base),
 					};
 				}),
 			);
@@ -651,7 +652,7 @@ describe("papers added by DOI", () => {
 		base: string;
 		items: Item[];
 		status: string;
-		result: Result;
+		result: Ran;
 	};
 
 	beforeAll(async () => {
@@ -703,7 +704,7 @@ describe("papers added by DOI", () => {
 			],
 		})});\n`;
 		const files = setup(OLD_LINE + already);
-		const result = await addRequests(
+		const result = await addRequestsInFolder(
 			files.dir,
 			["run", files.digests, files.results],
 			stand.base,
@@ -824,21 +825,18 @@ describe("papers added by DOI", () => {
 		const command = step.match(/run: (node \S+ site\/digests\.js)\n/)?.[1];
 		expect(command).toBeDefined();
 		const [, script] = (command ?? "").split(" ");
-		const filled = await run(
-			process.execPath,
-			[new URL(`../../${script}`, import.meta.url).pathname, ran.digests],
+		const filled = await runScript(
+			new URL(`../../${script}`, import.meta.url).pathname,
+			[ran.digests],
 			{
-				env: {
-					...process.env,
-					SEMANTIC_SCHOLAR_API: `${ran.base}/s2`,
-					SEMANTIC_SCHOLAR_API_KEY: "test-key",
-					SEMANTIC_SCHOLAR_PAUSE_MS: "0",
-					SEMANTIC_SCHOLAR_RETRY_MS: "0",
-					LIMINAL_TODAY: TODAY,
-					LIMINAL_ALLOW_LOCAL: new URL(ran.base).host,
-				},
+				SEMANTIC_SCHOLAR_API: `${ran.base}/s2`,
+				SEMANTIC_SCHOLAR_API_KEY: "test-key",
+				SEMANTIC_SCHOLAR_PAUSE_MS: "0",
+				SEMANTIC_SCHOLAR_RETRY_MS: "0",
+				LIMINAL_TODAY: TODAY,
+				LIMINAL_ALLOW_LOCAL: new URL(ran.base).host,
 			},
-		).catch((error) => error as { stderr: string });
+		);
 		expect(filled).toBeDefined();
 		const entry = appended().find((one) => one.id === `doi:${PARROTS_DOI}`);
 		expect(entry?.abstract).toBe(SEMANTIC_ABSTRACT);
@@ -859,19 +857,17 @@ describe("papers added by DOI", () => {
 			.match(/run: (node \S+ site\/digests\.js)\n/)?.[1];
 		expect(command).toBeDefined();
 		const [, script] = (command ?? "").split(" ");
-		await run(
-			process.execPath,
-			[new URL(`../../${script}`, import.meta.url).pathname, ran.digests],
+		const added = await runScript(
+			new URL(`../../${script}`, import.meta.url).pathname,
+			[ran.digests],
 			{
-				env: {
-					...process.env,
-					OPENALEX_API: `${ran.base}/openalex`,
-					OPENALEX_PAUSE_MS: "0",
-					LIMINAL_TODAY: TODAY,
-					LIMINAL_ALLOW_LOCAL: new URL(ran.base).host,
-				},
+				OPENALEX_API: `${ran.base}/openalex`,
+				OPENALEX_PAUSE_MS: "0",
+				LIMINAL_TODAY: TODAY,
+				LIMINAL_ALLOW_LOCAL: new URL(ran.base).host,
 			},
 		);
+		expect(added.code, added.stderr).toBe(0);
 		const entry = appended().find((one) => one.id === "arxiv:1706.03762");
 		expect(entry?.openalex?.topics?.length).toBeGreaterThan(0);
 	});

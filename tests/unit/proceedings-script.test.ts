@@ -1,4 +1,3 @@
-import { execFile } from "node:child_process";
 import {
 	mkdirSync,
 	mkdtempSync,
@@ -8,41 +7,32 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { closeServers, serve } from "../support/local-server.ts";
+import {
+	type Ran,
+	runScript,
+	runScriptProcess,
+} from "../support/run-script.ts";
 
 const SCRIPT = new URL(
 	"../../scripts/scout/proceedings/proceedings.ts",
 	import.meta.url,
 );
-const run = promisify(execFile);
 const TODAY = "2026-10-20";
 const WORK = mkdtempSync(join(tmpdir(), "liminal-unit-proceedings-script-"));
 
-type Result = { code: number; stdout: string; stderr: string };
-
-async function proceedings(
+function proceedings(
 	dir: string,
 	args: string[],
 	crossref = "http://127.0.0.1:1",
-): Promise<Result> {
-	try {
-		const done = await run(process.execPath, [SCRIPT.pathname, ...args], {
-			cwd: dir,
-			env: {
-				...process.env,
-				LIMINAL_TODAY: TODAY,
-				LIMINAL_CACHE: join(dir, "cache"),
-				CROSSREF_API: crossref,
-			},
-			timeout: 60_000,
-		});
-		return { code: 0, stdout: done.stdout, stderr: done.stderr };
-	} catch (error) {
-		const failed = error as { code: number; stdout: string; stderr: string };
-		return { code: failed.code, stdout: failed.stdout, stderr: failed.stderr };
-	}
+	start: typeof runScript = runScript,
+): Promise<Ran> {
+	return start(SCRIPT.pathname, args, {
+		LIMINAL_TODAY: TODAY,
+		LIMINAL_CACHE: join(dir, "cache"),
+		CROSSREF_API: crossref,
+	});
 }
 
 function kept(n: number) {
@@ -210,16 +200,16 @@ const REFUSED: [string, string[], string][] = [
 
 const outcomes: {
 	papers?: {
-		first: Result;
-		again: Result;
+		first: Ran;
+		again: Ran;
 		file: string;
 		afterAgain: string;
 		lines: ReturnType<typeof appendedLines>;
 	};
-	crossref?: { result: Result; asked: string[]; file: string };
-	broken?: { result: Result; base: string; file: string };
-	refused?: { name: string; said: string; result: Result; file: string }[];
-	unloadable?: { result: Result; file: string };
+	crossref?: { result: Ran; asked: string[]; file: string };
+	broken?: { result: Ran; base: string; file: string };
+	refused?: { name: string; said: string; result: Ran; file: string }[];
+	unloadable?: { result: Ran; file: string };
 } = {};
 
 beforeAll(async () => {
@@ -290,6 +280,7 @@ beforeAll(async () => {
 					dir,
 					["--append", file, "--crossref", "doi:10.1000/abc"],
 					stand.base,
+					runScriptProcess,
 				),
 				base: stand.base,
 				file: file,

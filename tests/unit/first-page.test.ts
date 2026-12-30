@@ -1,4 +1,3 @@
-import { execFile } from "node:child_process";
 import {
 	mkdirSync,
 	mkdtempSync,
@@ -9,7 +8,6 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { promisify } from "node:util";
 import { afterAll, afterEach, expect, test } from "vitest";
 import type * as FirstPage from "../../scripts/scout/arxiv/first-page.ts";
 import { expectLinearReading } from "../support/growth.ts";
@@ -18,6 +16,7 @@ import { twoPagePdf } from "../support/pdf.ts";
 import {
 	removeTempFolders,
 	runScript,
+	runScriptProcess,
 	tempFolder,
 } from "../support/run-script.ts";
 
@@ -26,7 +25,6 @@ const SCRIPT = new URL(
 	import.meta.url,
 );
 const STORE = mkdtempSync(join(tmpdir(), "liminal-unit-first-page-"));
-const run = promisify(execFile);
 
 afterEach(closeServers);
 afterAll(() => {
@@ -34,21 +32,12 @@ afterAll(() => {
 	removeTempFolders();
 });
 
-async function firstPage(id: string, htmlBase: string, pdfBase: string) {
-	try {
-		const done = await run(process.execPath, [SCRIPT.pathname, id], {
-			env: {
-				...process.env,
-				ARXIV_HTML_BASE: htmlBase,
-				ARXIV_PDF_BASE: pdfBase,
-				ARXIV_HTML_STORE: STORE,
-			},
-			timeout: 60_000,
-		});
-		return done;
-	} catch (error) {
-		return error as { stdout: string; stderr: string };
-	}
+function firstPage(id: string, htmlBase: string, pdfBase: string) {
+	return runScript(SCRIPT.pathname, [id], {
+		ARXIV_HTML_BASE: htmlBase,
+		ARXIV_PDF_BASE: pdfBase,
+		ARXIV_HTML_STORE: STORE,
+	});
 }
 
 test("an HTML page is stored with the address it was finally served from, after redirects", async () => {
@@ -179,8 +168,9 @@ function firstPages(
 	arxiv: { html: string; pdf: string },
 	store: string,
 	env: Record<string, string> = {},
+	start: typeof runScript = runScript,
 ) {
-	return runScript(SCRIPT.pathname, args, {
+	return start(SCRIPT.pathname, args, {
 		ARXIV_HTML_BASE: arxiv.html,
 		ARXIV_PDF_BASE: arxiv.pdf,
 		ARXIV_HTML_STORE: store,
@@ -272,7 +262,13 @@ test("Each argument that is not an arXiv id is reported and never fetched, the i
 
 test("A run without an id says it needs one and sends no request to arXiv", async () => {
 	const arxiv = await serveArxiv({});
-	const ran = await firstPages([], arxiv, tempFolder("liminal-unit-fp-"));
+	const ran = await firstPages(
+		[],
+		arxiv,
+		tempFolder("liminal-unit-fp-"),
+		{},
+		runScriptProcess,
+	);
 	expect(ran.code).not.toBe(0);
 	expect(ran.stderr).toContain("needs at least one arXiv id");
 	expect(arxiv.seen).toEqual([]);
@@ -331,7 +327,7 @@ test("A run leaves the working folder and the temp folder empty", async () => {
 	const work = tempFolder("liminal-unit-fp-work-");
 	const tmp = tempFolder("liminal-unit-fp-tmp-");
 	const store = tempFolder("liminal-unit-fp-store-");
-	const ran = await runScript(
+	const ran = await runScriptProcess(
 		SCRIPT.pathname,
 		["2501.00016", "2507.99999"],
 		{
