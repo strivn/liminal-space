@@ -29,6 +29,7 @@ export default defineConfig({
 	projects: [
 		{
 			...scenarios("chrome", "not @live and not @phone"),
+			workers: 1,
 			use: {
 				...devices["Desktop Chrome"],
 				channel: "chrome",
@@ -37,6 +38,7 @@ export default defineConfig({
 		},
 		{
 			...scenarios("phone", "@phone and not @live"),
+			workers: 1,
 			use: { ...devices["iPhone 17 Pro Max"] },
 		},
 	],
