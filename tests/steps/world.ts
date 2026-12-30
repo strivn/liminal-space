@@ -1,9 +1,7 @@
-import { execFile } from "node:child_process";
 import fs from "node:fs";
 import type http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { promisify } from "node:util";
 import type {
 	Browser,
 	BrowserContext,
@@ -26,8 +24,8 @@ import {
 	syncEnv,
 } from "../support/cloud.ts";
 import { ownerToken, postToSite } from "../support/owner.ts";
+import { runScript as runInThread } from "../support/run-script.ts";
 
-const run = promisify(execFile);
 const ROOT = path.join(import.meta.dirname, "..", "..");
 
 export const PUBLIC_PAGE = `${SITE_ORIGIN}/liminal-space/`;
@@ -203,19 +201,12 @@ export async function runScript(
 	args: string[],
 	env: Record<string, string> = {},
 ): Promise<string> {
-	const done = await run(
-		process.execPath,
-		[path.join(ROOT, "scripts", script), ...args],
-		{
-			cwd: world.dir,
-			env: {
-				...process.env,
-				...syncEnv(world.cloud),
-				LIMINAL_CACHE: path.join(world.dir, "cache"),
-				...env,
-			},
-		},
-	);
+	const done = await runInThread(path.join(ROOT, "scripts", script), args, {
+		...syncEnv(world.cloud),
+		LIMINAL_CACHE: path.join(world.dir, "cache"),
+		...env,
+	});
+	expect(done.code, `${script}: ${done.stderr}`).toBe(0);
 	return done.stdout;
 }
 
