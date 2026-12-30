@@ -24,6 +24,7 @@ import {
 	syncEnv,
 } from "../support/cloud.ts";
 import { ownerToken, postToSite } from "../support/owner.ts";
+import { borrowProfile, returnProfile } from "../support/profiles.ts";
 import { runScript as runInThread } from "../support/run-script.ts";
 
 const ROOT = path.join(import.meta.dirname, "..", "..");
@@ -102,6 +103,8 @@ export type World = {
 	paperTop: number | null;
 	// What "that day" refers to
 	day: string | null;
+	// Never reuse its browser profile
+	ownProfile: boolean;
 	// Run on each new context
 	contextSetups: ((context: BrowserContext) => Promise<void>)[];
 	closers: (() => Promise<void>)[];
@@ -275,7 +278,13 @@ async function contextFor(
 	if (world.windowWidth !== null) {
 		options.viewport = { width: world.windowWidth, height: world.windowHeight };
 	}
-	const context = await browser.newContext(options);
+	const alone =
+		world.ownProfile ||
+		world.contextSetups.length > 0 ||
+		Object.keys(options).length > 0;
+	const context = alone
+		? await browser.newContext(options)
+		: await borrowProfile(browser);
 	let token: string | null = null;
 	if (reader === "owner") {
 		token = await ownerToken(world.cloud);
@@ -437,13 +446,14 @@ export const test = base.extend<{ world: World }>({
 			paper: null,
 			paperTop: null,
 			day: null,
+			ownProfile: false,
 			contextSetups: [],
 			closers: [],
 			outsideImages: new Map(),
 		};
 		await use(world);
 		for (const context of world.contexts.values()) {
-			await context.close();
+			await returnProfile(context);
 		}
 		await Promise.allSettled(world.openRequests);
 		for (const close of world.closers) {
