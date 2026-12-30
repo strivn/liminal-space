@@ -63,12 +63,8 @@ When(
 		const pulled = path.join(world.dir, "pulled", "digests.js");
 		fs.mkdirSync(path.dirname(pulled), { recursive: true });
 		await runScript(world, "deploy/sync.ts", ["pull", "--database", pulled]);
-		await runScript(world, "deploy/build-site.ts", [
-			pulled,
-			path.join(world.dir, "dist"),
-		]);
-		await world.siteWorker?.serve(path.join(world.dir, "dist"));
-		world.cloud.workerUrl = (await world.siteWorker?.origin()) ?? null;
+		world.digestsFile = pulled;
+		world.siteBuilt = false;
 		await openPage(world, browser, "visitor", "own");
 	},
 );

@@ -6,6 +6,7 @@ import path from "node:path";
 import type { JWK, JWTPayload } from "jose";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import type { TestHarness } from "wrangler";
+import { changedEntries, requestsOf } from "../../scripts/deploy/sync/push.ts";
 import type { JsonObject } from "../../shared/narrow.ts";
 import { isJsonObject } from "../../shared/narrow.ts";
 import {
@@ -1140,4 +1141,22 @@ export function syncEnv(cloud: Cloud): Record<string, string> {
 		D1_DATABASE_ID: D1_TEST_DATABASE_ID,
 		SYNC_RETRY_SECOND_MS: "1",
 	};
+}
+
+export async function pushEntries(cloud: Cloud, digests: string) {
+	for (const request of requestsOf(changedEntries(digests, null))) {
+		const answer = await fetch(cloud.accessUrl + PUSH_PATH, {
+			method: "POST",
+			headers: {
+				"Content-Type": "application/json",
+				"CF-Access-Client-Id": SYNC_CLIENT_ID,
+				"CF-Access-Client-Secret": SYNC_CLIENT_SECRET,
+			},
+			body: JSON.stringify({ entries: request.map((one) => one.item) }),
+		});
+		const text = await answer.text();
+		if (answer.status !== 200 || text.includes('"refused"')) {
+			throw new Error(`the site refused entries: ${answer.status} ${text}`);
+		}
+	}
 }

@@ -693,7 +693,7 @@ export function studyFiles(studyText: string): Map<string, string> {
 	return files;
 }
 
-function build(options: BuildOptions): string {
+export function build(options: BuildOptions): string {
 	const { digestsFile, outputFolder, stagingCommit, studyFile } = options;
 	if (stagingCommit !== null && !COMMIT_ID.test(stagingCommit)) {
 		throw new BuildFailure(
