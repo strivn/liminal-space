@@ -16,7 +16,12 @@ export default async function prepare(): Promise<() => void> {
 	const node = (script: string, args: string[]) =>
 		run(process.execPath, [join(ROOT, script), ...args], {
 			cwd: ROOT,
-			env: { ...process.env, WRANGLER_SEND_METRICS: "false" },
+			env: {
+				...process.env,
+				WRANGLER_SEND_METRICS: "false",
+				// Real keys stay out
+				CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV: "false",
+			},
 		});
 	try {
 		await Promise.all([
