@@ -350,12 +350,18 @@ export function trackCurrent(box: HTMLElement) {
 		location.hash = next.id;
 	});
 	// Re-show links marked while folded
-	for (const details of document.querySelectorAll("main details")) {
-		details.addEventListener("toggle", () => {
+	let updating = false;
+	const updateNextFrame = () => {
+		if (updating) return;
+		updating = true;
+		requestAnimationFrame(() => {
+			updating = false;
 			update();
 			if (current) keepInSidebarView(current);
 		});
-	}
+	};
+	for (const details of document.querySelectorAll("main details"))
+		details.addEventListener("toggle", updateNextFrame);
 	jump(hashTarget());
 	update();
 	return { update: update, collect: collect };
