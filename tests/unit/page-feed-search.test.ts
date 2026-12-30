@@ -305,22 +305,26 @@ test("the feed filter touches only entries whose visibility changes", async () =
 
 test("a Contents group with nothing to show is hidden with its heading, and comes back when the sentence shows it again", async () => {
 	const report = {
-		id: "url:https://example.com/report",
+		id: "url:https://openai.com/report",
 		type: "report",
 		title: "A report",
-		url: "https://example.com/report",
+		url: "https://openai.com/report",
 	};
-	await owner(siteOf([{ date: TODAY, entries: [...papers(2), report] }]));
+	const site = siteOf([
+		{ date: TODAY, entries: [report, newsEntry("one", "A news item")] },
+	]);
+	site.owner = ownerState({ tags: { [report.id]: { toRead: true } } });
+	await openPage(site, { owner: true, hash: "#news" });
 	const shownGroups = () =>
 		[...document.querySelectorAll<HTMLElement>(".contents__group")]
 			.filter((heading) => !heading.hidden)
 			.map((heading) => heading.textContent);
-	expect(shownGroups()).toEqual(["Papers", "News"]);
-	pick("kind", "papers");
-	expect(shownGroups()).toEqual(["Papers"]);
-	expect(listedTitles()).toEqual(["P1", "P2"]);
-	pick("kind", "everything");
-	expect(shownGroups()).toEqual(["Papers", "News"]);
+	expect(shownGroups()).toEqual(["From the labs", "News"]);
+	pick("read", "To read");
+	expect(shownGroups()).toEqual(["From the labs"]);
+	expect(listedTitles()).toEqual(["A report"]);
+	pick("read", "To read");
+	expect(shownGroups()).toEqual(["From the labs", "News"]);
 });
 
 test("a sentence that shows nothing says so, and the note's Reset brings the Feed back", async () => {

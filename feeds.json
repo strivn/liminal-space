@@ -147,14 +147,6 @@
 			"icon": "https://epoch.ai/favicon.svg"
 		},
 		{
-			"name": "GeekPark",
-			"kind": "feed",
-			"type": "news",
-			"url": "https://www.geekpark.net/rss",
-			"max": 2,
-			"timeoutMs": 120000
-		},
-		{
 			"name": "Thinking Machines",
 			"kind": "page",
 			"type": "article",
@@ -168,6 +160,7 @@
 			"type": "article",
 			"url": "https://www.goodfire.com/research",
 			"links": "^https://www\\.goodfire\\.com/research/[^/]+$",
+			"list": "gf-posts",
 			"icon": "https://www.goodfire.com/favicon-32.png"
 		},
 		{

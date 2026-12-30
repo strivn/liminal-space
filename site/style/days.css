@@ -44,6 +44,25 @@ details.day > summary:hover,
 	}
 }
 
+.day-news {
+	display: flex;
+	justify-content: space-between;
+	align-items: baseline;
+	gap: 16px;
+	padding: 24px 0;
+	border-top: 1px solid var(--border);
+	font-weight: 600;
+	color: var(--text);
+	text-decoration: none;
+}
+.day-news__open {
+	color: var(--accent);
+}
+.day-news:hover .day-news__open {
+	text-decoration: underline 1px;
+	text-underline-offset: 3px;
+}
+
 .scout-log {
 	border-top: 1px solid var(--border);
 }

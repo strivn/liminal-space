@@ -158,6 +158,10 @@ function page(name: string, base: string, path: string) {
 	};
 }
 
+function listPage(posts: unknown[]) {
+	return `<script>var a = 1;</script><script id="posts" type="application/json">${JSON.stringify(posts)}</script>`;
+}
+
 function models(name: string, base: string, path: string) {
 	return {
 		name: name,
@@ -265,6 +269,7 @@ function blogPage(day: Date) {
 }
 
 const posted = ago(20);
+const day = posted.toISOString().slice(0, 10);
 const PROBING = "Probing for deception in small models";
 const FLOCK = "Flock says its network has over 120K cameras across 49 states";
 
@@ -277,6 +282,7 @@ let invalid: {
 	second: Result;
 	third: Result;
 	pattern: Result;
+	list: Result;
 	noTime: Result;
 	textTime: Result;
 	served: number;
@@ -409,6 +415,19 @@ beforeAll(async () => {
 		"/ft": { status: 500, body: "boom" },
 		"/page": { body: "<html><body>Please log in</body></html>" },
 		"/lab/blog/": { body: blogPage(posted) },
+		"/listed": {
+			body: listPage([
+				{ href: "/lab/blog/listed/", title: "A listed post", date: day },
+				{ href: "/lab/blog/undated/", title: "Undated", date: null },
+				{ href: "/lab/blog/untitled/", date: day },
+				{ href: "/about/", title: "Outside the path", date: day },
+				{ href: "https://example.com/x/", title: "Elsewhere", date: day },
+				"not a post",
+			]),
+		},
+		"/broken-list": {
+			body: '<script type="application/json" id="posts">[{</script>',
+		},
 		"/json-page": { body: JSON.stringify({ posts: ["/lab/blog/x/"] }) },
 		"/models": {
 			body: JSON.stringify({
@@ -474,6 +493,9 @@ beforeAll(async () => {
 				feed("Hasty", b, "/patient", { timeoutMs: 100 }),
 				feed("Patient", b, "/patient"),
 				page("Lab Blog", b, "/lab/blog/"),
+				{ ...page("Listed", b, "/listed"), list: "posts" },
+				{ ...page("No List", b, "/lab/blog/"), list: "posts" },
+				{ ...page("Broken List", b, "/broken-list"), list: "posts" },
 				page("JSON Page", b, "/json-page"),
 				page("Broken Page", b, "/broken-page"),
 				models("OpenRouter", b, "/models"),
@@ -498,11 +520,13 @@ beforeAll(async () => {
 			feed("One", b, "/af"),
 			feed("Two", b, "/af", { timeoutMs: "90000" }),
 		]),
+		newsfeed([feed("One", b, "/af", { list: "posts" })]),
 	]);
 	invalid = {
 		second: two[0],
 		third: two[1],
 		pattern: two[2],
+		list: two[5],
 		noTime: two[3],
 		textTime: two[4],
 		served: stand.state.served - served,
@@ -580,7 +604,7 @@ describe("blog pages", () => {
 		expect(fromLab()).toContainEqual({
 			type: "article",
 			title: "A post with a time element",
-			published: posted.toISOString().slice(0, 10),
+			published: day,
 			source: "Lab Blog",
 			url: `${stand.base}/lab/blog/timed/`,
 		});
@@ -602,6 +626,32 @@ describe("blog pages", () => {
 		const long = fromLab()[2]?.title as string;
 		expect(long.length).toBeLessThanOrEqual(200);
 		expect(long.endsWith("…")).toBe(true);
+	});
+});
+
+describe("pages with a post list", () => {
+	test("a page's post list gives each dated, titled post under its post path, and leaves out the rest", () => {
+		expect(
+			(morning.items || []).filter((item) => item.source === "Listed"),
+		).toEqual([
+			{
+				type: "article",
+				title: "A listed post",
+				published: day,
+				source: "Listed",
+				url: `${stand.base}/lab/blog/listed/`,
+			},
+		]);
+	});
+
+	test("a page whose post list is missing or is not JSON is named as not read, and the other sources' items are still written", () => {
+		expect(morning.stderr).toContain(
+			`No List (${stand.base}/lab/blog/) not read: answered with a page that lists no dated post`,
+		);
+		expect(morning.stderr).toContain(
+			`Broken List (${stand.base}/broken-list) not read: answered with a page that lists no dated post`,
+		);
+		expect(titlesOf("Lab Blog")).toHaveLength(3);
 	});
 });
 
@@ -728,6 +778,14 @@ describe("sources that fail, and the command line", () => {
 		expect(invalid.pattern.stderr).toContain(
 			"links must be a regular expression, on a page source",
 		);
+	});
+
+	test("a post list named on a source that is not a page stops the run before any request", () => {
+		expect(invalid.list.code).toBe(1);
+		expect(invalid.list.stderr).toContain(
+			"list must be the id of a script element, on a page source",
+		);
+		expect(invalid.served).toBe(0);
 	});
 
 	test("the sources are read at the same time", () => {
