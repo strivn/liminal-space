@@ -6,6 +6,7 @@ import { closeServers, serve } from "../support/local-server.ts";
 import {
 	removeTempFolders,
 	runScript,
+	runScriptProcess,
 	scriptPath,
 	tempFolder,
 } from "../support/run-script.ts";
@@ -121,8 +122,13 @@ function verdictBody(verdict: Verdict): string {
 	});
 }
 
-function runScore(run: Run, base: string, env: Record<string, string> = {}) {
-	return runScript(SCORE, [], {
+function runScore(
+	run: Run,
+	base: string,
+	env: Record<string, string> = {},
+	start: typeof runScript = runScript,
+) {
+	return start(SCORE, [], {
 		TYPESAFE_API: `${base}/v1/systemone`,
 		TYPESAFE_AI_KEY: KEY,
 		INTERESTS_FILE: run.interests,
@@ -208,7 +214,12 @@ test("A run without TYPESAFE_AI_KEY sends no request, scores nothing, names the 
 		body: verdictBody(SOLID),
 	}));
 	const run = setup([poolRecord("2610.00001")]);
-	const ran = await runScore(run, base, { TYPESAFE_AI_KEY: "" });
+	const ran = await runScore(
+		run,
+		base,
+		{ TYPESAFE_AI_KEY: "" },
+		runScriptProcess,
+	);
 	assert.notEqual(ran.code, 0);
 	assert.match(ran.stderr, /TYPESAFE_AI_KEY is not set/);
 	assert.deepEqual(seen, []);

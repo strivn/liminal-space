@@ -1,4 +1,3 @@
-import { execFile } from "node:child_process";
 import {
 	existsSync,
 	mkdirSync,
@@ -9,7 +8,6 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import {
 	plainText,
@@ -17,12 +15,12 @@ import {
 } from "../../scripts/scout/newsfeed/item.ts";
 import { expectLinearReading } from "../support/growth.ts";
 import { closeServers, serve } from "../support/local-server.ts";
+import { runScript, runScriptProcess } from "../support/run-script.ts";
 
 const SCRIPT = new URL(
 	"../../scripts/scout/newsfeed/newsfeed.ts",
 	import.meta.url,
 );
-const run = promisify(execFile);
 const WORK = mkdtempSync(join(tmpdir(), "liminal-unit-newsfeed-"));
 const HOUR_MS = 3600 * 1000;
 
@@ -203,23 +201,12 @@ async function newsfeed(sources: unknown[], digests = ""): Promise<Result> {
 	const describeFile = join(dir, "describe.txt");
 	writeFileSync(feedsFile, JSON.stringify({ sources: sources }));
 	writeFileSync(digestsFile, digests);
-	let code = 0;
-	let stdout = "";
-	let stderr = "";
-	try {
-		const done = await run(
-			process.execPath,
-			[SCRIPT.pathname, feedsFile, digestsFile, itemsFile, describeFile],
-			{ timeout: 60_000 },
-		);
-		stdout = done.stdout;
-		stderr = done.stderr;
-	} catch (error) {
-		const failed = error as { code: number; stdout: string; stderr: string };
-		code = failed.code;
-		stdout = failed.stdout;
-		stderr = failed.stderr;
-	}
+	const { code, stdout, stderr } = await runScript(SCRIPT.pathname, [
+		feedsFile,
+		digestsFile,
+		itemsFile,
+		describeFile,
+	]);
 	let items: Item[] | null = null;
 	if (existsSync(itemsFile)) {
 		items = JSON.parse(readFileSync(itemsFile, "utf8"));
@@ -531,12 +518,7 @@ beforeAll(async () => {
 		textTime: two[4],
 		served: stand.state.served - served,
 	};
-	usage = { code: 0, stderr: "" };
-	try {
-		await run(process.execPath, [SCRIPT.pathname, join(WORK, "feeds.json")]);
-	} catch (error) {
-		usage = error as { code: number; stderr: string };
-	}
+	usage = await runScriptProcess(SCRIPT.pathname, [join(WORK, "feeds.json")]);
 }, 120_000);
 
 afterAll(async () => {

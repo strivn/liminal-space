@@ -7,6 +7,7 @@ import { closeServers, serve } from "../support/local-server.ts";
 import {
 	removeTempFolders,
 	runScript,
+	runScriptProcess,
 	scriptPath,
 	tempFolder,
 } from "../support/run-script.ts";
@@ -73,7 +74,7 @@ test("the script adds versions to today's papers, and with --all to every paper 
 		file,
 		`${older}\n${digestText("2026-11-29", [paper("doi:10.2139/ssrn.4685553", KAFKA, "Daniel J. Solove")])}\n`,
 	);
-	const today = await runScript(SCRIPT, [file], env);
+	const today = await runScriptProcess(SCRIPT, [file], env);
 	expect(today.code).toBe(0);
 	expect(today.stdout).toContain("versions: 1 of 1 papers");
 	const [first, second] = readFileSync(file, "utf8").trim().split("\n");

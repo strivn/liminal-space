@@ -8,6 +8,7 @@ import {
 	type Ran,
 	removeTempFolders,
 	runScript,
+	runScriptProcess,
 	scriptPath,
 	tempFolder,
 } from "../support/run-script.ts";
@@ -107,10 +108,11 @@ async function fill(
 	base: string,
 	key: string = KEY,
 	env: Record<string, string> = {},
+	start: typeof runScript = runScript,
 ): Promise<Ran & { after: string[] }> {
 	const file = join(tempFolder("liminal-unit-abstracts-"), "digests.js");
 	writeFileSync(file, `${lines.join("\n")}\n`);
-	const ran = await runScript(ABSTRACTS, [file], {
+	const ran = await start(ABSTRACTS, [file], {
 		LIMINAL_TODAY: TODAY,
 		SEMANTIC_SCHOLAR_API: base,
 		SEMANTIC_SCHOLAR_API_KEY: key,
@@ -206,7 +208,7 @@ describe("abstracts from Semantic Scholar", () => {
 	test("without a Semantic Scholar key nothing is asked, the missing key is named and the run exits 1", async () => {
 		const s2 = await semanticScholar({});
 		const lines = [digestText(TODAY, [paper("doi:10.1000/bare")])];
-		const ran = await fill(lines, s2.base, "");
+		const ran = await fill(lines, s2.base, "", {}, runScriptProcess);
 		expect(ran.code).toBe(1);
 		expect(s2.asked).toEqual([]);
 		expect(ran.after).toEqual(lines);

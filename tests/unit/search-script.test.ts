@@ -13,6 +13,7 @@ import { closeServers } from "../support/local-server.ts";
 import {
 	removeTempFolders,
 	runScript,
+	runScriptProcess,
 	scriptPath,
 	tempFolder,
 } from "../support/run-script.ts";
@@ -86,8 +87,13 @@ function setup(options: Options = {}): Setup {
 	};
 }
 
-function plan(run: Setup, args: string[], env: Record<string, string> = {}) {
-	return runScript(SEARCH, args, {
+function plan(
+	run: Setup,
+	args: string[],
+	env: Record<string, string> = {},
+	start: typeof runScript = runScript,
+) {
+	return start(SEARCH, args, {
 		ARXIV_API: `${stand.base}/api/query`,
 		NEWS_RSS: `${stand.base}/rss`,
 		HF_API: `${stand.base}/hf`,
@@ -237,7 +243,12 @@ test("With --date, the searches end on that day, a list published later is skipp
 
 test("A --date after today, arguments that can't be used and missing arguments stop before any request", async () => {
 	const run = setup();
-	const late = await plan(run, ["--date", "2026-10-13", run.digests]);
+	const late = await plan(
+		run,
+		["--date", "2026-10-13", run.digests],
+		{},
+		runScriptProcess,
+	);
 	assert.notEqual(late.code, 0);
 	assert.match(late.stderr, /--date is after today/);
 	for (const args of [

@@ -20,6 +20,7 @@ import { closeServers, serve } from "../support/local-server.ts";
 import {
 	removeTempFolders,
 	runScript,
+	runScriptProcess,
 	scriptPath,
 	tempFolder,
 } from "../support/run-script.ts";
@@ -671,7 +672,7 @@ test("The script runs when it is called through a symlink to it", async () => {
 	]);
 	const link = join(folder, "describe-link.ts");
 	symlinkSync(DESCRIBE, link);
-	const ran = await runScript(link, [file, `${base}/a`], allowed(base));
+	const ran = await runScriptProcess(link, [file, `${base}/a`], allowed(base));
 	assert.equal(ran.code, 0, ran.stderr);
 	assert.equal(ran.stdout, `added 1 description to ${file}\n`);
 });

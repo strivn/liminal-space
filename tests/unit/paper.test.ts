@@ -18,6 +18,7 @@ import {
 import {
 	removeTempFolders,
 	runScript,
+	runScriptProcess,
 	scriptPath,
 	tempFolder,
 } from "../support/run-script.ts";
@@ -396,7 +397,7 @@ test("the claim's text reaches no shell: a title with quotes and $() is appended
 		claimFile,
 		JSON.stringify({ ...claimAt(stand.base, "/paper"), title: title }),
 	);
-	const ran = await runScript(
+	const ran = await runScriptProcess(
 		PAPER,
 		["--append", file, claimFile],
 		{ LIMINAL_TODAY: TODAY },
