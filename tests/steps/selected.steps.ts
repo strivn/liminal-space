@@ -67,7 +67,8 @@ When(
 			pulled,
 			path.join(world.dir, "dist"),
 		]);
-		await world.cloud.harness?.update((options) => options);
+		await world.siteWorker?.serve(path.join(world.dir, "dist"));
+		world.cloud.workerUrl = (await world.siteWorker?.origin()) ?? null;
 		await openPage(world, browser, "visitor", "own");
 	},
 );

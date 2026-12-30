@@ -26,6 +26,7 @@ import {
 import { ownerToken, postToSite } from "../support/owner.ts";
 import { borrowProfile, returnProfile } from "../support/profiles.ts";
 import { runScript as runInThread } from "../support/run-script.ts";
+import { type SiteWorker, startSiteWorker } from "../support/site-worker.ts";
 
 const ROOT = path.join(import.meta.dirname, "..", "..");
 
@@ -81,6 +82,9 @@ export type World = {
 	pendingTags: TagsChange[];
 	cloud: Cloud;
 	server: http.Server;
+	siteWorker: SiteWorker | null;
+	// The folder the Worker serves
+	site: string;
 	siteBuilt: boolean;
 	contexts: Map<Reader, BrowserContext>;
 	pages: Map<Reader, Page>;
@@ -217,7 +221,6 @@ export async function ensureSite(world: World): Promise<void> {
 	if (world.siteBuilt) {
 		return;
 	}
-	// Running worker needs a reload
 	const running = world.cloud.starting !== null;
 	const digests = world.digestsFile ?? seededDigests(world);
 	const studyArguments: string[] = [];
@@ -231,9 +234,11 @@ export async function ensureSite(world: World): Promise<void> {
 		digests,
 		distOf(world),
 	]);
+	world.site = distOf(world);
 	await startWorker(world.cloud);
-	if (running) {
-		await world.cloud.harness?.update((options) => options);
+	if (running && world.siteWorker !== null) {
+		await world.siteWorker.serve(world.site);
+		world.cloud.workerUrl = await world.siteWorker.origin();
 	}
 	if (world.digestsFile === null) {
 		await runScript(world, "deploy/sync.ts", ["push", digests]);
@@ -300,8 +305,8 @@ async function contextFor(
 		} else if (token !== null) {
 			world.signedOutRequests.add(request.url());
 		}
-		const harness = world.cloud.harness;
-		if (harness === null || world.cloud.workerUrl === null) {
+		const worker = world.siteWorker;
+		if (worker === null || world.cloud.workerUrl === null) {
 			throw new Error("the page asked for a file before the Worker started");
 		}
 		const owned = url.pathname.split("/api/owner/")[1];
@@ -318,7 +323,7 @@ async function contextFor(
 		}
 		const address = world.cloud.workerUrl + url.pathname + url.search;
 		const body = request.postDataBuffer();
-		const answer = await harness.fetch(
+		const answer = await worker.fetch(
 			address,
 			body === null
 				? { method: request.method(), headers }
@@ -414,8 +419,8 @@ export const test = base.extend<{ world: World }>({
 		}
 		const dir = fs.mkdtempSync(path.join(os.tmpdir(), "liminal-e2e-"));
 		const { cloud, server } = await startCloud();
-		cloud.assetsDir = path.join(dir, "dist");
-		fs.mkdirSync(cloud.assetsDir);
+		const emptySite = path.join(dir, "empty-site");
+		fs.mkdirSync(emptySite);
 		const today = jakartaToday();
 		const world: World = {
 			dir,
@@ -430,6 +435,8 @@ export const test = base.extend<{ world: World }>({
 			pendingTags: [],
 			cloud,
 			server,
+			siteWorker: null,
+			site: emptySite,
 			siteBuilt: false,
 			contexts: new Map(),
 			pages: new Map(),
@@ -450,6 +457,16 @@ export const test = base.extend<{ world: World }>({
 			contextSetups: [],
 			closers: [],
 			outsideImages: new Map(),
+		};
+		cloud.launch = async (bindings) => {
+			const database = path.join(dir, "database");
+			const worker = await startSiteWorker(bindings, world.site, database);
+			world.siteWorker = worker;
+			return {
+				url: await worker.origin(),
+				db: worker.db,
+				close: worker.close,
+			};
 		};
 		await use(world);
 		for (const context of world.contexts.values()) {

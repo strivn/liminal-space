@@ -19,6 +19,7 @@ function scenarios(name: string, tags: string) {
 export default defineConfig({
 	workers: process.env.CI ? "50%" : 2,
 	fullyParallel: true,
+	globalSetup: "./tests/support/global-setup.ts",
 	timeout: 60_000,
 	use: {
 		headless: true,
