@@ -12,5 +12,7 @@ export default defineConfig({
 		},
 		// Matches script run limit
 		testTimeout: 60000,
+		// GitHub keeps the default
+		...(process.env.CI ? {} : { maxWorkers: 5 }),
 	},
 });
