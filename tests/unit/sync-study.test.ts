@@ -1,4 +1,3 @@
-import { execFile } from "node:child_process";
 import {
 	existsSync,
 	mkdtempSync,
@@ -8,14 +7,13 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { promisify } from "node:util";
 import { afterAll, expect, test } from "vitest";
 import { isJsonObject } from "../../shared/narrow.ts";
 import { MAX_STUDY_BYTES } from "../../shared/study-protocol.ts";
 import { closeServers, serve } from "../support/local-server.ts";
+import { type Ran, runScript } from "../support/run-script.ts";
 
 const SCRIPT = new URL("../../scripts/deploy/sync.ts", import.meta.url);
-const run = promisify(execFile);
 const SECRET = "test-secret-value-9f3a";
 const WORK = mkdtempSync(join(tmpdir(), "liminal-unit-sync-study-"));
 const DATABASE_ENV = {
@@ -29,30 +27,13 @@ afterAll(async () => {
 	rmSync(WORK, { recursive: true, force: true });
 });
 
-type Result = { code: number; stdout: string; stderr: string };
-
-async function sync(
-	dir: string,
-	args: string[],
-	env: Record<string, string> = {},
-): Promise<Result> {
-	try {
-		const done = await run(process.execPath, [SCRIPT.pathname, ...args], {
-			cwd: dir,
-			env: {
-				...process.env,
-				ACCESS_SYNC_ID: "test-id",
-				ACCESS_SYNC_SECRET: SECRET,
-				SYNC_RETRY_SECOND_MS: "1",
-				...env,
-			},
-			timeout: 60_000,
-		});
-		return { code: 0, stdout: done.stdout, stderr: done.stderr };
-	} catch (error) {
-		const failed = error as { code: number; stdout: string; stderr: string };
-		return { code: failed.code, stdout: failed.stdout, stderr: failed.stderr };
-	}
+function sync(args: string[], env: Record<string, string> = {}): Promise<Ran> {
+	return runScript(SCRIPT.pathname, args, {
+		ACCESS_SYNC_ID: "test-id",
+		ACCESS_SYNC_SECRET: SECRET,
+		SYNC_RETRY_SECOND_MS: "1",
+		...env,
+	});
 }
 
 function folderFor(): string {
@@ -135,7 +116,7 @@ test("push-study sends only the studies that changed since the last pull-study",
 	writeFileSync(join(dir, "study.pulled.jsonl"), linesOf([a, b]));
 	const site = await studySite();
 
-	const first = await sync(dir, ["push-study", file], {
+	const first = await sync(["push-study", file], {
 		LIMINAL_URL: site.url,
 	});
 	expect(first.code).toBe(0);
@@ -147,7 +128,7 @@ test("push-study sends only the studies that changed since the last pull-study",
 	);
 
 	writeFileSync(file, linesOf([a, study("url:b", "pear"), c]));
-	const second = await sync(dir, ["push-study", file], {
+	const second = await sync(["push-study", file], {
 		LIMINAL_URL: site.url,
 	});
 	expect(second.code).toBe(0);
@@ -161,7 +142,7 @@ test("a refused study is reported with its problems, and the other studies are s
 	writeFileSync(file, linesOf(all));
 	const site = await studySite(["url:b"]);
 
-	const result = await sync(dir, ["push-study", file], {
+	const result = await sync(["push-study", file], {
 		LIMINAL_URL: site.url,
 	});
 	expect(site.sent.map((one) => one.study.id).sort()).toEqual([
@@ -176,7 +157,7 @@ test("a refused study is reported with its problems, and the other studies are s
 			"stored url:c\n" +
 			"stored 2, refused 1\n",
 	);
-	const next = await sync(dir, ["push-study", file], { LIMINAL_URL: site.url });
+	const next = await sync(["push-study", file], { LIMINAL_URL: site.url });
 	expect(next.code).toBe(1);
 	expect(site.sent).toHaveLength(6);
 });
@@ -191,7 +172,7 @@ test("push-study uploads studies in bounded batches of at most 8 and logs in inp
 	const delayMs = 80;
 	const site = await studySite([], delayMs);
 
-	const result = await sync(dir, ["push-study", file], {
+	const result = await sync(["push-study", file], {
 		LIMINAL_URL: site.url,
 	});
 
@@ -217,7 +198,7 @@ test("push-study refuses an oversized study before sending while still uploading
 	writeFileSync(file, linesOf(all));
 	const site = await studySite();
 
-	const result = await sync(dir, ["push-study", file], {
+	const result = await sync(["push-study", file], {
 		LIMINAL_URL: site.url,
 	});
 	expect(result.code).toBe(1);
@@ -267,7 +248,7 @@ test("pull-study --database writes every stored study to the study file, one per
 	const file = join(dir, "study.jsonl");
 	writeFileSync(file, linesOf([study("url:old")]));
 
-	const result = await sync(dir, ["pull-study", "--database", file], {
+	const result = await sync(["pull-study", "--database", file], {
 		...DATABASE_ENV,
 		CLOUDFLARE_API_BASE: database.base,
 	});
@@ -324,7 +305,7 @@ test("pull-study without --database reads the public site's study files, so stag
 	});
 	const file = join(dir, "study.jsonl");
 
-	const result = await sync(dir, ["pull-study", file], { LIMINAL_URL: url });
+	const result = await sync(["pull-study", file], { LIMINAL_URL: url });
 	expect(result.code).toBe(0);
 	expect(readFileSync(file, "utf8")).toBe(
 		linesOf([study("url:a"), study("url:b")]),

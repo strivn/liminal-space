@@ -1,4 +1,3 @@
-import { execFile } from "node:child_process";
 import {
 	existsSync,
 	mkdirSync,
@@ -11,28 +10,24 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { MAX_LOG_BYTES } from "../../shared/log-protocol.ts";
 import type { PushResult } from "../../shared/push-protocol.ts";
 import { arxivPaper, digestLine } from "../support/entries.ts";
 import { allowLocal, closeServers, serve } from "../support/local-server.ts";
+import {
+	type Ran,
+	runScript,
+	runScriptProcess,
+} from "../support/run-script.ts";
 
 const SCRIPT = new URL("../../scripts/deploy/sync.ts", import.meta.url);
-const run = promisify(execFile);
 const SECRET = "test-secret-value-9f3a";
 const TODAY = "2026-10-20";
 const WORK = mkdtempSync(join(tmpdir(), "liminal-unit-sync-script-"));
 
-type Result = { code: number; stdout: string; stderr: string };
-
-async function sync(
-	dir: string,
-	args: string[],
-	env: Record<string, string | undefined> = {},
-): Promise<Result> {
-	const variables: Record<string, string | undefined> = {
-		...process.env,
+function syncEnv(dir: string, env: Record<string, string | undefined>) {
+	return {
 		ACCESS_SYNC_ID: "test-id",
 		ACCESS_SYNC_SECRET: SECRET,
 		SYNC_RETRY_SECOND_MS: "1",
@@ -40,22 +35,22 @@ async function sync(
 		LIMINAL_CACHE: join(dir, "cache"),
 		...env,
 	};
-	for (const name of Object.keys(variables)) {
-		if (variables[name] === undefined) {
-			delete variables[name];
-		}
-	}
-	try {
-		const done = await run(process.execPath, [SCRIPT.pathname, ...args], {
-			cwd: dir,
-			env: variables as NodeJS.ProcessEnv,
-			timeout: 60_000,
-		});
-		return { code: 0, stdout: done.stdout, stderr: done.stderr };
-	} catch (error) {
-		const failed = error as { code: number; stdout: string; stderr: string };
-		return { code: failed.code, stdout: failed.stdout, stderr: failed.stderr };
-	}
+}
+
+function sync(
+	dir: string,
+	args: string[],
+	env: Record<string, string | undefined> = {},
+): Promise<Ran> {
+	return runScript(SCRIPT.pathname, args, syncEnv(dir, env));
+}
+
+function syncInFolder(
+	dir: string,
+	args: string[],
+	env: Record<string, string | undefined> = {},
+): Promise<Ran> {
+	return runScriptProcess(SCRIPT.pathname, args, syncEnv(dir, env), dir);
 }
 
 function paper(n: number) {
@@ -430,7 +425,8 @@ const SCENARIOS: Record<string, Scenario> = {
 			Object.entries(logs).map(async ([name, log]) => {
 				const dir = folderFor();
 				writeFileSync(join(dir, "2026-10-20.md"), log);
-				const result = await sync(dir, ["log", "run-1", "2026-10-20.md"], {
+				const args = ["log", "run-1", "2026-10-20.md"];
+				const result = await syncInFolder(dir, args, {
 					LIMINAL_URL: site.url,
 				});
 				return [name, result] as const;
@@ -455,7 +451,9 @@ const SCENARIOS: Record<string, Scenario> = {
 			commandLines.map(async ([runId = "", name = ""]) => {
 				const dir = folderFor();
 				writeFileSync(join(dir, name), "a log\n");
-				return sync(dir, ["log", runId, name], { LIMINAL_URL: site.url });
+				return syncInFolder(dir, ["log", runId, name], {
+					LIMINAL_URL: site.url,
+				});
 			}),
 		);
 		return { results: results, sent: site.sent };
@@ -632,7 +630,7 @@ const SCENARIOS: Record<string, Scenario> = {
 		const stand = await d1({ entries: COUNTED });
 		const file = join(dir, "digests.js");
 		writeFileSync(file, OLD);
-		const outcomes: Record<string, Result> = {};
+		const outcomes: Record<string, Ran> = {};
 		for (const name of Object.keys(DATABASE_ENV)) {
 			outcomes[`pull ${name}`] = await sync(dir, ["pull", "--database", file], {
 				...DATABASE_ENV,
@@ -650,7 +648,7 @@ const SCENARIOS: Record<string, Scenario> = {
 			["count", "--database", "digests.js"],
 			["count", "digests.js"],
 		]) {
-			outcomes[`usage ${args.join(" ")}`] = await sync(dir, args, {
+			outcomes[`usage ${args.join(" ")}`] = await syncInFolder(dir, args, {
 				...DATABASE_ENV,
 				CLOUDFLARE_API_BASE: stand.base,
 			});

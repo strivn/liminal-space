@@ -1,4 +1,3 @@
-import { execFile } from "node:child_process";
 import {
 	lstatSync,
 	mkdirSync,
@@ -11,12 +10,15 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { promisify } from "node:util";
 import { afterAll, beforeEach, describe, expect, test } from "vitest";
 import { arxivPaper, digestLine, newsStory } from "../support/entries.ts";
+import {
+	type Ran,
+	runScript,
+	runScriptProcess,
+} from "../support/run-script.ts";
 
 const SCRIPT = new URL("../../scripts/digests/digests.ts", import.meta.url);
-const run = promisify(execFile);
 const TODAY = "2026-10-20";
 const WORK = mkdtempSync(join(tmpdir(), "liminal-unit-digests-script-"));
 let folder = "";
@@ -31,23 +33,15 @@ afterAll(() => {
 	rmSync(WORK, { recursive: true, force: true });
 });
 
-type Result = { code: number; stdout: string; stderr: string };
+function digests(args: string[]): Promise<Ran> {
+	return runScript(SCRIPT.pathname, args, { LIMINAL_TODAY: TODAY });
+}
 
-async function digests(
+function digestsInFolder(
 	args: string[],
 	script: string = SCRIPT.pathname,
-): Promise<Result> {
-	try {
-		const done = await run(process.execPath, [script, ...args], {
-			cwd: folder,
-			env: { ...process.env, LIMINAL_TODAY: TODAY },
-			timeout: 60_000,
-		});
-		return { code: 0, stdout: done.stdout, stderr: done.stderr };
-	} catch (error) {
-		const failed = error as { code: number; stdout: string; stderr: string };
-		return { code: failed.code, stdout: failed.stdout, stderr: failed.stderr };
-	}
+): Promise<Ran> {
+	return runScriptProcess(script, args, { LIMINAL_TODAY: TODAY }, folder);
 }
 
 function news(n: number | string, extra: Record<string, unknown> = {}) {
@@ -243,6 +237,7 @@ type Row = {
 	stdout?: string[];
 	stderr?: string[];
 	never?: string[];
+	inFolder?: boolean;
 };
 
 const SECRET_LINE = `${OLD_LINE}SECRET-7f3a(not a digest)\n`;
@@ -324,6 +319,7 @@ const ROWS: Row[] = [
 	},
 	{
 		name: "no items file",
+		inFolder: true,
 		args: ["add", "FILE", "missing-items.json"],
 		code: 1,
 		stderr: ["doesn't exist"],
@@ -422,6 +418,7 @@ const ROWS: Row[] = [
 		(args): Row => ({
 			name: `the arguments ${JSON.stringify(args)}`,
 			args: args,
+			inFolder: true,
 			code: 1,
 			stderr: ["usage: node scripts/digests/digests.ts"],
 		}),
@@ -454,7 +451,8 @@ describe("commands that write nothing", () => {
 					if (arg === "ITEMS") return items;
 					return arg;
 				});
-				const result = await digests(args);
+				const start = row.inFolder ? digestsInFolder : digests;
+				const result = await start(args);
 				let after: string | null = null;
 				try {
 					after = readFileSync(file, "utf8");
@@ -489,7 +487,7 @@ describe("commands that write nothing", () => {
 			"digests.js",
 			digestLine(TODAY, [paper(2), paper(3)]),
 		);
-		const result = await digests(["status", file], link);
+		const result = await digestsInFolder(["status", file], link);
 		expect(result.code).toBe(0);
 		expect(result.stdout).toContain("papers today: 2\n");
 	});
