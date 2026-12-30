@@ -1,5 +1,11 @@
+import { fileURLToPath } from "node:url";
 import { defineConfig, devices } from "@playwright/test";
 import { defineBddProject } from "playwright-bdd";
+
+// Scripts reuse compiled code
+process.env.NODE_COMPILE_CACHE = fileURLToPath(
+	new URL("node_modules/.cache/node-compile-cache", import.meta.url),
+);
 
 function scenarios(name: string, tags: string) {
 	return defineBddProject({
