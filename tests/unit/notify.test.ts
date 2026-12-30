@@ -874,7 +874,10 @@ describe("a notification when Claude finishes a reply", () => {
 		for (const [what, answer] of failures) {
 			owner.cloud.anthropicAnswer = answer;
 			await emptyComments(owner.db);
-			await askAbout(TITLE);
+			await askAbout(TITLE).catch((error) => {
+				// A cut reply breaks the connection
+				if (answer.kind !== "cut") throw error;
+			});
 			sent += 1;
 			for (const device of devices) {
 				const pushes = await pushesTo(device, sent);
