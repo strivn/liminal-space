@@ -236,6 +236,9 @@ importers:
       jsdom:
         specifier: 31.3.0
         version: 31.3.0(@napi-rs/canvas@1.1.1)
+      miniflare:
+        specifier: 5.20261217.1
+        version: 5.20261217.1(@types/node@26.6.12)
       playwright-bdd:
         specifier: 10.0.0
         version: 10.0.0(@playwright/test@1.66.1)

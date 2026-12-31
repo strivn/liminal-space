@@ -112,6 +112,7 @@ describe("the pinned title and row in the page", () => {
 	// Long post; returns observer callback
 	function longPost() {
 		const watchers: (() => void)[] = [];
+		const watched: Element[] = [];
 		// Reduced motion: no sliding
 		vi.stubGlobal("matchMedia", () => ({ matches: true }));
 		vi.stubGlobal(
@@ -120,7 +121,9 @@ describe("the pinned title and row in the page", () => {
 				constructor(callback: () => void) {
 					watchers.push(callback);
 				}
-				observe() {}
+				observe(target: Element) {
+					watched.push(target);
+				}
 				disconnect() {}
 			},
 		);
@@ -149,7 +152,7 @@ describe("the pinned title and row in the page", () => {
 		const { row } = pinReading({ main, bar }, pinning.signal);
 		const first = watchers[0];
 		if (first === undefined) throw new Error("no observer was made");
-		return { row, article, bar, cross: first };
+		return { row, main, article, bar, watched, cross: first };
 	}
 
 	test("the title and buttons of the post being read pin, and Tab and screen readers skip the pinned copies", () => {
@@ -169,6 +172,16 @@ describe("the pinned title and row in the page", () => {
 			expect(button.getAttribute("tabindex")).toBe("-1");
 		expect(title?.getAttribute("aria-hidden")).toBe("true");
 		expect(row.getAttribute("aria-hidden")).toBe("true");
+	});
+
+	test("a post added later is watched, and the posts before it are not watched again", async () => {
+		const { main, article, watched } = longPost();
+		const later = document.createElement("article");
+		later.className = "entry";
+		watched.length = 0;
+		main.append(later);
+		await vi.waitFor(() => expect(watched).toContain(later));
+		expect(watched).not.toContain(article);
 	});
 
 	test("a press on a pinned button is a press on the same button of the post", () => {

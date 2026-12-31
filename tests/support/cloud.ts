@@ -6,7 +6,7 @@ import path from "node:path";
 import type { JWK, JWTPayload } from "jose";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import type { TestHarness } from "wrangler";
-import { createTestHarness } from "wrangler";
+import { changedEntries, requestsOf } from "../../scripts/deploy/sync/push.ts";
 import type { JsonObject } from "../../shared/narrow.ts";
 import { isJsonObject } from "../../shared/narrow.ts";
 import {
@@ -144,6 +144,8 @@ type AccessAnswer = {
 	answered: number;
 };
 
+type Launched = { url: string; db: D1; close: () => Promise<void> };
+
 type PushRefusal = { ids: string[]; problem: string };
 
 export type Cloud = {
@@ -170,6 +172,9 @@ export type Cloud = {
 	tempDirs: string[];
 	starting: Promise<void> | null;
 	harness: TestHarness | null;
+	// Used instead of the harness
+	launch: ((bindings: Record<string, string>) => Promise<Launched>) | null;
+	close: (() => Promise<void>) | null;
 	workerUrl: string | null;
 	db: D1 | null;
 };
@@ -726,6 +731,8 @@ export async function startCloud(): Promise<{
 		tempDirs: [],
 		starting: null,
 		harness: null,
+		launch: null,
+		close: null,
 		workerUrl: null,
 		db: null,
 	};
@@ -809,6 +816,14 @@ async function launchWorker(cloud: Cloud): Promise<void> {
 	if (cloud.siteOrigin !== null) {
 		vars.SITE_ORIGIN = cloud.siteOrigin;
 	}
+	if (cloud.launch !== null) {
+		const launched = await cloud.launch({ ...vars, ...workerSecrets(cloud) });
+		cloud.close = launched.close;
+		cloud.workerUrl = launched.url;
+		cloud.db = launched.db;
+		return;
+	}
+	const { createTestHarness } = await import("wrangler");
 	const harness = createTestHarness({
 		root: ROOT,
 		workers: [
@@ -820,6 +835,7 @@ async function launchWorker(cloud: Cloud): Promise<void> {
 		],
 	});
 	cloud.harness = harness;
+	cloud.close = () => harness.close();
 	const listening = await harness.listen();
 	cloud.workerUrl = listening.url.origin;
 	// Untyped: Workers types not loaded
@@ -837,8 +853,8 @@ export async function stopCloud(
 	if (cloud.starting !== null) {
 		await cloud.starting.catch(() => {});
 	}
-	if (cloud.harness !== null) {
-		await cloud.harness.close();
+	if (cloud.close !== null) {
+		await cloud.close();
 	}
 	server.closeAllConnections();
 	await new Promise((resolve) => server.close(resolve));
@@ -1125,4 +1141,22 @@ export function syncEnv(cloud: Cloud): Record<string, string> {
 		D1_DATABASE_ID: D1_TEST_DATABASE_ID,
 		SYNC_RETRY_SECOND_MS: "1",
 	};
+}
+
+export async function pushEntries(cloud: Cloud, digests: string) {
+	for (const request of requestsOf(changedEntries(digests, null))) {
+		const answer = await fetch(cloud.accessUrl + PUSH_PATH, {
+			method: "POST",
+			headers: {
+				"Content-Type": "application/json",
+				"CF-Access-Client-Id": SYNC_CLIENT_ID,
+				"CF-Access-Client-Secret": SYNC_CLIENT_SECRET,
+			},
+			body: JSON.stringify({ entries: request.map((one) => one.item) }),
+		});
+		const text = await answer.text();
+		if (answer.status !== 200 || text.includes('"refused"')) {
+			throw new Error(`the site refused entries: ${answer.status} ${text}`);
+		}
+	}
 }

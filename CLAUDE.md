@@ -141,8 +141,9 @@ pnpm exec bddgen && pnpm exec playwright test --grep "<scenario name>"
   nothing out, so sizes, scrolling and text selection are left to the scenarios in Chrome.
 - `features/` holds the owner's reviewed scenarios, which playwright-bdd runs (`playwright.config.ts`) with the steps
   in `tests/steps/`, grouped by concept. `tests/steps/world.ts` gives each scenario the built page served by the real
-  Worker with its own D1 (`tests/support/cloud.ts`), the digests pushed with `sync.ts`, and stand-ins for Access,
-  Anthropic's API and arXiv; Chrome reaches the Worker through a route at the site's own address. Every scenario
+  Worker with its own D1 (`tests/support/cloud.ts`), the digests pushed to it, and stand-ins for Access, Anthropic's
+  API and arXiv. `tests/support/global-setup.ts` bundles the Worker and migrates a database once per run; Chrome
+  reaches the Worker through a route at the site's own address. Every scenario
   fails on any console error a page logged, a Content-Security-Policy violation included.
 
 Rules that hold across folders:

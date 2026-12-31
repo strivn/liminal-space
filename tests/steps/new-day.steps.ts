@@ -41,6 +41,8 @@ async function comeBackAfter(page: Page, milliseconds: number) {
 Given(
 	"the owner's page has been open since yesterday",
 	async ({ world, browser }) => {
+		// Its clock moves a day
+		world.ownProfile = true;
 		unpublished.set(world, world.days.get(world.today) ?? []);
 		world.days.delete(world.today);
 		await openPage(world, browser, "owner");

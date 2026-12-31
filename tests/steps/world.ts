@@ -1,9 +1,8 @@
-import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import type http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { promisify } from "node:util";
 import type {
 	Browser,
 	BrowserContext,
@@ -13,6 +12,7 @@ import type {
 } from "@playwright/test";
 import { expect } from "@playwright/test";
 import { test as base, createBdd } from "playwright-bdd";
+import { build } from "../../scripts/deploy/build-site.ts";
 import { daysBefore, jakartaToday } from "../../scripts/lib/run-date.ts";
 import type { ReadChange, TagsChange } from "../../shared/owner-protocol.ts";
 import type { Study } from "../../shared/study-protocol.ts";
@@ -20,14 +20,21 @@ import { PHONE_QUERY } from "../../site/page/phone.ts";
 import { SITE_ORIGIN } from "../fixtures/worker-in-node.ts";
 import type { Cloud } from "../support/cloud.ts";
 import {
+	pushEntries,
 	startCloud,
 	startWorker,
 	stopCloud,
 	syncEnv,
 } from "../support/cloud.ts";
 import { ownerToken, postToSite } from "../support/owner.ts";
+import { borrowProfile, returnProfile } from "../support/profiles.ts";
+import { runScript as runInThread } from "../support/run-script.ts";
+import {
+	preparedFolder,
+	type SiteWorker,
+	startSiteWorker,
+} from "../support/site-worker.ts";
 
-const run = promisify(execFile);
 const ROOT = path.join(import.meta.dirname, "..", "..");
 
 export const PUBLIC_PAGE = `${SITE_ORIGIN}/liminal-space/`;
@@ -82,6 +89,9 @@ export type World = {
 	pendingTags: TagsChange[];
 	cloud: Cloud;
 	server: http.Server;
+	siteWorker: SiteWorker | null;
+	// The folder the Worker serves
+	site: string;
 	siteBuilt: boolean;
 	contexts: Map<Reader, BrowserContext>;
 	pages: Map<Reader, Page>;
@@ -104,6 +114,8 @@ export type World = {
 	paperTop: number | null;
 	// What "that day" refers to
 	day: string | null;
+	// Never reuse its browser profile
+	ownProfile: boolean;
 	// Run on each new context
 	contextSetups: ((context: BrowserContext) => Promise<void>)[];
 	closers: (() => Promise<void>)[];
@@ -165,10 +177,6 @@ export function nthPaper(world: World, date: string, n: number): Paper {
 	return paper;
 }
 
-function distOf(world: World): string {
-	return path.join(world.dir, "dist");
-}
-
 function newsOn(date: string) {
 	const url = `https://news.example.com/${date}`;
 	return {
@@ -203,46 +211,72 @@ export async function runScript(
 	args: string[],
 	env: Record<string, string> = {},
 ): Promise<string> {
-	const done = await run(
-		process.execPath,
-		[path.join(ROOT, "scripts", script), ...args],
-		{
-			cwd: world.dir,
-			env: {
-				...process.env,
-				...syncEnv(world.cloud),
-				LIMINAL_CACHE: path.join(world.dir, "cache"),
-				...env,
-			},
-		},
-	);
+	const done = await runInThread(path.join(ROOT, "scripts", script), args, {
+		...syncEnv(world.cloud),
+		LIMINAL_CACHE: path.join(world.dir, "cache"),
+		...env,
+	});
+	expect(done.code, `${script}: ${done.stderr}`).toBe(0);
 	return done.stdout;
+}
+
+function studyFileOf(world: World): string | null {
+	if (world.chinese === null) return null;
+	const file = path.join(world.dir, "study.jsonl");
+	fs.writeFileSync(file, `${JSON.stringify(world.chinese.study)}\n`);
+	return file;
+}
+
+// Files a build reads
+function buildInputs(digestsFile: string, studyFile: string | null): string[] {
+	const folder = path.dirname(digestsFile);
+	const inputs = fs.readdirSync(folder, { withFileTypes: true });
+	const files = inputs
+		.filter((input) => input.isFile())
+		.map((input) => path.join(folder, input.name));
+	return studyFile === null ? files : [...files, studyFile];
+}
+
+// Same entries, same site
+const builtSites = new Map<string, string>();
+
+function builtSite(world: World, digestsFile: string): string {
+	const studyFile = studyFileOf(world);
+	const hash = createHash("sha256");
+	for (const file of buildInputs(digestsFile, studyFile))
+		hash.update(path.basename(file)).update(fs.readFileSync(file));
+	const key = hash.digest("hex");
+	const known = builtSites.get(key);
+	if (known !== undefined) return known;
+	const outputFolder = path.join(
+		fs.mkdtempSync(path.join(preparedFolder(), "site-")),
+		"dist",
+	);
+	build({
+		digestsFile,
+		outputFolder,
+		studyFile,
+		stagingCommit: null,
+		local: false,
+	});
+	builtSites.set(key, outputFolder);
+	return outputFolder;
 }
 
 export async function ensureSite(world: World): Promise<void> {
 	if (world.siteBuilt) {
 		return;
 	}
-	// Running worker needs a reload
 	const running = world.cloud.starting !== null;
 	const digests = world.digestsFile ?? seededDigests(world);
-	const studyArguments: string[] = [];
-	if (world.chinese !== null) {
-		const studyFile = path.join(world.dir, "study.jsonl");
-		fs.writeFileSync(studyFile, `${JSON.stringify(world.chinese.study)}\n`);
-		studyArguments.push("--study", studyFile);
-	}
-	await runScript(world, "deploy/build-site.ts", [
-		...studyArguments,
-		digests,
-		distOf(world),
-	]);
+	world.site = builtSite(world, digests);
 	await startWorker(world.cloud);
-	if (running) {
-		await world.cloud.harness?.update((options) => options);
+	if (running && world.siteWorker !== null) {
+		await world.siteWorker.serve(world.site);
+		world.cloud.workerUrl = await world.siteWorker.origin();
 	}
 	if (world.digestsFile === null) {
-		await runScript(world, "deploy/sync.ts", ["push", digests]);
+		await pushEntries(world.cloud, fs.readFileSync(digests, "utf8"));
 	}
 	world.siteBuilt = true;
 	const answers = await Promise.all(
@@ -284,7 +318,13 @@ async function contextFor(
 	if (world.windowWidth !== null) {
 		options.viewport = { width: world.windowWidth, height: world.windowHeight };
 	}
-	const context = await browser.newContext(options);
+	const alone =
+		world.ownProfile ||
+		world.contextSetups.length > 0 ||
+		Object.keys(options).length > 0;
+	const context = alone
+		? await browser.newContext(options)
+		: await borrowProfile(browser);
 	let token: string | null = null;
 	if (reader === "owner") {
 		token = await ownerToken(world.cloud);
@@ -300,8 +340,8 @@ async function contextFor(
 		} else if (token !== null) {
 			world.signedOutRequests.add(request.url());
 		}
-		const harness = world.cloud.harness;
-		if (harness === null || world.cloud.workerUrl === null) {
+		const worker = world.siteWorker;
+		if (worker === null || world.cloud.workerUrl === null) {
 			throw new Error("the page asked for a file before the Worker started");
 		}
 		const owned = url.pathname.split("/api/owner/")[1];
@@ -318,7 +358,7 @@ async function contextFor(
 		}
 		const address = world.cloud.workerUrl + url.pathname + url.search;
 		const body = request.postDataBuffer();
-		const answer = await harness.fetch(
+		const answer = await worker.fetch(
 			address,
 			body === null
 				? { method: request.method(), headers }
@@ -414,8 +454,8 @@ export const test = base.extend<{ world: World }>({
 		}
 		const dir = fs.mkdtempSync(path.join(os.tmpdir(), "liminal-e2e-"));
 		const { cloud, server } = await startCloud();
-		cloud.assetsDir = path.join(dir, "dist");
-		fs.mkdirSync(cloud.assetsDir);
+		const emptySite = path.join(dir, "empty-site");
+		fs.mkdirSync(emptySite);
 		const today = jakartaToday();
 		const world: World = {
 			dir,
@@ -430,6 +470,8 @@ export const test = base.extend<{ world: World }>({
 			pendingTags: [],
 			cloud,
 			server,
+			siteWorker: null,
+			site: emptySite,
 			siteBuilt: false,
 			contexts: new Map(),
 			pages: new Map(),
@@ -446,13 +488,24 @@ export const test = base.extend<{ world: World }>({
 			paper: null,
 			paperTop: null,
 			day: null,
+			ownProfile: false,
 			contextSetups: [],
 			closers: [],
 			outsideImages: new Map(),
 		};
+		cloud.launch = async (bindings) => {
+			const database = path.join(dir, "database");
+			const worker = await startSiteWorker(bindings, world.site, database);
+			world.siteWorker = worker;
+			return {
+				url: await worker.origin(),
+				db: worker.db,
+				close: worker.close,
+			};
+		};
 		await use(world);
 		for (const context of world.contexts.values()) {
-			await context.close();
+			await returnProfile(context);
 		}
 		await Promise.allSettled(world.openRequests);
 		for (const close of world.closers) {

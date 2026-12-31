@@ -277,6 +277,28 @@ test("folding a day in the page also folds it in the contents, and unfolding it 
 	expect((row.nextElementSibling as HTMLElement).hidden).toBe(true);
 });
 
+test("days unfolded together measure the page once, in the next frame", async () => {
+	await openPage(eightThreeTwo(), { hash: "#papers" });
+	const measured: Element[] = [];
+	const measure = Element.prototype.getBoundingClientRect;
+	vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
+		function (this: Element) {
+			if (this.matches(".entry__title")) measured.push(this);
+			return measure.call(this);
+		},
+	);
+	const frame = holdFrames();
+	const measuredFor = async (days: string[]) => {
+		measured.length = 0;
+		for (const day of days) pageDay(day).dispatchEvent(new Event("toggle"));
+		await frame();
+		return measured.length;
+	};
+	const forOne = await measuredFor([SATURDAY]);
+	expect(forOne).toBeGreaterThan(0);
+	expect(await measuredFor([SATURDAY, THURSDAY])).toBe(forOne);
+});
+
 test('"Collapse all" is hidden while no older day is open, and shows once one opens from the contents or the page', async () => {
 	await openPage(eightThreeTwo());
 	expect(collapseAll().hidden).toBe(true);

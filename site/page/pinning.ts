@@ -196,16 +196,18 @@ export function pinReading(parts: PinParts, signal: AbortSignal): PinnedCopies {
 	const unwatch = () => {
 		for (const observer of observers) observer.disconnect();
 	};
+	let observers: IntersectionObserver[] = [];
 	const track = (article: HTMLElement) => {
-		tracked.add(article);
-		const heading = article.querySelector(".entry__title");
-		if (heading !== null) tracked.add(heading);
+		for (const target of [article, article.querySelector(".entry__title")]) {
+			if (target === null) continue;
+			tracked.add(target);
+			for (const observer of observers) observer.observe(target);
+		}
 	};
 	for (const article of articles()) track(article);
-	let observers = watch();
+	observers = watch();
 
 	const arrivals = new MutationObserver((records) => {
-		let added = false;
 		for (const record of records) {
 			for (const node of record.addedNodes) {
 				if (!(node instanceof Element)) continue;
@@ -215,13 +217,9 @@ export function pinReading(parts: PinParts, signal: AbortSignal): PinnedCopies {
 				for (const article of found) {
 					if (!(article instanceof HTMLElement)) continue;
 					track(article);
-					added = true;
 				}
 			}
 		}
-		if (!added) return;
-		unwatch();
-		observers = watch();
 	});
 	arrivals.observe(parts.main, { childList: true, subtree: true });
 

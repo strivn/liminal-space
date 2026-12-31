@@ -42,6 +42,7 @@ Given(
 		const gate = makeGate(1);
 		gates.set(world, gate);
 		world.cloud.anthropicAnswer = { kind: "text", pieces: ANSWER, gate };
+		world.contextSetups.push((context) => context.clock.install());
 		const page = await pageOf(world, browser, "owner");
 		const paper = nthPaper(world, world.today, Number(n));
 		world.paper = paper;
@@ -69,11 +70,14 @@ When(
 	},
 );
 
-When("Claude finishes answering", async ({ world }) => {
+When("Claude finishes answering", async ({ world, browser }) => {
 	gates.get(world)?.release();
 	await expect
 		.poll(async () => (await storedReplies(world)).length)
 		.toBeGreaterThan(0);
+	const page = await pageOf(world, browser, "owner");
+	// Page asks every 3 seconds
+	await page.clock.fastForward(3000);
 });
 
 Then(
