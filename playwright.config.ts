@@ -38,7 +38,7 @@ export default defineConfig({
 		},
 		{
 			...scenarios("phone", "@phone and not @live"),
-			workers: process.env.CI ? 2 : 1,
+			workers: 1,
 			use: { ...devices["iPhone 17 Pro Max"] },
 		},
 	],
